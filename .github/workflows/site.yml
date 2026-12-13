@@ -76,8 +76,15 @@ jobs:
           force_orphan: true
 
       # Pushes made with GITHUB_TOKEN do not automatically trigger branch-based
-      # GitHub Pages builds; trigger the build explicitly via the Pages API.
-      - name: Trigger GitHub Pages build
+      # GitHub Pages builds; ensure Pages is enabled on gh-pages and trigger build.
+      - name: Ensure GitHub Pages and trigger build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh api --method POST "repos/${GITHUB_REPOSITORY}/pages/builds"
+        run: |
+          if ! gh api "repos/${GITHUB_REPOSITORY}/pages" >/dev/null 2>&1; then
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/pages" \
+              -f build_type=legacy \
+              -f "source[branch]=gh-pages" \
+              -f "source[path]=/"
+          fi
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/pages/builds"

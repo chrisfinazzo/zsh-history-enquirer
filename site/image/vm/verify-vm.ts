@@ -177,31 +177,35 @@ try {
   const ctrlRMs = performance.now() - ctrlRStart
   log(`Ctrl+R inline render in ${ctrlRMs.toFixed(0)} ms`)
 
-  // 5. Type multi-word query `docker prod` and confirm filtered match
+  // 5. Type multi-word query `docker prod` and wait for the footer line to ensure the full frame flushed
   const beforeFilter = stripAnsi(rawOutput).length
   await pty.write('docker prod')
   await waitFor(
     'multi-word filter docker prod',
-    (_raw, plain) => plain.slice(beforeFilter).includes('compose.prod.yml'),
+    (_raw, plain) => {
+      const seg = plain.slice(beforeFilter)
+      return seg.includes('compose.prod.yml') && seg.includes('1/4')
+    },
     8_000,
   )
   log('verified multi-word filtering: docker prod -> compose.prod.yml')
 
-  // 6. Press Enter -> inserts into ZLE buffer (without executing!), then clear with Ctrl+U
+  // 6. Press Enter -> wait for ZLE prompt repaint (proving zshireki exited cleanly back to Zsh)
   const beforeInsert = stripAnsi(rawOutput).length
   await pty.write('\r')
   await waitFor(
     'Enter inserts command into ZLE prompt',
-    (_raw, plain) => plain.slice(beforeInsert).includes('docker compose -f compose.prod.yml'),
-    8_000,
+    (_raw, plain) => plain.slice(beforeInsert).includes('❯ docker compose -f compose.prod.yml'),
+    10_000,
   )
-  await new Promise(resolve => setTimeout(resolve, 80))
+  await new Promise(resolve => setTimeout(resolve, 100))
   await pty.write('\x15')
-  await new Promise(resolve => setTimeout(resolve, 80))
+  await new Promise(resolve => setTimeout(resolve, 100))
 
-  // 7. CJK pre-fill + Ctrl+R + Esc lossless cancel
+  // 7. CJK pre-fill + wait for echo in Zsh before opening picker + Esc lossless cancel
+  const beforeCjkType = stripAnsi(rawOutput).length
   await pty.write('rg 超时')
-  await new Promise(resolve => setTimeout(resolve, 60))
+  await waitFor('CJK pre-fill echo in Zsh', (_raw, plain) => plain.slice(beforeCjkType).includes('超时'), 8_000)
   const beforeCjk = stripAnsi(rawOutput).length
   await pty.write('\x12')
   await waitFor(
@@ -210,14 +214,16 @@ try {
       const seg = plain.slice(beforeCjk)
       return seg.includes('数据库连接超时') && seg.includes('支付回调超时') && !seg.includes('\uFFFD')
     },
-    8_000,
+    10_000,
   )
   log('verified CJK + Metafication filtering: rg 超时 -> 数据库连接超时 & 支付回调超时')
 
   // Esc exits cleanly and preserves query
+  const beforeEsc = stripAnsi(rawOutput).length
   await pty.write('\x1B')
-  await new Promise(resolve => setTimeout(resolve, 120))
+  await waitFor('Esc restores prompt with preserved CJK query', (_raw, plain) => plain.slice(beforeEsc).includes('❯ rg 超时'), 8_000)
   await pty.write('\x03')
+  await new Promise(resolve => setTimeout(resolve, 80))
   const beforeFinal = stripAnsi(rawOutput).length
   await pty.write('echo VERIFY_OK\r')
   await waitFor('final shell health check', (_raw, plain) => plain.slice(beforeFinal).includes('VERIFY_OK'), 8_000)
