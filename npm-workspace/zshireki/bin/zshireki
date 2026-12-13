@@ -1,0 +1,84 @@
+#!/bin/sh
+# POSIX launcher shim for zshireki npm distribution.
+# Executes the platform-specific static Go binary directly via exec with zero
+# Node.js startup overhead, preserving /dev/tty ownership, arguments, and exit codes.
+set -eu
+
+resolve_script_dir() {
+  target="$1"
+  case "$target" in
+    */*) ;;
+    *) target=$(command -v -- "$target" 2>/dev/null || printf '%s' "$target") ;;
+  esac
+
+  depth=0
+  while [ -L "$target" ]; do
+    depth=$((depth + 1))
+    if [ "$depth" -gt 40 ]; then
+      echo "zshireki: too many symlink levels while resolving $1" >&2
+      exit 127
+    fi
+    dir=$(CDPATH= cd -- "$(dirname -- "$target")" && pwd -P)
+    link=$(readlink "$target")
+    case "$link" in
+      /*) target="$link" ;;
+      *)  target="${dir}/${link}" ;;
+    esac
+  done
+
+  CDPATH= cd -- "$(dirname -- "$target")" && pwd -P
+}
+
+os_raw=$(uname -s)
+arch_raw=$(uname -m)
+
+case "$os_raw" in
+  Darwin) os="darwin" ;;
+  Linux)  os="linux" ;;
+  *)
+    echo "zshireki: unsupported operating system '${os_raw}' (supported: darwin, linux)." >&2
+    echo "zshireki: see https://github.com/zthxxx/zshireki for supported platforms." >&2
+    exit 127
+    ;;
+esac
+
+case "$arch_raw" in
+  arm64|aarch64) arch="arm64" ;;
+  x86_64|amd64)  arch="x64" ;;
+  *)
+    echo "zshireki: unsupported CPU architecture '${arch_raw}' (supported: arm64, x64)." >&2
+    echo "zshireki: see https://github.com/zthxxx/zshireki for supported platforms." >&2
+    exit 127
+    ;;
+esac
+
+plat="${os}-${arch}"
+pkg="@zshireki/${plat}"
+
+script_dir=$(resolve_script_dir "$0")
+pkg_dir=$(CDPATH= cd -- "${script_dir}/.." && pwd -P)
+
+for candidate in \
+  "${pkg_dir}/node_modules/${pkg}/bin/zshireki" \
+  "${pkg_dir}/../${pkg}/bin/zshireki" \
+  "${pkg_dir}/../../node_modules/${pkg}/bin/zshireki"
+do
+  if [ -x "$candidate" ]; then
+    exec "$candidate" "$@"
+  fi
+done
+
+cat >&2 <<EOF
+zshireki: could not locate prebuilt binary package '${pkg}' for ${os_raw}/${arch_raw}.
+
+This usually happens when:
+  - packages were installed with '--no-optional' or '--omit=optional'
+  - node_modules was copied from a different OS or CPU architecture
+
+Reinstall without omitting optional dependencies:
+  npm install -g zshireki
+
+Or install directly via Homebrew:
+  brew install zthxxx/tap/zshireki
+EOF
+exit 127

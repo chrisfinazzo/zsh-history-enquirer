@@ -1,0 +1,27 @@
+# Lockfiles should not be auto-merged; regenerate with the package manager.
+pnpm-lock.yaml               merge=binary
+shrinkwrap.yaml              merge=binary
+npm-shrinkwrap.json          merge=binary
+yarn.lock                    merge=binary
+package-lock.json            merge=binary
+
+# Binary media assets tracked via Git LFS.
+*.png  filter=lfs diff=lfs merge=lfs -text
+*.jpg  filter=lfs diff=lfs merge=lfs -text
+*.jpeg filter=lfs diff=lfs merge=lfs -text
+*.gif  filter=lfs diff=lfs merge=lfs -text
+*.mp4  filter=lfs diff=lfs merge=lfs -text
+
+# Shell scripts and POSIX shims must always keep LF endings.
+*.sh   text eol=lf
+*.zsh  text eol=lf
+npm-workspace/zshireki/bin/zshireki text eol=lf
+
+# Go source files
+*.go text diff=golang linguist-language=Go
+
+# Documentation
+*.md text diff=markdown linguist-documentation
+
+# Go generated checksums
+go.sum text linguist-generated

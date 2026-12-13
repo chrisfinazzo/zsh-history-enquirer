@@ -1,0 +1,412 @@
+# Usage: https://taskfile.dev/usage/
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+---
+version: "3"
+
+set: [pipefail]
+shopt: [globstar]
+
+silent: false
+
+vars:
+  APP_NAME: zshireki
+  MODULE: github.com/zthxxx/zshireki
+  BUILD_DIR: bin
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo "unknown"
+  DATE:
+    sh: date -u '+%Y-%m-%dT%H:%M:%SZ'
+  HOST_ARCH:
+    sh: |
+      case "$(uname -m)" in
+        x86_64|amd64) echo "amd64" ;;
+        arm64|aarch64) echo "arm64" ;;
+        *) echo "arm64" ;;
+      esac
+  LDFLAGS: >-
+    -s -w
+    -X github.com/zthxxx/zshireki/internal/version.version={{.VERSION}}
+    -X github.com/zthxxx/zshireki/internal/version.commit={{.COMMIT}}
+    -X github.com/zthxxx/zshireki/internal/version.date={{.DATE}}
+
+tasks:
+  default:
+    desc: Show available tasks
+    cmds:
+      - task --list-all
+
+  # ---------------------------------------------------------------------------
+  # Formatting & Linting
+  # ---------------------------------------------------------------------------
+
+  fmt:
+    desc: Format Go source files under cmd/ and internal/
+    cmds:
+      - gofmt -w cmd internal
+      - goimports -w -local {{.MODULE}} cmd internal
+
+  lint:go:
+    desc: Run golangci-lint v2 on the root module
+    cmds:
+      - golangci-lint run ./...
+
+  lint:go:fix:
+    desc: Run golangci-lint v2 with auto-fix
+    cmds:
+      - golangci-lint run --fix ./...
+
+  lint:md:
+    desc: Run markdownlint-cli2 across repository Markdown files
+    cmds:
+      - pnpm exec markdownlint-cli2
+
+  lint:no-root-go:
+    desc: Verify zero .go files exist in the repository root directory
+    cmds:
+      - |
+        ROOT_GO=$(find . -maxdepth 1 -type f -name '*.go' | sort)
+        if [ -n "$ROOT_GO" ]; then
+          echo "error: .go files are forbidden in repository root:" >&2
+          echo "$ROOT_GO" >&2
+          exit 1
+        fi
+
+  lint:no-test-deps:
+    desc: Verify root module excludes PTY/VT/E2E test dependencies and has no go.work
+    cmds:
+      - |
+        if [ -e go.work ] || [ -e go.work.sum ]; then
+          echo "error: go.work / go.work.sum is forbidden; keep e2e/ strictly isolated" >&2
+          exit 1
+        fi
+        if grep -E '(^|[[:space:]])([^[:space:]]*(cvt|vt10x|creack/pty|/pty|zshireki/e2e)[^[:space:]]*)' go.mod >/dev/null 2>&1; then
+          echo "error: forbidden test/e2e dependency detected in root go.mod:" >&2
+          grep -nE '(cvt|vt10x|creack/pty|/pty|zshireki/e2e)' go.mod >&2
+          exit 1
+        fi
+        DEPS=$(go list -deps -f '{{"{{"}}.Module{{"}}"}}' ./... 2>/dev/null | sort -u || true)
+        FORBIDDEN=$(printf '%s\n' "$DEPS" | grep -E '(cvt|vt10x|pty|zshireki/e2e)' || true)
+        if [ -n "$FORBIDDEN" ]; then
+          echo "error: forbidden test/e2e dependency detected in root module graph:" >&2
+          echo "$FORBIDDEN" >&2
+          exit 1
+        fi
+
+  lint:
+    desc: Run all lint and architectural guard checks
+    cmds:
+      - task: lint:no-root-go
+      - task: lint:no-test-deps
+      - task: lint:go
+      - task: lint:md
+
+  # ---------------------------------------------------------------------------
+  # Building & Static Verification
+  # ---------------------------------------------------------------------------
+
+  build:
+    desc: Build local static binary to bin/zshireki
+    env:
+      CGO_ENABLED: "0"
+    cmds:
+      - mkdir -p {{.BUILD_DIR}}
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.BUILD_DIR}}/{{.APP_NAME}} ./cmd/zshireki
+    sources:
+      - cmd/**/*.go
+      - internal/**/*.go
+      - go.mod
+      - go.sum
+    generates:
+      - "{{.BUILD_DIR}}/{{.APP_NAME}}"
+
+  build:linux:
+    desc: "Cross-compile static Linux binary (usage: task build:linux [ARCH=arm64|amd64])"
+    vars:
+      TARGET_ARCH: '{{.ARCH | default "arm64"}}'
+    env:
+      CGO_ENABLED: "0"
+      GOOS: linux
+      GOARCH: "{{.TARGET_ARCH}}"
+    cmds:
+      - mkdir -p {{.BUILD_DIR}}
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.BUILD_DIR}}/{{.APP_NAME}}-linux-{{.TARGET_ARCH}} ./cmd/zshireki
+    sources:
+      - cmd/**/*.go
+      - internal/**/*.go
+      - go.mod
+      - go.sum
+    generates:
+      - "{{.BUILD_DIR}}/{{.APP_NAME}}-linux-{{.TARGET_ARCH}}"
+
+  build:verify-static:
+    desc: "Verify static linkage and root module isolation (usage: task build:verify-static [BINARY=bin/zshireki])"
+    vars:
+      TARGET_BIN: '{{.BINARY | default (printf "%s/%s" .BUILD_DIR .APP_NAME)}}'
+    cmds:
+      - ./scripts/ci/verify-static.sh "{{.TARGET_BIN}}"
+
+  # ---------------------------------------------------------------------------
+  # Testing (Unit + Isolated Docker E2E)
+  # ---------------------------------------------------------------------------
+
+  test:unit:
+    desc: Run unit tests with race detection and coverage
+    cmds:
+      - go test -race -count=1 -coverprofile=coverage.out ./...
+
+  test:e2e:build-harness:
+    desc: "Precompile static Linux E2E harness binary in e2e/ (usage: task test:e2e:build-harness [ARCH=arm64|amd64])"
+    dir: e2e
+    vars:
+      E2E_ARCH: "{{.ARCH | default .HOST_ARCH}}"
+    env:
+      CGO_ENABLED: "0"
+      GOOS: linux
+      GOARCH: "{{.E2E_ARCH}}"
+    cmds:
+      - mkdir -p bin
+      - go test -c -trimpath -o bin/harness.test .
+    sources:
+      - ./**/*.go
+      - go.mod
+      - go.sum
+    generates:
+      - bin/harness.test
+
+  test:e2e:one:
+    desc: "Build and run a single isolated E2E container target (usage: task test:e2e:one TARGET=debian|alpine [ARCH=arm64|amd64])"
+    requires:
+      vars: [TARGET]
+    vars:
+      E2E_ARCH: "{{.ARCH | default .HOST_ARCH}}"
+    cmds:
+      - task: build:linux
+        vars:
+          ARCH: "{{.E2E_ARCH}}"
+      - task: test:e2e:build-harness
+        vars:
+          ARCH: "{{.E2E_ARCH}}"
+      - task: ci:e2e:run
+        vars:
+          TARGET: "{{.TARGET}}"
+          ARCH: "{{.E2E_ARCH}}"
+
+  test:e2e:
+    desc: Run all isolated E2E targets serially (debian, alpine)
+    vars:
+      E2E_ARCH: "{{.ARCH | default .HOST_ARCH}}"
+    cmds:
+      - task: build:linux
+        vars:
+          ARCH: "{{.E2E_ARCH}}"
+      - task: test:e2e:build-harness
+        vars:
+          ARCH: "{{.E2E_ARCH}}"
+      - task: ci:e2e:run
+        vars:
+          TARGET: debian
+          ARCH: "{{.E2E_ARCH}}"
+      - task: ci:e2e:run
+        vars:
+          TARGET: alpine
+          ARCH: "{{.E2E_ARCH}}"
+
+  test:
+    desc: Run full test suite (unit tests followed by Docker E2E)
+    cmds:
+      - task: test:unit
+      - task: test:e2e
+
+  check:
+    desc: Full local quality gate (fmt -> lint -> test)
+    cmds:
+      - task: fmt
+      - task: lint
+      - task: test
+
+  # ---------------------------------------------------------------------------
+  # CI Mapped Tasks (Local = CI Single Source of Truth)
+  # ---------------------------------------------------------------------------
+
+  ci:lint:go:
+    desc: CI — run golangci-lint v2
+    cmds:
+      - task: lint:go
+
+  ci:lint:md:
+    desc: CI — run markdownlint-cli2
+    cmds:
+      - task: lint:md
+
+  ci:lint:guard:
+    desc: CI — run repository structure and dependency isolation guards
+    cmds:
+      - task: lint:no-root-go
+      - task: lint:no-test-deps
+
+  ci:unit:
+    desc: CI — run Go unit tests with race detection and coverage
+    cmds:
+      - task: test:unit
+
+  ci:build:
+    desc: "CI — cross-compile single static target from GOOS/GOARCH env"
+    env:
+      CGO_ENABLED: "0"
+    cmds:
+      - mkdir -p {{.BUILD_DIR}}
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.BUILD_DIR}}/{{.APP_NAME}}-${GOOS}-${GOARCH} ./cmd/zshireki
+
+  ci:e2e:run:
+    desc: "CI — build content-addressed E2E container image and run real zsh -il + Ctrl+R harness (usage: TARGET=debian|alpine task ci:e2e:run)"
+    requires:
+      vars: [TARGET]
+    vars:
+      E2E_ARCH: "{{.ARCH | default .HOST_ARCH}}"
+    cmds:
+      - |
+        DOCKERFILE="e2e/{{.TARGET}}/Dockerfile"
+        CONTEXT="e2e/{{.TARGET}}"
+        if [ ! -f "$DOCKERFILE" ]; then
+          echo "error: missing E2E Dockerfile at $DOCKERFILE" >&2
+          exit 1
+        fi
+        HASH=$(sha256sum "$DOCKERFILE" | head -c 12)
+        IMAGE="zshireki-e2e-{{.TARGET}}-{{.E2E_ARCH}}:${HASH}"
+        if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+          docker build \
+            --platform "linux/{{.E2E_ARCH}}" \
+            -f "$DOCKERFILE" \
+            -t "$IMAGE" \
+            "$CONTEXT"
+          docker images --format '{{"{{"}}.Repository{{"}}"}}:{{"{{"}}.Tag{{"}}"}}' \
+            | grep "^zshireki-e2e-{{.TARGET}}-{{.E2E_ARCH}}:" \
+            | grep -v ":${HASH}$" \
+            | xargs -r docker rmi 2>/dev/null || true
+        fi
+
+        mkdir -p "e2e/_artifacts/{{.TARGET}}"
+        MOUNTS=(
+          -v "$(pwd)/{{.BUILD_DIR}}/{{.APP_NAME}}-linux-{{.E2E_ARCH}}:/usr/local/bin/zshireki:ro"
+          -v "$(pwd)/plugin:/e2e/plugin:ro"
+          -v "$(pwd)/e2e/bin/harness.test:/e2e/harness.test:ro"
+          -v "$(pwd)/e2e/_artifacts/{{.TARGET}}:/e2e/artifacts"
+        )
+        if [ -d "$(pwd)/e2e/testdata" ]; then
+          MOUNTS+=(-v "$(pwd)/e2e/testdata:/e2e/testdata:ro")
+        fi
+
+        docker run --rm \
+          --platform "linux/{{.E2E_ARCH}}" \
+          -e E2E_TARGET="{{.TARGET}}" \
+          -e E2E_BINARY="/usr/local/bin/zshireki" \
+          -e E2E_PLUGIN="/e2e/plugin/zshireki.plugin.zsh" \
+          -e E2E_TESTDATA="/e2e/testdata" \
+          -e E2E_ARTIFACT_DIR="/e2e/artifacts" \
+          "${MOUNTS[@]}" \
+          "$IMAGE" \
+          /e2e/harness.test -test.v -test.count=1
+
+  ci:release:prepare-npm:
+    desc: "CI release — hydrate npm-workspace/ packages from GoReleaser dist (usage: VERSION=v0.1.0 task ci:release:prepare-npm)"
+    requires:
+      vars: [VERSION]
+    vars:
+      DIST_DIR: '{{.DIST_DIR | default "dist"}}'
+    cmds:
+      - bun scripts/release/prepare-npm.ts --version "{{.VERSION}}" --dist "{{.DIST_DIR}}"
+
+  ci:release:publish-npm:
+    desc: "CI release — publish @zshireki/* platform packages followed by zshireki (usage: VERSION=v0.1.0 task ci:release:publish-npm)"
+    requires:
+      vars: [VERSION]
+    cmds:
+      - |
+        NPM_TAG="latest"
+        case "{{.VERSION}}" in
+          *-*) NPM_TAG="next" ;;
+        esac
+        echo "==> Publishing npm packages for {{.VERSION}} (tag: ${NPM_TAG})"
+        for pkg_dir in npm-workspace/platforms/*; do
+          if [ -f "${pkg_dir}/package.json" ]; then
+            echo "==> Publishing ${pkg_dir}"
+            pnpm --dir "${pkg_dir}" publish --access public --no-git-checks --tag "${NPM_TAG}"
+          fi
+        done
+        echo "==> Publishing npm-workspace/zshireki"
+        pnpm --dir npm-workspace/zshireki publish --access public --no-git-checks --tag "${NPM_TAG}"
+
+  ci:release:bump-homebrew-tap:
+    desc: "CI release — open PR updating Formula/zshireki.rb in zthxxx/homebrew-tap (usage: VERSION=v0.1.0 task ci:release:bump-homebrew-tap)"
+    requires:
+      vars: [VERSION]
+    cmds:
+      - ./scripts/ci/bump-homebrew-tap.sh "{{.VERSION}}"
+
+  act:ci:
+    desc: Simulate GitHub Actions CI workflow locally via act
+    cmds:
+      - act push -W .github/workflows/ci.yml --container-architecture linux/amd64 --rm
+
+  # ---------------------------------------------------------------------------
+  # Interactive Site (unkernel) & Demo Recording
+  # ---------------------------------------------------------------------------
+
+  site:image:
+    desc: Build linux/arm64 static zshireki and offline unkernel guest image
+    cmds:
+      - task: build:linux
+        vars:
+          ARCH: arm64
+      - ZSHIREKI_BIN="$(pwd)/{{.BUILD_DIR}}/{{.APP_NAME}}-linux-arm64" pnpm --dir site run build:image
+
+  site:build:
+    desc: Build interactive landing page static bundle (site/dist)
+    cmds:
+      - pnpm --dir site run build
+
+  site:dev:
+    desc: Start interactive landing page dev server
+    interactive: true
+    cmds:
+      - pnpm --dir site run dev
+
+  site:verify:
+    desc: Run offline headless verification against the built unkernel guest image
+    cmds:
+      - pnpm --dir site run verify:image
+
+  record:demo:
+    desc: Record deterministic interactive demo video to docs/assets/demo.mp4
+    cmds:
+      - pnpm --dir site run record:demo
+
+  # ---------------------------------------------------------------------------
+  # Workspace Maintenance
+  # ---------------------------------------------------------------------------
+
+  setup:
+    desc: Install local development dependencies and git hooks
+    cmds:
+      - pnpm install
+      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.4
+      - go install golang.org/x/tools/cmd/goimports@latest
+      - go install github.com/evilmartians/lefthook/v2@latest
+      - lefthook install
+
+  tidy:
+    desc: Tidy Go modules (root and isolated e2e/ module if present)
+    cmds:
+      - go mod tidy
+      - |
+        if [ -f e2e/go.mod ]; then
+          (cd e2e && go mod tidy)
+        fi
+
+  clean:
+    desc: Remove build artifacts, coverage reports, and generated staging files
+    cmds:
+      - rm -rf {{.BUILD_DIR}} dist e2e/bin e2e/_artifacts npm-workspace/platforms
+      - rm -f coverage.out coverage.html

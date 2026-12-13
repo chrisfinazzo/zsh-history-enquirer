@@ -1,0 +1,41 @@
+{
+  "name": "zshireki",
+  "version": "0.0.0-dev",
+  "description": "Lightweight inline Zsh history search widget replacing Ctrl+R",
+  "license": "MIT",
+  "repository": "github:zthxxx/zshireki",
+  "homepage": "https://zshireki.zthxxx.me",
+  "keywords": [
+    "zsh",
+    "history",
+    "search",
+    "tui",
+    "cli",
+    "shell",
+    "ctrl-r",
+    "zshireki"
+  ],
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "cpu": [
+    "arm64",
+    "x64"
+  ],
+  "bin": {
+    "zshireki": "bin/zshireki"
+  },
+  "files": [
+    "bin/",
+    "plugin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "optionalDependencies": {
+    "@zshireki/darwin-arm64": "0.0.0-dev",
+    "@zshireki/darwin-x64": "0.0.0-dev",
+    "@zshireki/linux-arm64": "0.0.0-dev",
+    "@zshireki/linux-x64": "0.0.0-dev"
+  }
+}

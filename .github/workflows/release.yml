@@ -1,42 +1,96 @@
-# https://help.github.com/en/actions/reference/workflow-syntax-for-github-actions
-
-name: release
+name: Release
 
 on:
   push:
     tags:
-      - v*
+      - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   release:
+    name: GoReleaser
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        # https://github.com/actions/checkout
-        uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
-          # Number of commits to fetch. 0 indicates all history.
-          # all history for changelog
           fetch-depth: 0
 
-      - name: Prepare for building
-        uses: ./.github/actions/prepare
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
-      - name: Build
-        run: |
-          npm run build
-
-      - name: Unit test
-        # test for build file
-        run: |
-          npm test
-
-      - name: Publish to npm
-        # https://docs.github.com/en/actions/guides/publishing-nodejs-packages#publishing-packages-to-the-npm-registry
-        id: publish-to-npm
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean
         env:
-          # need set in GitHub repo - settings - secrets
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload built binaries for npm packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: goreleaser-dist
+          path: dist/zshireki_*/zshireki
+
+  publish-npm:
+    name: Publish npm Packages
+    runs-on: ubuntu-latest
+    needs: [release]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          registry-url: https://registry.npmjs.org
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: go-task/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download GoReleaser binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: goreleaser-dist
+          path: dist/
+
+      - name: Prepare npm workspace packages
+        env:
+          VERSION: ${{ github.ref_name }}
+          DIST_DIR: dist
+        run: task ci:release:prepare-npm
+
+      - name: Publish @zshireki/* and zshireki
+        env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          npm publish
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: task ci:release:publish-npm
+
+  bump-homebrew-tap:
+    name: Bump Homebrew Tap
+    runs-on: ubuntu-latest
+    needs: [release]
+    if: "!contains(github.ref_name, '-')"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: go-task/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Open PR bumping Formula/zshireki.rb
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: task ci:release:bump-homebrew-tap

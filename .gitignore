@@ -1,21 +1,45 @@
-node_modules
-dist
-public
-.vscode
-.idea
+# Build outputs & release staging
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
 
-# misc
-.DS_Store
-npm-debug.log*
-yarn-error.log
+# Tests & coverage
+*.test
+coverage.*
+**/testdata/rapid/
 
-yarn.lock
+# Dependencies
+/vendor/
+node_modules/
 
-coverage
+# Workspace & generated sub-artifacts
+npm-workspace/platforms/
+e2e/bin/
+e2e/_artifacts/
+site/dist/
+site/public/linux/
+site/.cache/
 
+# Tooling caches & logs
+.task/
+.logs/
+.cache/
 *.log
-*.data
+*.tsbuildinfo
 
-scripts/.zshrc
-scripts/.zsh_history
-.zcompdump-*
+# Environment files
+.env*
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+__debug_bin*

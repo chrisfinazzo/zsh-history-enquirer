@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+#
+# scripts/ci/bump-homebrew-tap.sh — create or bump Formula/zshireki.rb in zthxxx/homebrew-tap.
+#
+# Triggered by .github/workflows/release.yml after a stable GitHub Release is published.
+# Downloads GoReleaser's checksums.txt, renders Formula/zshireki.rb for all four static
+# archive targets (darwin/arm64, darwin/amd64, linux/arm64, linux/amd64), and opens or
+# updates a pull request on zthxxx/homebrew-tap.
+#
+# Usage:
+#   scripts/ci/bump-homebrew-tap.sh <version>
+#
+# Arguments:
+#   <version>            Semantic version with optional leading `v` (e.g. "0.1.0" or "v0.1.0").
+#
+# Environment:
+#   HOMEBREW_TAP_TOKEN   Required. PAT with `repo` scope on zthxxx/homebrew-tap.
+#   GITHUB_REPOSITORY    Optional. Source repo, defaults to zthxxx/zshireki.
+set -euo pipefail
+
+if [ "$#" -lt 1 ]; then
+  echo "usage: $(basename "$0") <version>" >&2
+  exit 1
+fi
+
+VERSION="${1#v}"
+
+if [ -z "${VERSION}" ]; then
+  echo "error: empty version" >&2
+  exit 1
+fi
+
+: "${HOMEBREW_TAP_TOKEN:?HOMEBREW_TAP_TOKEN is required (PAT with repo scope on zthxxx/homebrew-tap)}"
+
+SOURCE_REPO="${GITHUB_REPOSITORY:-zthxxx/zshireki}"
+TAP_REPO="zthxxx/homebrew-tap"
+BRANCH="bump-zshireki-v${VERSION}"
+RELEASE_BASE="https://github.com/${SOURCE_REPO}/releases/download/v${VERSION}"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+echo "==> Fetching checksums from ${RELEASE_BASE}/checksums.txt"
+attempts=0
+max_attempts=6
+until curl -fsSL -o "${work}/checksums.txt" "${RELEASE_BASE}/checksums.txt"; do
+  attempts=$((attempts + 1))
+  if [ "${attempts}" -ge "${max_attempts}" ]; then
+    echo "error: checksums.txt still unavailable after ${max_attempts} attempts" >&2
+    exit 1
+  fi
+  echo "    attempt ${attempts} failed; retrying in 5s"
+  sleep 5
+done
+
+sha_for() {
+  local filename="$1"
+  awk -v f="$filename" '$2 == f { print $1; found=1 } END { exit !found }' "${work}/checksums.txt"
+}
+
+ARCHIVE_DARWIN_ARM64="zshireki_${VERSION}_darwin_arm64.tar.gz"
+ARCHIVE_DARWIN_AMD64="zshireki_${VERSION}_darwin_amd64.tar.gz"
+ARCHIVE_LINUX_ARM64="zshireki_${VERSION}_linux_arm64.tar.gz"
+ARCHIVE_LINUX_AMD64="zshireki_${VERSION}_linux_amd64.tar.gz"
+
+SHA_DARWIN_ARM64="$(sha_for "${ARCHIVE_DARWIN_ARM64}")" \
+  || { echo "error: ${ARCHIVE_DARWIN_ARM64} missing from checksums.txt" >&2; exit 1; }
+SHA_DARWIN_AMD64="$(sha_for "${ARCHIVE_DARWIN_AMD64}")" \
+  || { echo "error: ${ARCHIVE_DARWIN_AMD64} missing from checksums.txt" >&2; exit 1; }
+SHA_LINUX_ARM64="$(sha_for "${ARCHIVE_LINUX_ARM64}")" \
+  || { echo "error: ${ARCHIVE_LINUX_ARM64} missing from checksums.txt" >&2; exit 1; }
+SHA_LINUX_AMD64="$(sha_for "${ARCHIVE_LINUX_AMD64}")" \
+  || { echo "error: ${ARCHIVE_LINUX_AMD64} missing from checksums.txt" >&2; exit 1; }
+
+echo "    darwin-arm64: ${SHA_DARWIN_ARM64}"
+echo "    darwin-amd64: ${SHA_DARWIN_AMD64}"
+echo "    linux-arm64:  ${SHA_LINUX_ARM64}"
+echo "    linux-amd64:  ${SHA_LINUX_AMD64}"
+
+echo "==> Cloning ${TAP_REPO}"
+git clone --depth 1 \
+  "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git" \
+  "${work}/tap"
+
+cd "${work}/tap"
+
+git config user.name "github-actions[bot]"
+git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+git checkout -B "${BRANCH}"
+
+echo "==> Rendering Formula/zshireki.rb"
+mkdir -p Formula
+cat > Formula/zshireki.rb <<EOF
+class Zshireki < Formula
+  desc "Lightweight inline Zsh history search widget replacing Ctrl+R"
+  homepage "https://zshireki.zthxxx.me"
+  version "${VERSION}"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "${RELEASE_BASE}/${ARCHIVE_DARWIN_ARM64}"
+      sha256 "${SHA_DARWIN_ARM64}"
+    end
+
+    on_intel do
+      url "${RELEASE_BASE}/${ARCHIVE_DARWIN_AMD64}"
+      sha256 "${SHA_DARWIN_AMD64}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "${RELEASE_BASE}/${ARCHIVE_LINUX_ARM64}"
+      sha256 "${SHA_LINUX_ARM64}"
+    end
+
+    on_intel do
+      url "${RELEASE_BASE}/${ARCHIVE_LINUX_AMD64}"
+      sha256 "${SHA_LINUX_AMD64}"
+    end
+  end
+
+  def install
+    bin.install "zshireki"
+  end
+
+  def caveats
+    <<~EOS
+      Add the following line to your ~/.zshrc:
+        eval "\$(zshireki init zsh)"
+    EOS
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/zshireki --version")
+    init_script = shell_output("#{bin}/zshireki init zsh")
+    assert_match "zle -N", init_script
+    assert_match "bindkey", init_script
+  end
+end
+EOF
+
+if [ -z "$(git status --porcelain Formula/zshireki.rb)" ]; then
+  echo "==> Formula/zshireki.rb already at v${VERSION} with matching SHAs; nothing to bump"
+  exit 0
+fi
+
+echo "==> Changes:"
+git --no-pager diff Formula/zshireki.rb || true
+
+git add Formula/zshireki.rb
+git commit -m "zshireki ${VERSION}
+
+Automated formula update produced by ${SOURCE_REPO}'s release workflow.
+
+Release notes: https://github.com/${SOURCE_REPO}/releases/tag/v${VERSION}
+Checksums:     ${RELEASE_BASE}/checksums.txt"
+
+echo "==> Pushing ${BRANCH}"
+git push --force-with-lease origin "${BRANCH}"
+
+echo "==> Opening / updating PR"
+export GH_TOKEN="${HOMEBREW_TAP_TOKEN}"
+PR_TITLE="zshireki ${VERSION}"
+PR_BODY="Automated update from [${SOURCE_REPO} release v${VERSION}](https://github.com/${SOURCE_REPO}/releases/tag/v${VERSION}).
+
+- **version** -> \`${VERSION}\`
+- **darwin-arm64** sha256 -> \`${SHA_DARWIN_ARM64}\`
+- **darwin-amd64** sha256 -> \`${SHA_DARWIN_AMD64}\`
+- **linux-arm64** sha256 -> \`${SHA_LINUX_ARM64}\`
+- **linux-amd64** sha256 -> \`${SHA_LINUX_AMD64}\`
+
+Source: [checksums.txt](${RELEASE_BASE}/checksums.txt)
+
+Merge to ship \`brew install zthxxx/tap/zshireki\` / \`brew upgrade zthxxx/tap/zshireki\`."
+
+if gh pr view "${BRANCH}" --repo "${TAP_REPO}" >/dev/null 2>&1; then
+  echo "    existing PR found — updating title and body"
+  gh pr edit "${BRANCH}" --repo "${TAP_REPO}" \
+    --title "${PR_TITLE}" \
+    --body "${PR_BODY}"
+else
+  gh pr create --repo "${TAP_REPO}" \
+    --head "${BRANCH}" \
+    --base main \
+    --title "${PR_TITLE}" \
+    --body "${PR_BODY}"
+fi
+
+echo "==> Done"

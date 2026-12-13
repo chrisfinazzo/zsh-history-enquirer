@@ -1,0 +1,8 @@
+globs:
+  - "**/*.md"
+  - "!**/node_modules/**"
+  - "!**/.agents/**"
+  - "!**/.claude/**"
+  - "!**/.logs/**"
+  - "!npm-workspace/platforms/**"
+  - "!site/dist/**"

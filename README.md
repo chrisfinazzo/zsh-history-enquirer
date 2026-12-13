@@ -1,96 +1,161 @@
-<h1 align="center">zsh-history-enquirer</h1>
+# zshireki
 
-<p align="center">
-  <a href="https://github.com/zthxxx/zsh-history-enquirer/actions?query=workflow%3A%22build%22" target="_blank" rel="noopener noreferrer"><img src="https://github.com/zthxxx/zsh-history-enquirer/workflows/build/badge.svg" alt="Build Status" /></a>
-  <a href="https://coveralls.io/github/zthxxx/zsh-history-enquirer" target="_blank" rel="noopener noreferrer"><img src="https://badgen.net/coveralls/c/github/zthxxx/zsh-history-enquirer" alt="Build Status" /></a>
-  <a href="https://www.npmjs.com/package/zsh-history-enquirer" target="_blank" rel="noopener noreferrer"><img src="https://badgen.net/npm/v/zsh-history-enquirer" alt="NPM Version" /></a>
-  <a href="https://www.npmjs.com/package/zsh-history-enquirer" target="_blank" rel="noopener noreferrer"><img src="https://badgen.net/npm/dt/zsh-history-enquirer" alt="NPM Downloads" /></a>
-  <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer"><img src="https://badgen.net/npm/node/zsh-history-enquirer" alt="Node.js" /></a>
-  <a href="https://github.com/zthxxx/zsh-history-enquirer/blob/master/LICENSE" target="_blank" rel="noopener noreferrer"><img src="https://badgen.net/github/license/zthxxx/zsh-history-enquirer" alt="License" /></a>
-</p>
+[![CI](https://github.com/zthxxx/zshireki/actions/workflows/ci.yml/badge.svg)](https://github.com/zthxxx/zshireki/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/zthxxx/zshireki?sort=semver)](https://github.com/zthxxx/zshireki/releases)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/zthxxx/zshireki)](go.mod)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+**zshireki** is a lightweight, inline Zsh history search widget that replaces
+`Ctrl+R`.
 
-## What's this
+The name combines **`zsh`** with Japanese ***rireki*** (`履歴`, history) /
+***reki*** (`歴`), bridged by `i` for clean pronunciation (*z-shi-reki*).
 
-A plugin that **enhances zsh history search interaction**, with review and choose in a multiline menu
+**Try it live in your browser (real Zsh + real static binary):**
+[zshireki.zthxxx.me](https://zshireki.zthxxx.me)
 
-## Preview
+<video src="docs/assets/demo.mp4" controls autoplay loop muted playsinline width="100%"></video>
 
-### screenshot
+> Demo video: [docs/assets/demo.mp4](docs/assets/demo.mp4)
 
-<p align="center">
-  <kbd>Ctrl</kbd> + <kbd>R</kbd>
-  <br />
-  <img src="./images/screenshot.png" alt="zsh-history-enquirer screenshot" />
-</p>
+## Why zshireki?
 
-### live demo
+Zsh's built-in `Ctrl+R` shows only one match at a time, turning history recall
+into blind trial-and-error. `zshireki` opens roughly 15 deduplicated candidates
+directly beneath your active prompt row—so you can spot the command immediately,
+refine keywords early, or copy flags with your mouse without leaving your shell.
 
-<p align="center">
-  <img src="./images/preview.svg?sanitize=true" alt="zsh-history-enquirer preview" />
-</p>
+- **Inline takeover, zero alt-screen**: renders in place on your prompt row;
+  scrollback above stays untouched.
+- **Instant static binary**: single `CGO_ENABLED=0` Go executable with zero
+  runtime dependencies; cold startup and first render in `< 100 ms` at 100k
+  history entries.
+- **Native Zsh history parsing**: reads `$HISTFILE` directly with full support
+  for `EXTENDED_HISTORY`, backslash multiline continuations, and Zsh
+  Metafication (CJK/UTF-8 safe), deduplicated newest-first.
+- **Multi-word AND search + shell syntax highlighting**: space-separated terms
+  match in any order (case-insensitive) with restrained ANSI-16 syntax
+  highlighting and full `NO_COLOR` support.
+- **Real hardware cursor & native mouse copy**: full CJK/IME cursor tracking,
+  no mouse capture, and no trailing right-padding spaces when selecting text.
+- **Lossless cancel & edit-before-execute**: `Enter`/`Tab` inserts into the
+  command line without running it; `Esc`/`Ctrl+C` restores your typed query in
+  `LBUFFER` while keeping `RBUFFER` intact.
 
-## Install
+## Installation
 
-### antigen
-
-```bash
-antigen bundle zthxxx/zsh-history-enquirer
-```
-
-### oh-my-zsh
-
-If you are using [`oh-my-zsh`](https://github.com/robbyrussell/oh-my-zsh), **all you need to do is one npm command.**
-
-```bash
-npm i -g zsh-history-enquirer
-```
-
-The install/uninstall hooks will be correctly setup in your `oh-my-zsh` plugins and config. Manually editing `.zshrc` is **no longer necessary**
-
-
-### one-line command
-
-You can use a one-line command (which will auto install node via nvm, if node command not found)
+### Homebrew (macOS & Linux)
 
 ```bash
-curl -#sSL https://github.com/zthxxx/zsh-history-enquirer/raw/master/scripts/installer.zsh | zsh
+brew install zthxxx/tap/zshireki
 ```
 
-### [Homebrew](https://brew.sh)
+### npm / pnpm (macOS & Linux)
+
+Installs a native static binary via platform `optionalDependencies` behind a
+pure POSIX `#!/bin/sh` shim (zero Node.js startup latency on `Ctrl+R`):
 
 ```bash
-brew install zsh-history-enquirer
+npm install -g zshireki
+# or
+pnpm add -g zshireki
 ```
+
+### GitHub Releases
+
+Download the prebuilt archive for your platform (`darwin` / `linux`, `arm64` /
+`amd64`) and verify against `checksums.txt` on the
+[Releases page](https://github.com/zthxxx/zshireki/releases), then place
+`zshireki` in a directory on your `$PATH`.
+
+### Build from Source
+
+Requires Go 1.26+:
 
 ```bash
-# .zshrc
-autoload -U history_enquire
-history_enquire
+git clone https://github.com/zthxxx/zshireki.git
+cd zshireki
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/zshireki ./cmd/zshireki
 ```
 
-### manually without oh-my-zsh
+## Shell Setup
 
-If you don't use `oh-my-zsh`, you can manually add the `source` plugin file to your `.zshrc` after npm is installed and manually remove the `source` command when it is uninstalled.
+`zshireki` never modifies your dotfiles automatically. Add this single line to
+your `~/.zshrc`:
+
+```zsh
+eval "$(zshireki init zsh)"
+```
+
+This registers `_zshireki_widget` and binds `Ctrl+R` across `emacs`, `viins`,
+and `vicmd` keymaps (with automatic fallback to Zsh's native
+`history-incremental-search-backward` if the binary is unavailable).
+
+### Zsh Plugin Managers (Optional)
+
+If you manage Zsh configuration with a plugin manager, you can load
+`plugin/zshireki.plugin.zsh` after installing the `zshireki` binary on your
+`$PATH`:
+
+```zsh
+# Zinit
+zinit light zthxxx/zshireki
+
+# Antigen
+antigen bundle zthxxx/zshireki --loc=plugin
+
+# Manual source
+source /path/to/zshireki/plugin/zshireki.plugin.zsh
+```
+
+## Keybindings
+
+| Keys | Action |
+| --- | --- |
+| `Down`, `Ctrl+N`, `Ctrl+R` | Move to next older match |
+| `Up`, `Ctrl+P`, `Ctrl+S` | Move to next newer match |
+| `PageDown` / `PageUp` | Scroll by one page |
+| `Home` / `End` | Jump to newest / oldest match |
+| `Enter`, `Tab` | Insert selected command into command line (does not execute) |
+| `Esc`, `Ctrl+C`, `Ctrl+G` | Cancel and preserve query in `LBUFFER` (`RBUFFER` intact) |
+| `Left` / `Right`, `Ctrl+B` / `Ctrl+F` | Move input cursor left / right |
+| `Ctrl+A` / `Ctrl+E` | Move input cursor to start / end of query |
+| `Alt+Left` / `Alt+Right` | Move input cursor one word left / right |
+| `Backspace`, `Delete` / `Ctrl+D` | Delete character before / at cursor (`Ctrl+D` never exits) |
+| `Ctrl+W`, `Alt+Backspace` | Delete word before cursor |
+| `Ctrl+U` / `Ctrl+K` | Clear to start / end of query |
+
+## CLI Options
+
+```text
+zshireki init zsh
+zshireki [flags] [-- <query>]
+```
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `-f, --history-file <path>` | `$HISTFILE` or `~/.zsh_history` | Path to Zsh history file |
+| `-n, --limit <int>` | `15` | Maximum visible candidate rows |
+| `--no-color` | `false` | Disable all ANSI color/style output (also obeys `NO_COLOR`) |
+| `-v, --version` | — | Print version information and exit |
+| `-h, --help` | — | Print usage help and exit |
+
+## Development
+
+All local workflows and CI checks run through [go-task](https://taskfile.dev/):
 
 ```bash
-echo 'source `npm root -g`/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh' >> ~/.zshrc
+task setup      # Install dev tools and lefthook git hooks
+task build      # Build static binary to bin/zshireki
+task lint       # Run architectural guards, golangci-lint v2, and markdownlint
+task test:unit  # Run unit tests with race detector
+task test:e2e   # Run isolated Debian + Alpine Docker PTY E2E suites
+task check      # Full quality gate: fmt -> lint -> test
 ```
 
-## Usage
-
-This plugin will replace the default ZSH history search with the `^R` shortcut.
-
-Just press <kbd>^R</kbd> (<kbd>Ctrl</kbd> + <kbd>R</kbd>) to enjoy enhanced history search!
-
+See [AGENTS.md](AGENTS.md) for architecture boundaries, invariants, and links
+to `docs/spec/` and `docs/design/`.
 
 ## License
 
-[MIT LICENSE](./LICENSE)
-
-
-## Author
-
-**zsh-history-enquirer** © [zthxxx](https://github.com/zthxxx), Released under the **[MIT](./LICENSE)** License.<br>
-
-> Blog [@zthxxx](https://blog.zthxxx.me) · GitHub [@zthxxx](https://github.com/zthxxx)
+[MIT](LICENSE) © 2026 zthxxx

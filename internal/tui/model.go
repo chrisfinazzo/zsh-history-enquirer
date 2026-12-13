@@ -1,0 +1,567 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/zthxxx/zshireki/internal/config"
+	"github.com/zthxxx/zshireki/internal/highlight"
+	"github.com/zthxxx/zshireki/internal/history"
+	"github.com/zthxxx/zshireki/internal/search"
+)
+
+const (
+	defaultTermWidth  = 80
+	defaultTermHeight = 24
+	minTermWidth      = 20
+	minTermHeight     = 4
+	minContentWidth   = 8
+	gutterWidth       = 2
+	promptCellWidth   = 2
+	minFooterHeight   = 10
+	minFooterListRows = 4
+	minFooterHintCols = 64
+
+	gutterFocusedText   = "▎ "
+	gutterUnfocusedText = "  "
+	noMatchesText       = "(no matches)"
+	footerHintText      = "^R/↓ next · ↵ insert · Esc keep"
+)
+
+// Result captures the final outcome emitted by the interactive TUI.
+type Result struct {
+	Text      string
+	Confirmed bool
+}
+
+type uiStyles struct {
+	gutterFocus lipgloss.Style
+	dim         lipgloss.Style
+	footer      lipgloss.Style
+	prompt      string
+}
+
+type modelDeps struct {
+	entries      []history.Entry
+	matcher      search.Matcher
+	hl           highlight.Highlighter
+	limit        int
+	colorEnabled bool
+	keys         keyMap
+	styles       uiStyles
+}
+
+type modelState struct {
+	input    textinput.Model
+	matches  []search.Match
+	vp       Viewport
+	width    int
+	height   int
+	result   Result
+	quitting bool
+}
+
+// Model implements tea.Model for the inline zshireki history search widget.
+// Immutable dependencies and copy-on-write state are held behind pointers so
+// passing Model by value satisfies tea.Model cheaply while preserving Elm
+// value semantics across Update calls.
+type Model struct {
+	deps  *modelDeps
+	state *modelState
+}
+
+// NewModel constructs an initialized inline history search Model ready to run
+// in a Bubble Tea v2 program.
+func NewModel(
+	entries []history.Entry,
+	opts config.Options,
+	matcher search.Matcher,
+	hl highlight.Highlighter,
+) Model {
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = config.DefaultLimit
+	}
+
+	colorEnabled := !opts.NoColor
+	if hl != nil && !hl.Enabled() {
+		colorEnabled = false
+	}
+
+	ti := newTextInput(opts.Query, colorEnabled)
+	ti.SetWidth(inputWidthFor(defaultTermWidth))
+
+	styles := uiStyles{
+		prompt: promptGlyph,
+	}
+	if colorEnabled {
+		styles.gutterFocus = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan).Inline(true)
+		styles.dim = lipgloss.NewStyle().Faint(true).Inline(true)
+		styles.footer = lipgloss.NewStyle().Faint(true).Inline(true)
+		styles.prompt = lipgloss.NewStyle().Foreground(lipgloss.BrightCyan).Render(promptGlyph)
+	}
+
+	m := Model{
+		deps: &modelDeps{
+			entries:      entries,
+			matcher:      matcher,
+			hl:           hl,
+			limit:        limit,
+			colorEnabled: colorEnabled,
+			keys:         defaultKeyMap(),
+			styles:       styles,
+		},
+		state: &modelState{
+			input:  ti,
+			vp:     Viewport{MaxItems: limit},
+			width:  defaultTermWidth,
+			height: defaultTermHeight,
+		},
+	}
+
+	m.refilter()
+	return m
+}
+
+// Result returns the confirmed command or preserved query text once the model
+// exits.
+func (m Model) Result() Result {
+	if m.state == nil {
+		return Result{}
+	}
+	return m.state.result
+}
+
+// Init requests the current cursor position via Bubble Tea v2's non-blocking
+// DSR mechanism without scheduling any idle timers or cursor blink ticks.
+func (m Model) Init() tea.Cmd {
+	return tea.RequestCursorPosition
+}
+
+// Update processes terminal resize, bracketed paste, and keyboard messages.
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.deps == nil || m.state == nil {
+		return m, nil
+	}
+
+	next := *m.state
+	m.state = &next
+
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.state.width = max(minTermWidth, msg.Width)
+		m.state.height = max(minTermHeight, msg.Height)
+		m.state.input.SetWidth(inputWidthFor(m.state.width))
+		m.reconcileViewport()
+		return m, nil
+
+	case tea.CursorPositionMsg:
+		return m, nil
+
+	case tea.PasteMsg:
+		cleaned := sanitizePaste(msg.Content)
+		if cleaned == "" {
+			return m, nil
+		}
+		prevVal := m.state.input.Value()
+		updatedInput, cmd := m.state.input.Update(tea.PasteMsg{Content: cleaned})
+		m.state.input = updatedInput
+		if m.state.input.Value() != prevVal {
+			m.refilter()
+		}
+		return m, cmd
+
+	case tea.KeyPressMsg:
+		return m.handleKeyPress(msg)
+	}
+
+	return m, nil
+}
+
+// View renders the inline prompt, bounded candidate list, and adaptive footer.
+// On the quitting frame it returns a single-space view so Bubble Tea v2.3.0
+// erases cleanly from the active prompt row without moving to row -1.
+func (m Model) View() tea.View {
+	if m.deps == nil || m.state == nil || m.state.quitting {
+		// Bubble Tea v2.3.0's cursedRenderer.close moves to cellbuf.Height()-1;
+		// an empty view yields height 0 -> MoveTo(0, -1) and erases row R-1.
+		// A single space keeps height == 1 so teardown erases strictly from row R.
+		v := tea.NewView(" ")
+		v.AltScreen = false
+		v.MouseMode = tea.MouseModeNone
+		v.Cursor = nil
+		return v
+	}
+
+	footerRows := m.footerRowCount()
+	listBudget := m.listHeightBudget(footerRows)
+	contentWidth := m.contentWidth()
+	query := m.state.input.Value()
+
+	lines := make([]string, 0, m.state.height)
+	lines = append(lines, m.renderInputLine())
+
+	if len(m.state.matches) == 0 {
+		lines = append(lines, m.renderNoMatchesLine())
+	} else {
+		vp := m.state.vp
+		cursor, offset, end := vp.Reconcile(
+			len(m.state.matches),
+			m.deps.limit,
+			listBudget,
+			m.heightFunc(contentWidth),
+		)
+
+		remaining := listBudget
+		for idx := offset; idx < end && remaining > 0; idx++ {
+			candLines := m.renderCandidateLines(m.state.matches[idx], query, idx == cursor, contentWidth, listBudget)
+			if len(candLines) > remaining {
+				candLines = candLines[:remaining]
+			}
+			lines = append(lines, candLines...)
+			remaining -= len(candLines)
+		}
+	}
+
+	if footerRows > 0 {
+		lines = append(lines, m.renderFooterLine())
+	}
+
+	if len(lines) > m.state.height {
+		lines = lines[:m.state.height]
+	}
+
+	v := tea.NewView(strings.Join(lines, "\n"))
+	v.AltScreen = false
+	v.MouseMode = tea.MouseModeNone
+	v.Cursor = m.state.input.Cursor()
+	return v
+}
+
+func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	keys := m.deps.keys
+
+	// Priority 1: Confirm (Enter / Tab). Zero matches never sets Confirmed=true
+	// so ZLE preserves $RBUFFER instead of overwriting $BUFFER.
+	if key.Matches(msg, keys.confirm) {
+		if len(m.state.matches) > 0 && m.state.vp.Cursor < len(m.state.matches) {
+			m.state.result = Result{
+				Text:      m.state.matches[m.state.vp.Cursor].Command,
+				Confirmed: true,
+			}
+		} else {
+			m.state.result = Result{
+				Text:      m.state.input.Value(),
+				Confirmed: false,
+			}
+		}
+		m.state.quitting = true
+		return m, tea.Quit
+	}
+
+	// Priority 2: Cancel (strict Esc, Ctrl+C, Ctrl+G). Always uses tea.Quit
+	// (never tea.Interrupt) so Bubble Tea renders the quitting frame and erases cleanly.
+	if isStrictEscape(msg) || key.Matches(msg, keys.cancel) {
+		m.state.result = Result{
+			Text:      m.state.input.Value(),
+			Confirmed: false,
+		}
+		m.state.quitting = true
+		return m, tea.Quit
+	}
+
+	// Priority 3: List navigation (intercepted before textinput).
+	if m.handleNavigationKey(msg) {
+		return m, nil
+	}
+
+	// Priority 4: Ignore unbound function keys, empty-input Ctrl+D, and
+	// unbound Ctrl/Alt/Meta combos so they never cancel or emit garbage.
+	if isFunctionKey(msg) {
+		return m, nil
+	}
+	if isCtrlD(msg) && m.state.input.Value() == "" {
+		return m, nil
+	}
+	if hasNonShiftModifier(msg.Mod) && !isAllowedInputEditKey(msg, &m.state.input.KeyMap) {
+		return m, nil
+	}
+
+	// Priority 5: Delegate remaining printable input and whitelisted line editing.
+	prevVal := m.state.input.Value()
+	updatedInput, cmd := m.state.input.Update(msg)
+	m.state.input = updatedInput
+	if m.state.input.Value() != prevVal {
+		m.refilter()
+	}
+	return m, cmd
+}
+
+func (m Model) handleNavigationKey(msg tea.KeyPressMsg) bool {
+	keys := m.deps.keys
+	total := len(m.state.matches)
+	listBudget := m.listHeightBudget(m.footerRowCount())
+	heightOf := m.heightFunc(m.contentWidth())
+
+	switch {
+	case key.Matches(msg, keys.down):
+		m.state.vp.MoveDown(total, m.deps.limit, listBudget, heightOf)
+		return true
+	case key.Matches(msg, keys.up):
+		m.state.vp.MoveUp(total, m.deps.limit, listBudget, heightOf)
+		return true
+	case key.Matches(msg, keys.pageDown):
+		m.state.vp.PageDown(total, m.deps.limit, listBudget, heightOf)
+		return true
+	case key.Matches(msg, keys.pageUp):
+		m.state.vp.PageUp(total, m.deps.limit, listBudget, heightOf)
+		return true
+	case key.Matches(msg, keys.home):
+		m.state.vp.Home(total, m.deps.limit, listBudget, heightOf)
+		return true
+	case key.Matches(msg, keys.end):
+		m.state.vp.End(total, m.deps.limit, listBudget, heightOf)
+		return true
+	default:
+		return false
+	}
+}
+
+func (m Model) refilter() {
+	query := m.state.input.Value()
+	if m.deps.matcher != nil {
+		m.state.matches = m.deps.matcher.Filter(m.deps.entries, query)
+	} else {
+		m.state.matches = make([]search.Match, len(m.deps.entries))
+		for i, e := range m.deps.entries {
+			m.state.matches[i] = search.Match{EntryIndex: i, Command: e.Command}
+		}
+	}
+	m.state.vp.Reset()
+	m.reconcileViewport()
+}
+
+func (m Model) reconcileViewport() {
+	listBudget := m.listHeightBudget(m.footerRowCount())
+	m.state.vp.Reconcile(
+		len(m.state.matches),
+		m.deps.limit,
+		listBudget,
+		m.heightFunc(m.contentWidth()),
+	)
+}
+
+func (m Model) footerRowCount() int {
+	if len(m.state.matches) > 0 && m.state.height > minFooterHeight && (m.state.height-1) > minFooterListRows {
+		return 1
+	}
+	return 0
+}
+
+func (m Model) listHeightBudget(footerRows int) int {
+	return max(1, m.state.height-1-footerRows)
+}
+
+func (m Model) contentWidth() int {
+	return max(minContentWidth, m.state.width-gutterWidth)
+}
+
+func (m Model) heightFunc(contentWidth int) func(idx int) int {
+	return func(idx int) int {
+		if idx < 0 || idx >= len(m.state.matches) {
+			return 1
+		}
+		displayText := highlight.SanitizeDisplay(m.state.matches[idx].Command)
+		return wrappedLineCount(displayText, contentWidth)
+	}
+}
+
+func (m Model) renderInputLine() string {
+	raw := m.state.input.View()
+	prefix := m.deps.styles.prompt
+	if len(raw) <= len(prefix) || !strings.HasPrefix(raw, prefix) {
+		return strings.TrimRight(raw, " ")
+	}
+	// Strip textinput's right-padding spaces while keeping the prompt glyph intact.
+	body := strings.TrimRight(raw[len(prefix):], " ")
+	return prefix + body
+}
+
+func (m Model) renderNoMatchesLine() string {
+	if m.deps.colorEnabled {
+		return gutterUnfocusedText + m.deps.styles.dim.Render(noMatchesText)
+	}
+	return gutterUnfocusedText + noMatchesText
+}
+
+func (m Model) renderCandidateLines(
+	match search.Match,
+	query string,
+	focused bool,
+	contentWidth int,
+	listBudget int,
+) []string {
+	displayText := highlight.SanitizeDisplay(match.Command)
+
+	var spans []search.Span
+	if m.deps.matcher != nil {
+		spans = m.deps.matcher.MatchSpans(displayText, query)
+	}
+
+	styled := displayText
+	if m.deps.hl != nil {
+		styled = m.deps.hl.Render(displayText, spans, focused)
+	}
+	if !m.deps.colorEnabled {
+		styled = ansi.Strip(styled)
+	}
+
+	wrapped := wrapStyledLines(styled, contentWidth)
+	if len(wrapped) > listBudget {
+		hidden := len(wrapped) - listBudget
+		wrapped = wrapped[:listBudget]
+		wrapped[listBudget-1] = m.appendTruncationSuffix(wrapped[listBudget-1], hidden, contentWidth)
+	}
+
+	gutter := gutterUnfocusedText
+	if focused {
+		if m.deps.colorEnabled {
+			gutter = m.deps.styles.gutterFocus.Render(gutterFocusedText)
+		} else {
+			gutter = gutterFocusedText
+		}
+	}
+
+	out := make([]string, len(wrapped))
+	for i, line := range wrapped {
+		out[i] = gutter + line
+	}
+	return out
+}
+
+func (m Model) appendTruncationSuffix(lastLine string, hiddenLines, contentWidth int) string {
+	suffixPlain := fmt.Sprintf("… (+%d lines)", hiddenLines)
+	suffixWidth := ansi.StringWidth(suffixPlain)
+	suffixStyled := suffixPlain
+	if m.deps.colorEnabled {
+		suffixStyled = m.deps.styles.dim.Render(suffixPlain)
+	}
+
+	avail := contentWidth - suffixWidth
+	if avail <= 0 {
+		return ansi.Truncate(suffixStyled, contentWidth, "…")
+	}
+
+	prefix := lastLine
+	if ansi.StringWidth(prefix) > avail {
+		prefix = ansi.Truncate(prefix, avail, "")
+	}
+	if prefix != "" && ansi.StringWidth(prefix)+1 <= avail {
+		return prefix + " " + suffixStyled
+	}
+	return prefix + suffixStyled
+}
+
+func (m Model) renderFooterLine() string {
+	matched := len(m.state.matches)
+	total := len(m.deps.entries)
+	pos := min(matched, m.state.vp.Cursor+1)
+
+	left := fmt.Sprintf("  %d/%d", pos, matched)
+	if total > matched {
+		left = fmt.Sprintf("  %d/%d · %d", pos, matched, total)
+	}
+
+	line := left
+	if m.state.width >= minFooterHintCols {
+		leftWidth := ansi.StringWidth(left)
+		hintWidth := ansi.StringWidth(footerHintText)
+		if leftWidth+2+hintWidth <= m.state.width {
+			gap := m.state.width - leftWidth - hintWidth
+			line = left + strings.Repeat(" ", gap) + footerHintText
+		} else {
+			line = ansi.Truncate(left, m.state.width, "…")
+		}
+	} else if ansi.StringWidth(left) > m.state.width {
+		line = ansi.Truncate(left, m.state.width, "…")
+	}
+
+	if m.deps.colorEnabled {
+		return m.deps.styles.footer.Render(line)
+	}
+	return line
+}
+
+func inputWidthFor(termWidth int) int {
+	// textinput.View renders promptCellWidth + width + 1 columns (1 extra cell
+	// for the cursor at end of input), so subtract promptCellWidth+1 to prevent wrap.
+	return max(1, termWidth-promptCellWidth-1)
+}
+
+func wrappedLineCount(displayText string, contentWidth int) int {
+	if displayText == "" {
+		return 1
+	}
+	total := 0
+	for logicalLine := range strings.SplitSeq(displayText, "\n") {
+		if logicalLine == "" {
+			total++
+			continue
+		}
+		wrapped := ansi.Wrap(logicalLine, contentWidth, "")
+		total += strings.Count(wrapped, "\n") + 1
+	}
+	return max(1, total)
+}
+
+func wrapStyledLines(styled string, contentWidth int) []string {
+	if styled == "" {
+		return []string{""}
+	}
+	var out []string
+	for logicalLine := range strings.SplitSeq(styled, "\n") {
+		if logicalLine == "" {
+			out = append(out, "")
+			continue
+		}
+		wrapped := lipgloss.Wrap(logicalLine, contentWidth, "")
+		for part := range strings.SplitSeq(wrapped, "\n") {
+			out = append(out, part)
+		}
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
+}
+
+// sanitizePaste normalizes bracketed-paste content to safe single-line query text:
+// CRLF, CR, LF, and HT become spaces; all other C0, DEL, and C1 control runes
+// (including \x03 and \x1b) are stripped.
+func sanitizePaste(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	prevCR := false
+	for _, r := range raw {
+		if prevCR && r == '\n' {
+			prevCR = false
+			continue
+		}
+		prevCR = r == '\r'
+		switch {
+		case r == '\r' || r == '\n' || r == '\t':
+			b.WriteByte(' ')
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
+			// Strip control bytes such as ETX (\x03) and ESC (\x1b).
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}

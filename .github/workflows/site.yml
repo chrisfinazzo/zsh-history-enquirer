@@ -1,0 +1,83 @@
+name: Deploy Site
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'site/**'
+      - 'cmd/**'
+      - 'internal/**'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  build-and-deploy:
+    name: Build & Deploy Interactive Site
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: go-task/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build static linux/arm64 zshireki binary
+        env:
+          ARCH: arm64
+        run: |
+          task build:linux
+          BINARY=bin/zshireki-linux-arm64 task build:verify-static
+
+      - name: Build unkernel offline image
+        run: task site:image
+
+      - name: Build Vite site bundle
+        run: task site:build
+
+      - name: Verify guest image offline
+        run: task site:verify
+
+      - name: Deploy to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./site/dist
+          cname: zshireki.zthxxx.me
+          force_orphan: true
+
+      # Pushes made with GITHUB_TOKEN do not automatically trigger branch-based
+      # GitHub Pages builds; trigger the build explicitly via the Pages API.
+      - name: Trigger GitHub Pages build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api --method POST "repos/${GITHUB_REPOSITORY}/pages/builds"
