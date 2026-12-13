@@ -1,0 +1,3 @@
+# Minimal runtime packages for the offline zshireki demo guest
+zsh
+ncurses-terminfo-base

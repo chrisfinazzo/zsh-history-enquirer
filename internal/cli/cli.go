@@ -6,20 +6,16 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/pflag"
-	"go.uber.org/fx"
 
 	"github.com/zthxxx/zshireki/internal/app"
 	"github.com/zthxxx/zshireki/internal/config"
-	"github.com/zthxxx/zshireki/internal/highlight"
-	"github.com/zthxxx/zshireki/internal/history"
-	"github.com/zthxxx/zshireki/internal/search"
 	"github.com/zthxxx/zshireki/internal/shell"
 	"github.com/zthxxx/zshireki/internal/tty"
-	"github.com/zthxxx/zshireki/internal/tui"
 	"github.com/zthxxx/zshireki/internal/version"
 )
 
@@ -34,7 +30,7 @@ Commands:
 
 Flags:
   -f, --history-file <path>   Path to Zsh history file (default $HISTFILE or ~/.zsh_history)
-  -n, --limit <int>           Maximum visible candidate rows (default 15)
+  -n, --limit <int>           Maximum visible candidates (default 15, env ZSHIREKI_LIMIT)
       --no-color              Disable all ANSI SGR styling
       --debug                 Enable diagnostic logging to stderr
   -v, --version               Print version information and exit
@@ -42,9 +38,16 @@ Flags:
 
 Environment:
   HISTFILE         Default history file path when --history-file is omitted
+  ZSHIREKI_LIMIT   Default maximum visible candidates when --limit is omitted
   NO_COLOR         When set and non-empty, disables all ANSI SGR output
   ZSHIREKI_DEBUG   When set to 1, enables diagnostic logging to stderr
 `
+
+// Main executes zshireki using process arguments and standard I/O streams,
+// returning the process exit code.
+func Main() int {
+	return Execute(os.Args[1:], tty.DefaultIOStreams())
+}
 
 // ParseArgs parses CLI arguments and relevant environment variables into
 // resolved runtime Options. Subcommand routing ("init zsh") is only evaluated
@@ -62,7 +65,7 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 	}
 
 	historyFile := fs.StringP("history-file", "f", "", "path to Zsh history file")
-	limit := fs.IntP("limit", "n", config.DefaultLimit, "maximum visible candidate rows")
+	limit := fs.IntP("limit", "n", config.DefaultLimit, "maximum visible candidates")
 	showVersion := fs.BoolP("version", "v", false, "print version information and exit")
 	showHelp := fs.BoolP("help", "h", false, "print help message and exit")
 	noColor := fs.Bool("no-color", false, "disable ANSI SGR styling")
@@ -85,8 +88,14 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 		}, nil
 	}
 
-	if *limit <= 0 {
-		return config.Options{}, fmt.Errorf("--limit must be positive, got %d", *limit)
+	historyFileExplicit := fs.Changed("history-file")
+	if historyFileExplicit && *historyFile == "" {
+		return config.Options{}, fmt.Errorf("--history-file must not be empty")
+	}
+
+	resolvedLimit, err := resolveLimit(*limit, fs.Changed("limit"))
+	if err != nil {
+		return config.Options{}, err
 	}
 
 	var query string
@@ -103,13 +112,33 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 	}
 
 	return config.Options{
-		Action:      config.ActionSearch,
-		Query:       query,
-		HistoryFile: *historyFile,
-		Limit:       *limit,
-		NoColor:     *noColor || os.Getenv("NO_COLOR") != "",
-		Debug:       *debug || os.Getenv("ZSHIREKI_DEBUG") == "1",
+		Action:              config.ActionSearch,
+		Query:               query,
+		HistoryFile:         *historyFile,
+		HistoryFileExplicit: historyFileExplicit,
+		Limit:               resolvedLimit,
+		NoColor:             *noColor || os.Getenv("NO_COLOR") != "",
+		Debug:               *debug || os.Getenv("ZSHIREKI_DEBUG") == "1",
 	}, nil
+}
+
+func resolveLimit(flagLimit int, flagChanged bool) (int, error) {
+	if flagChanged {
+		if flagLimit <= 0 {
+			return 0, fmt.Errorf("--limit must be positive, got %d", flagLimit)
+		}
+		return flagLimit, nil
+	}
+
+	if envVal := os.Getenv("ZSHIREKI_LIMIT"); envVal != "" {
+		parsed, err := strconv.Atoi(envVal)
+		if err != nil || parsed <= 0 {
+			return 0, fmt.Errorf("ZSHIREKI_LIMIT must be a positive integer, got %q", envVal)
+		}
+		return parsed, nil
+	}
+
+	return flagLimit, nil
 }
 
 func parseInitArgs(rest []string) (config.Options, error) {
@@ -165,39 +194,11 @@ func Execute(args []string, streams tty.IOStreams) int {
 		fmt.Fprint(streams.Stdout, script)
 		return config.ExitConfirm
 	case config.ActionSearch:
-		return runSearchApp(opts, streams)
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		return app.RunInteractive(ctx, opts, streams)
 	default:
 		fmt.Fprintf(streams.Stderr, "zshireki: unknown action %d\n", opts.Action)
 		return config.ExitError
 	}
-}
-
-func fxOptions(opts config.Options, streams tty.IOStreams) []fx.Option {
-	return []fx.Option{
-		fx.NopLogger,
-		fx.Supply(opts),
-		version.Module,
-		history.Module,
-		search.Module,
-		highlight.Module,
-		tty.Module,
-		// tty.Module provides DefaultIOStreams; override it with the caller's streams.
-		fx.Replace(streams),
-		tui.Module,
-		app.Module,
-	}
-}
-
-func runSearchApp(opts config.Options, streams tty.IOStreams) int {
-	var application *app.App
-	fxApp := fx.New(append(fxOptions(opts, streams), fx.Populate(&application))...)
-	if err := fxApp.Err(); err != nil {
-		fmt.Fprintf(streams.Stderr, "zshireki: initialize app: %v\n", err)
-		return config.ExitError
-	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
-	defer stop()
-
-	return application.Run(ctx)
 }

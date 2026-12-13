@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
-	"go.uber.org/fx"
 )
 
 // Session holds the raw TTY input and output handles for an interactive TUI run.
@@ -88,6 +87,3 @@ func DefaultIOStreams() IOStreams {
 		Stderr: os.Stderr,
 	}
 }
-
-// Module provides the TTY Opener and default IOStreams to the Fx dependency graph.
-var Module = fx.Module("tty", fx.Provide(NewOpener, DefaultIOStreams))

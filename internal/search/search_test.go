@@ -7,7 +7,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"go.uber.org/fx"
 	"pgregory.net/rapid"
 
 	"github.com/zthxxx/zshireki/internal/history"
@@ -227,19 +226,6 @@ func TestMatchSpansRapidProperties(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestModule(t *testing.T) {
-	t.Parallel()
-
-	var m Matcher
-	app := fx.New(fx.NopLogger, Module, fx.Populate(&m))
-	if err := app.Err(); err != nil {
-		t.Fatalf("fx.New(Module) error = %v", err)
-	}
-	if m == nil {
-		t.Fatal("fx provided nil Matcher")
-	}
 }
 
 func BenchmarkFilter100K(b *testing.B) {

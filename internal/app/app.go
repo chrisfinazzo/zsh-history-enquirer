@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/zthxxx/zshireki/internal/config"
 	"github.com/zthxxx/zshireki/internal/history"
@@ -46,21 +47,36 @@ func New(
 // 0 on confirm, 1 on cancel/zero-match, and 2 on error.
 func (a *App) Run(ctx context.Context) int {
 	histPath := history.ResolvePath(a.opts.HistoryFile)
-	entries, err := a.loader.Load(histPath)
+	loadStart := time.Now()
+	entries, err := a.loader.Load(histPath, a.opts.HistoryFileExplicit)
+	loadDur := time.Since(loadStart)
 	if err != nil {
 		fmt.Fprintf(a.streams.Stderr, "zshireki: %v\n", err)
+		if a.opts.Debug {
+			fmt.Fprintf(a.streams.Stderr, "zshireki: debug: history=%q entries=0 load=%s exit=%d\n",
+				histPath, loadDur.Round(time.Microsecond), config.ExitError)
+		}
 		return config.ExitError
 	}
 
 	res, err := a.runner.Run(ctx, entries, a.opts)
 	if err != nil {
 		fmt.Fprintf(a.streams.Stderr, "zshireki: %v\n", err)
+		if a.opts.Debug {
+			fmt.Fprintf(a.streams.Stderr, "zshireki: debug: history=%q entries=%d load=%s exit=%d\n",
+				histPath, len(entries), loadDur.Round(time.Microsecond), config.ExitError)
+		}
 		return config.ExitError
 	}
 
 	fmt.Fprintln(a.streams.Stdout, res.Text)
+	exitCode := config.ExitCancel
 	if res.Confirmed {
-		return config.ExitConfirm
+		exitCode = config.ExitConfirm
 	}
-	return config.ExitCancel
+	if a.opts.Debug {
+		fmt.Fprintf(a.streams.Stderr, "zshireki: debug: history=%q entries=%d load=%s exit=%d\n",
+			histPath, len(entries), loadDur.Round(time.Microsecond), exitCode)
+	}
+	return exitCode
 }

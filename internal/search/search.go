@@ -7,8 +7,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"go.uber.org/fx"
-
 	"github.com/zthxxx/zshireki/internal/history"
 )
 
@@ -36,9 +34,6 @@ type matcher struct{}
 func NewMatcher() Matcher {
 	return matcher{}
 }
-
-// Module provides search.Matcher to the Fx dependency graph.
-var Module = fx.Module("search", fx.Provide(NewMatcher))
 
 func (matcher) Filter(entries []history.Entry, query string) []Match {
 	if len(entries) == 0 {

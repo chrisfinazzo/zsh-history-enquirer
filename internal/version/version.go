@@ -3,8 +3,6 @@ package version
 import (
 	"fmt"
 	"runtime/debug"
-
-	"go.uber.org/fx"
 )
 
 const (
@@ -43,9 +41,6 @@ func Get() Info {
 func (i Info) String() string {
 	return fmt.Sprintf("zshireki %s (%s %s)", i.Version, i.Commit, i.Date)
 }
-
-// Module provides version.Info to the Fx dependency graph.
-var Module = fx.Module("version", fx.Provide(Get))
 
 func resolve(ver, rev, buildDate string, bi *debug.BuildInfo) Info {
 	info := Info{

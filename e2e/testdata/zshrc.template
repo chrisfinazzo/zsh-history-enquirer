@@ -1,0 +1,44 @@
+# Isolated E2E Zsh configuration — never touches host dotfiles.
+unsetopt BEEP
+unsetopt PROMPT_SP
+setopt EXTENDED_HISTORY
+setopt HIST_IGNORE_DUPS
+setopt HIST_IGNORE_SPACE
+setopt INTERACTIVE_COMMENTS
+
+{{if not .SkipDefaultHistFile}}
+export HISTFILE={{printf "%q" .HistFile}}
+{{end}}
+export HISTSIZE=10000
+export SAVEHIST=10000
+export KEYTIMEOUT=5
+
+PROMPT={{.PromptExpr}}
+RPROMPT=''
+PROMPT2='ZCONT> '
+
+{{if .ViMode}}
+bindkey -v
+{{else}}
+bindkey -e
+{{end}}
+
+{{if eq .InitMode "eval"}}
+eval "$({{.InitBinaryCmd}} init zsh)"
+{{else if eq .InitMode "plugin"}}
+source {{printf "%q" .PluginPath}}
+{{end}}
+
+# Silent ZLE state inspector for exact BUFFER/LBUFFER/RBUFFER/CURSOR assertions
+# without executing the command line. Bound to Ctrl-X Ctrl-Z in all keymaps.
+_e2e_dump_zle() {
+  emulate -L zsh
+  local f={{printf "%q" .StateFile}}
+  printf '%s\0%s\0%s\0%d\0%s' "$LBUFFER" "$RBUFFER" "$BUFFER" "$CURSOR" "$KEYMAP" > "${f}.tmp" && mv "${f}.tmp" "$f"
+}
+zle -N _e2e_dump_zle
+bindkey -M emacs '^X^Z' _e2e_dump_zle
+bindkey -M viins '^X^Z' _e2e_dump_zle
+bindkey -M vicmd '^X^Z' _e2e_dump_zle
+
+{{.ExtraZshrc}}

@@ -20,6 +20,7 @@ func TestZshInitScriptContract(t *testing.T) {
 	}{
 		{name: "widget definition", snippet: "_zshireki_widget()"},
 		{name: "missing binary fallback", snippet: "zle .history-incremental-search-backward"},
+		{name: "histfile passthrough", snippet: `HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"`},
 		{name: "lbuffer option terminator", snippet: `zshireki -- "$LBUFFER"`},
 		{name: "bracketed paste restore", snippet: "zle_bracketed_paste"},
 		{name: "confirm exit code branch", snippet: "(( rc == 0 ))"},
@@ -28,7 +29,7 @@ func TestZshInitScriptContract(t *testing.T) {
 		{name: "cancel exit code branch", snippet: "(( rc == 1 ))"},
 		{name: "cancel sets LBUFFER", snippet: "LBUFFER=$output"},
 		{name: "cancel sets CURSOR", snippet: "CURSOR=$#LBUFFER"},
-		{name: "redraw zle", snippet: "zle -R -c"},
+		{name: "redraw zle", snippet: "zle .redisplay"},
 		{name: "register zle widget", snippet: "zle -N _zshireki_widget"},
 		{name: "emacs keymap binding", snippet: "bindkey -M emacs '^R' _zshireki_widget"},
 		{name: "viins keymap binding", snippet: "bindkey -M viins '^R' _zshireki_widget"},

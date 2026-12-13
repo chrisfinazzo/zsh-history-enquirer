@@ -12,7 +12,7 @@ vars:
   APP_NAME: zshireki
   MODULE: github.com/zthxxx/zshireki
   BUILD_DIR: bin
-  VERSION:
+  BUILD_VERSION:
     sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
   COMMIT:
     sh: git rev-parse --short HEAD 2>/dev/null || echo "unknown"
@@ -27,7 +27,7 @@ vars:
       esac
   LDFLAGS: >-
     -s -w
-    -X github.com/zthxxx/zshireki/internal/version.version={{.VERSION}}
+    -X github.com/zthxxx/zshireki/internal/version.version={{.VERSION | default .BUILD_VERSION}}
     -X github.com/zthxxx/zshireki/internal/version.commit={{.COMMIT}}
     -X github.com/zthxxx/zshireki/internal/version.date={{.DATE}}
 
@@ -116,6 +116,8 @@ tasks:
     sources:
       - cmd/**/*.go
       - internal/**/*.go
+      - internal/**/*.zsh
+      - internal/**/*.xml
       - go.mod
       - go.sum
     generates:
@@ -132,13 +134,6 @@ tasks:
     cmds:
       - mkdir -p {{.BUILD_DIR}}
       - go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.BUILD_DIR}}/{{.APP_NAME}}-linux-{{.TARGET_ARCH}} ./cmd/zshireki
-    sources:
-      - cmd/**/*.go
-      - internal/**/*.go
-      - go.mod
-      - go.sum
-    generates:
-      - "{{.BUILD_DIR}}/{{.APP_NAME}}-linux-{{.TARGET_ARCH}}"
 
   build:verify-static:
     desc: "Verify static linkage and root module isolation (usage: task build:verify-static [BINARY=bin/zshireki])"
@@ -167,13 +162,7 @@ tasks:
       GOARCH: "{{.E2E_ARCH}}"
     cmds:
       - mkdir -p bin
-      - go test -c -trimpath -o bin/harness.test .
-    sources:
-      - ./**/*.go
-      - go.mod
-      - go.sum
-    generates:
-      - bin/harness.test
+      - go test -c -trimpath -o "bin/harness-linux-{{.E2E_ARCH}}.test" .
 
   test:e2e:one:
     desc: "Build and run a single isolated E2E container target (usage: task test:e2e:one TARGET=debian|alpine [ARCH=arm64|amd64])"
@@ -269,11 +258,28 @@ tasks:
       - |
         DOCKERFILE="e2e/{{.TARGET}}/Dockerfile"
         CONTEXT="e2e/{{.TARGET}}"
+        BIN_PATH="{{.BUILD_DIR}}/{{.APP_NAME}}-linux-{{.E2E_ARCH}}"
+        HARNESS_PATH="e2e/bin/harness-linux-{{.E2E_ARCH}}.test"
+        ARTIFACT_DIR="e2e/_artifacts/{{.TARGET}}"
+
         if [ ! -f "$DOCKERFILE" ]; then
           echo "error: missing E2E Dockerfile at $DOCKERFILE" >&2
           exit 1
         fi
-        HASH=$(sha256sum "$DOCKERFILE" | head -c 12)
+        if [ ! -f "$BIN_PATH" ]; then
+          echo "error: missing static Linux binary at $BIN_PATH (run: task build:linux ARCH={{.E2E_ARCH}})" >&2
+          exit 1
+        fi
+        if [ ! -f "$HARNESS_PATH" ]; then
+          echo "error: missing E2E harness binary at $HARNESS_PATH (run: task test:e2e:build-harness ARCH={{.E2E_ARCH}})" >&2
+          exit 1
+        fi
+
+        if command -v sha256sum >/dev/null 2>&1; then
+          HASH=$(sha256sum "$DOCKERFILE" | head -c 12)
+        else
+          HASH=$(shasum -a 256 "$DOCKERFILE" | head -c 12)
+        fi
         IMAGE="zshireki-e2e-{{.TARGET}}-{{.E2E_ARCH}}:${HASH}"
         if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
           docker build \
@@ -287,27 +293,48 @@ tasks:
             | xargs -r docker rmi 2>/dev/null || true
         fi
 
-        mkdir -p "e2e/_artifacts/{{.TARGET}}"
-        MOUNTS=(
-          -v "$(pwd)/{{.BUILD_DIR}}/{{.APP_NAME}}-linux-{{.E2E_ARCH}}:/usr/local/bin/zshireki:ro"
-          -v "$(pwd)/plugin:/e2e/plugin:ro"
-          -v "$(pwd)/e2e/bin/harness.test:/e2e/harness.test:ro"
-          -v "$(pwd)/e2e/_artifacts/{{.TARGET}}:/e2e/artifacts"
-        )
-        if [ -d "$(pwd)/e2e/testdata" ]; then
-          MOUNTS+=(-v "$(pwd)/e2e/testdata:/e2e/testdata:ro")
+        # Ensure copied host inputs remain readable/executable by the non-root
+        # `tester` user inside the container (docker cp lands files as root:root).
+        chmod a+rx "$BIN_PATH" "$HARNESS_PATH"
+        chmod -R a+rX plugin
+        if [ -d e2e/testdata ]; then
+          chmod -R a+rX e2e/testdata
         fi
 
-        docker run --rm \
+        rm -rf "$ARTIFACT_DIR"
+        mkdir -p "$ARTIFACT_DIR"
+
+        # Zero host bind mounts so runs work identically under `act` (Docker socket
+        # inside a job container) and preserve image-owned `/e2e/artifacts` permissions.
+        cid=""
+        cleanup() {
+          if [ -n "$cid" ]; then
+            docker cp "${cid}:/e2e/artifacts/." "$ARTIFACT_DIR/" 2>/dev/null || true
+            docker rm -f "$cid" >/dev/null 2>&1 || true
+          fi
+        }
+        trap cleanup EXIT
+
+        cid=$(docker create \
           --platform "linux/{{.E2E_ARCH}}" \
           -e E2E_TARGET="{{.TARGET}}" \
           -e E2E_BINARY="/usr/local/bin/zshireki" \
           -e E2E_PLUGIN="/e2e/plugin/zshireki.plugin.zsh" \
           -e E2E_TESTDATA="/e2e/testdata" \
           -e E2E_ARTIFACT_DIR="/e2e/artifacts" \
-          "${MOUNTS[@]}" \
           "$IMAGE" \
-          /e2e/harness.test -test.v -test.count=1
+          /e2e/harness.test -test.v -test.count=1)
+
+        docker cp -L "$BIN_PATH" "${cid}:/usr/local/bin/zshireki"
+        docker cp -L plugin "${cid}:/e2e/plugin"
+        if [ -d e2e/testdata ]; then
+          docker cp -L e2e/testdata "${cid}:/e2e/testdata"
+        fi
+        docker cp -L "$HARNESS_PATH" "${cid}:/e2e/harness.test"
+
+        rc=0
+        docker start -a "$cid" || rc=$?
+        exit "$rc"
 
   ci:release:prepare-npm:
     desc: "CI release — hydrate npm-workspace/ packages from GoReleaser dist (usage: VERSION=v0.1.0 task ci:release:prepare-npm)"
@@ -324,19 +351,59 @@ tasks:
       vars: [VERSION]
     cmds:
       - |
+        RAW_VERSION="{{.VERSION}}"
+        VER="${RAW_VERSION#v}"
+        if [ -z "${VER}" ]; then
+          echo "error: empty VERSION" >&2
+          exit 1
+        fi
         NPM_TAG="latest"
-        case "{{.VERSION}}" in
+        case "${VER}" in
           *-*) NPM_TAG="next" ;;
         esac
-        echo "==> Publishing npm packages for {{.VERSION}} (tag: ${NPM_TAG})"
-        for pkg_dir in npm-workspace/platforms/*; do
-          if [ -f "${pkg_dir}/package.json" ]; then
-            echo "==> Publishing ${pkg_dir}"
-            pnpm --dir "${pkg_dir}" publish --access public --no-git-checks --tag "${NPM_TAG}"
+
+        PLATFORMS=(darwin-arm64 darwin-x64 linux-arm64 linux-x64)
+        for plat in "${PLATFORMS[@]}"; do
+          pkg_dir="npm-workspace/platforms/${plat}"
+          if [ ! -f "${pkg_dir}/package.json" ]; then
+            echo "error: missing platform package manifest at ${pkg_dir}/package.json" >&2
+            exit 1
+          fi
+          if [ ! -f "${pkg_dir}/bin/zshireki" ] || [ ! -x "${pkg_dir}/bin/zshireki" ]; then
+            echo "error: missing or non-executable binary at ${pkg_dir}/bin/zshireki" >&2
+            exit 1
           fi
         done
-        echo "==> Publishing npm-workspace/zshireki"
-        pnpm --dir npm-workspace/zshireki publish --access public --no-git-checks --tag "${NPM_TAG}"
+        if [ ! -f "npm-workspace/zshireki/package.json" ]; then
+          echo "error: missing main package manifest at npm-workspace/zshireki/package.json" >&2
+          exit 1
+        fi
+        if [ ! -f "npm-workspace/zshireki/bin/zshireki" ] || [ ! -x "npm-workspace/zshireki/bin/zshireki" ]; then
+          echo "error: missing or non-executable launcher at npm-workspace/zshireki/bin/zshireki" >&2
+          exit 1
+        fi
+
+        publish_if_absent() {
+          local pkg_dir="$1"
+          local pkg="$2"
+          local ver="$3"
+          # Compare stdout rather than exit code alone: npm v9+ can exit 0 with empty
+          # output when the package exists on the registry but the specific version does not.
+          local published_ver
+          published_ver="$(npm view "${pkg}@${ver}" version 2>/dev/null || true)"
+          if [ -n "${published_ver}" ] && [ "${published_ver}" = "${ver}" ]; then
+            echo "==> Skipping ${pkg}@${ver} (already published)"
+            return 0
+          fi
+          echo "==> Publishing ${pkg}@${ver} from ${pkg_dir} (tag: ${NPM_TAG})"
+          pnpm --dir "${pkg_dir}" publish --access public --no-git-checks --tag "${NPM_TAG}"
+        }
+
+        echo "==> Publishing npm packages for v${VER} (tag: ${NPM_TAG})"
+        for plat in "${PLATFORMS[@]}"; do
+          publish_if_absent "npm-workspace/platforms/${plat}" "@zshireki/${plat}" "${VER}"
+        done
+        publish_if_absent "npm-workspace/zshireki" "zshireki" "${VER}"
 
   ci:release:bump-homebrew-tap:
     desc: "CI release — open PR updating Formula/zshireki.rb in zthxxx/homebrew-tap (usage: VERSION=v0.1.0 task ci:release:bump-homebrew-tap)"
@@ -348,7 +415,12 @@ tasks:
   act:ci:
     desc: Simulate GitHub Actions CI workflow locally via act
     cmds:
-      - act push -W .github/workflows/ci.yml --container-architecture linux/amd64 --rm
+      - act push -W .github/workflows/ci.yml --container-architecture "linux/{{.HOST_ARCH}}" --rm
+
+  act:e2e:
+    desc: Simulate GitHub Actions E2E job locally via act
+    cmds:
+      - act push -W .github/workflows/ci.yml -j e2e --container-architecture "linux/{{.HOST_ARCH}}" --rm
 
   # ---------------------------------------------------------------------------
   # Interactive Site (unkernel) & Demo Recording
@@ -409,4 +481,4 @@ tasks:
     desc: Remove build artifacts, coverage reports, and generated staging files
     cmds:
       - rm -rf {{.BUILD_DIR}} dist e2e/bin e2e/_artifacts npm-workspace/platforms
-      - rm -f coverage.out coverage.html
+      - rm -f coverage.out coverage.html npm-workspace/zshireki/README.md npm-workspace/zshireki/LICENSE

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"go.uber.org/fx"
 	"pgregory.net/rapid"
 
 	"github.com/zthxxx/zshireki/internal/config"
@@ -41,6 +40,16 @@ func TestSanitizeDisplay(t *testing.T) {
 			name: "C0 control chars and DEL replaced with space",
 			in:   "echo \x00\x07\x1b[31mred\x7fok",
 			want: "echo    [31mred ok",
+		},
+		{
+			name: "C1 control chars including 8-bit CSI and OSC replaced with space",
+			in:   "echo \xc2\x80\xc2\x9b31mred\xc2\x9d0;title\x07\xc2\x9f\xc2\xa0ok",
+			want: "echo   31mred 0;title  \xc2\xa0ok",
+		},
+		{
+			name: "mixed C1 and CJK preserves CJK",
+			in:   "echo \xc2\x9b数据库\xc2\x9d超时",
+			want: "echo  数据库 超时",
 		},
 	}
 
@@ -181,7 +190,7 @@ func TestHighlighterCacheEvictionAndConcurrency(t *testing.T) {
 		cache := newTokenCache(4)
 		for i := range 10 {
 			key := fmt.Sprintf("echo %d", i)
-			cache.put(key, lexSafely(bashLexer, key))
+			cache.put(key, lexSafely(getBashLexer(), key))
 		}
 		if cache.order.Len() != 4 || len(cache.entries) != 4 {
 			t.Fatalf("cache size = %d/%d, want 4", cache.order.Len(), len(cache.entries))
@@ -237,6 +246,11 @@ func TestHighlighterRapidStripInvariant(t *testing.T) {
 		focused := rapid.Bool().Draw(rt, "focused")
 
 		display := SanitizeDisplay(raw)
+		for _, r := range display {
+			if r != '\n' && (r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f)) {
+				rt.Fatalf("SanitizeDisplay(%q) left control rune U+%04X in %q", raw, r, display)
+			}
+		}
 		spans := m.MatchSpans(display, query)
 		rendered := h.Render(display, spans, focused)
 
@@ -244,25 +258,4 @@ func TestHighlighterRapidStripInvariant(t *testing.T) {
 			rt.Fatalf("ansi.Strip(Render(%q)) = %q, want %q", display, stripped, display)
 		}
 	})
-}
-
-func TestModule(t *testing.T) {
-	t.Parallel()
-
-	var h Highlighter
-	app := fx.New(
-		fx.NopLogger,
-		fx.Supply(config.Options{NoColor: true}),
-		Module,
-		fx.Populate(&h),
-	)
-	if err := app.Err(); err != nil {
-		t.Fatalf("fx.New(Module) error = %v", err)
-	}
-	if h == nil {
-		t.Fatal("fx provided nil Highlighter")
-	}
-	if h.Enabled() {
-		t.Fatal("expected disabled highlighter when config.Options.NoColor is true")
-	}
 }

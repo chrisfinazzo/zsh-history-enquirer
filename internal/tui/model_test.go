@@ -48,18 +48,12 @@ func typeRunes(t *testing.T, m Model, s string) Model {
 	return m
 }
 
-func TestModelInitRequestsCursorPosition(t *testing.T) {
+func TestModelInitReturnsNil(t *testing.T) {
 	t.Parallel()
 
 	m := newTestModel(sampleEntries(), config.Options{Limit: 15, NoColor: true})
-	cmd := m.Init()
-	if cmd == nil {
-		t.Fatal("Init() returned nil Cmd, want tea.RequestCursorPosition")
-	}
-	got := cmd()
-	want := tea.RequestCursorPosition()
-	if got != want {
-		t.Fatalf("Init()() = %T(%v), want %T(%v)", got, got, want, want)
+	if cmd := m.Init(); cmd != nil {
+		t.Fatalf("Init() = %v, want nil", cmd)
 	}
 }
 
@@ -120,7 +114,7 @@ func TestModelQuitFrameAndCancelNeverInterrupts(t *testing.T) {
 	}
 }
 
-func TestModelConfirmWithEnterAndTab(t *testing.T) {
+func TestModelConfirmWithEnterTabAndCtrlJ(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -129,6 +123,7 @@ func TestModelConfirmWithEnterAndTab(t *testing.T) {
 	}{
 		{name: "enter", key: tea.KeyPressMsg{Code: tea.KeyEnter}},
 		{name: "tab", key: tea.KeyPressMsg{Code: tea.KeyTab}},
+		{name: "ctrl+j", key: tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -159,7 +154,7 @@ func TestModelConfirmWithEnterAndTab(t *testing.T) {
 	}
 }
 
-func TestModelZeroMatchEnterAndTabKeepQueryWithoutConfirm(t *testing.T) {
+func TestModelZeroMatchConfirmKeysKeepQueryWithoutConfirm(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -168,6 +163,7 @@ func TestModelZeroMatchEnterAndTabKeepQueryWithoutConfirm(t *testing.T) {
 	}{
 		{name: "enter", key: tea.KeyPressMsg{Code: tea.KeyEnter}},
 		{name: "tab", key: tea.KeyPressMsg{Code: tea.KeyTab}},
+		{name: "ctrl+j", key: tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -443,23 +439,37 @@ func TestModelAdaptiveFooterVisibilityAndWidth(t *testing.T) {
 	if !strings.Contains(filtered, "1/2 · 5") {
 		t.Fatalf("filtered footer missing total count '1/2 · 5':\n%s", filtered)
 	}
+
+	// Limit <= 4 hides footer even on a tall terminal.
+	mSmallLimit := newTestModel(entries, config.Options{Limit: 4, NoColor: true})
+	mSmallLimit, _ = updateModel(t, mSmallLimit, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if strings.Contains(mSmallLimit.View().Content, "1/5") || strings.Contains(mSmallLimit.View().Content, footerHintText) {
+		t.Fatalf("limit=4 must hide footer:\n%s", mSmallLimit.View().Content)
+	}
+
+	// Limit == 5 shows footer on a tall terminal.
+	mLimitFive := newTestModel(entries, config.Options{Limit: 5, NoColor: true})
+	mLimitFive, _ = updateModel(t, mLimitFive, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if !strings.Contains(mLimitFive.View().Content, "1/5") {
+		t.Fatalf("limit=5 on 80x24 must show footer:\n%s", mLimitFive.View().Content)
+	}
 }
 
 func TestModelCJKDoubleWidthWrappingAndHardwareCursor(t *testing.T) {
 	t.Parallel()
 
 	entries := []history.Entry{
-		{Command: "echo 红魔馆女仆长十六夜咲夜测试命令行超宽换行表现"},
+		{Command: "echo 数据库连接池异常排查日志检查命令行超宽换行表现"},
 	}
 
-	m := newTestModel(entries, config.Options{Query: "红魔", Limit: 15, NoColor: true})
+	m := newTestModel(entries, config.Options{Query: "数据", Limit: 15, NoColor: true})
 	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 24, Height: 12})
 
 	v := m.View()
 	if v.Cursor == nil {
 		t.Fatal("expected non-nil hardware Cursor")
 	}
-	// Prompt "❯ " (2 cells) + "红魔" (4 cells) = column 6, row 0.
+	// Prompt "❯ " (2 cells) + "数据" (4 cells) = column 6, row 0.
 	if v.Cursor.Y != 0 || v.Cursor.X != 6 {
 		t.Fatalf("CJK cursor = (%d, %d), want (6, 0)", v.Cursor.X, v.Cursor.Y)
 	}
@@ -537,13 +547,171 @@ func TestModelTinyResizeClampsSafely(t *testing.T) {
 	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 5, Height: 2})
 
 	lines := strings.Split(m.View().Content, "\n")
-	if len(lines) > minTermHeight {
-		t.Fatalf("clamped tiny resize rendered %d lines, exceeds minTermHeight %d", len(lines), minTermHeight)
+	if len(lines) > 2 {
+		t.Fatalf("tiny resize rendered %d lines, exceeds terminal height 2", len(lines))
 	}
 	for i, line := range lines {
-		if w := ansi.StringWidth(line); w > minTermWidth {
-			t.Fatalf("tiny resize line %d width = %d exceeds minTermWidth %d: %q", i, w, minTermWidth, line)
+		if w := ansi.StringWidth(line); w > 5 {
+			t.Fatalf("tiny resize line %d width = %d exceeds terminal width 5: %q", i, w, line)
 		}
+	}
+
+	// Non-positive dimensions fall back to default 80x24.
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 0, Height: -3})
+	if m.state.width != defaultTermWidth || m.state.height != defaultTermHeight {
+		t.Fatalf("non-positive resize = %dx%d, want %dx%d", m.state.width, m.state.height, defaultTermWidth, defaultTermHeight)
+	}
+}
+
+func TestModelMultilineAndTabLBufferLosslessCancel(t *testing.T) {
+	t.Parallel()
+
+	rawQuery := "  for f in *.log; do\n\techo \"$f\"\r\ndone  "
+
+	t.Run("unedited cancel restores raw multiline/tab query", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name string
+			key  tea.KeyPressMsg
+		}{
+			{name: "esc", key: tea.KeyPressMsg{Code: tea.KeyEscape}},
+			{name: "ctrl+c", key: tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}},
+			{name: "ctrl+g", key: tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl}},
+			{name: "zero-match enter", key: tea.KeyPressMsg{Code: tea.KeyEnter}},
+			{name: "zero-match tab", key: tea.KeyPressMsg{Code: tea.KeyTab}},
+			{name: "zero-match ctrl+j", key: tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				m := newTestModel(sampleEntries(), config.Options{Query: rawQuery, Limit: 15, NoColor: true})
+				m, _ = updateModel(t, m, tc.key)
+				res := m.Result()
+				if res.Confirmed {
+					t.Fatalf("%s set Confirmed=true, want false", tc.name)
+				}
+				if res.Text != rawQuery {
+					t.Fatalf("%s text = %q, want exact raw %q", tc.name, res.Text, rawQuery)
+				}
+			})
+		}
+	})
+
+	t.Run("edited query returns edited text on cancel", func(t *testing.T) {
+		t.Parallel()
+
+		m := newTestModel(sampleEntries(), config.Options{Query: rawQuery, Limit: 15, NoColor: true})
+		m = typeRunes(t, m, "x")
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		res := m.Result()
+		if res.Confirmed {
+			t.Fatal("cancel set Confirmed=true, want false")
+		}
+		if res.Text == rawQuery || !strings.HasSuffix(res.Text, "x") {
+			t.Fatalf("edited cancel text = %q, want edited value ending with 'x'", res.Text)
+		}
+	})
+}
+
+func TestModelLongLBufferAndResizeNeverWrapInputLine(t *testing.T) {
+	t.Parallel()
+
+	longQuery := strings.Repeat("segment123/", 15) // 165 cols > default 80 cols
+	m := newTestModel(sampleEntries(), config.Options{Query: longQuery, Limit: 15, NoColor: true})
+
+	// Initial render at default width 80 must scroll horizontally without wrapping.
+	firstLine := strings.Split(m.View().Content, "\n")[0]
+	if w := ansi.StringWidth(firstLine); w > defaultTermWidth {
+		t.Fatalf("initial input line width = %d exceeds %d: %q", w, defaultTermWidth, firstLine)
+	}
+
+	// Move cursor to middle, then shrink terminal width via SIGWINCH to 30 cols.
+	for range 50 {
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyLeft})
+	}
+	prevPos := m.state.input.Position()
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 30, Height: 14})
+
+	if m.state.input.Position() != prevPos {
+		t.Fatalf("resize lost cursor position: got %d, want %d", m.state.input.Position(), prevPos)
+	}
+	if m.state.input.Value() != longQuery {
+		t.Fatalf("resize altered query value: len=%d, want %d", len(m.state.input.Value()), len(longQuery))
+	}
+	narrowInput := strings.Split(m.View().Content, "\n")[0]
+	if w := ansi.StringWidth(narrowInput); w > 30 {
+		t.Fatalf("resized input line width = %d exceeds 30: %q", w, narrowInput)
+	}
+	if v := m.View(); v.Cursor == nil || v.Cursor.X < promptCellWidth || v.Cursor.X >= 30 {
+		t.Fatalf("resized cursor out of bounds: %+v", v.Cursor)
+	}
+}
+
+func TestModelIndentedOversizedTokenHasNoPhantomBlankFirstRow(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		cmd   string
+		width int
+	}{
+		{
+			name:  "four-space indent with oversized url token",
+			cmd:   "    https://registry.internal.example.com/v2/service/manifests/sha256:abcdef0123456789",
+			width: 30,
+		},
+		{
+			name:  "tab indent expanded with oversized token",
+			cmd:   "\tVERY_LONG_CONTINUOUS_TOKEN_WITHOUT_BREAKS_0123456789",
+			width: 24,
+		},
+		{
+			name:  "indent wider than contentWidth",
+			cmd:   strings.Repeat(" ", 28) + "kubectl_apply_prod",
+			width: 24,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, noColor := range []bool{true, false} {
+				m := newTestModel([]history.Entry{{Command: tc.cmd}}, config.Options{Limit: 15, NoColor: noColor})
+				m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: tc.width, Height: 14})
+
+				lines := strings.Split(m.View().Content, "\n")
+				if len(lines) < 2 {
+					t.Fatalf("noColor=%v expected candidate line, got:\n%s", noColor, m.View().Content)
+				}
+				// lines[1] is the first candidate row; stripping gutter must leave non-blank content.
+				firstCand := ansi.Strip(lines[1])
+				if !strings.HasPrefix(firstCand, gutterFocusedText) {
+					t.Fatalf("noColor=%v candidate line missing focus gutter: %q", noColor, firstCand)
+				}
+				body := strings.TrimPrefix(firstCand, gutterFocusedText)
+				if strings.TrimSpace(body) == "" {
+					t.Fatalf("noColor=%v phantom blank first candidate row rendered:\n%s", noColor, m.View().Content)
+				}
+				for i, line := range lines {
+					if w := ansi.StringWidth(line); w > tc.width {
+						t.Fatalf("noColor=%v line %d width %d > %d: %q", noColor, i, w, tc.width, line)
+					}
+				}
+				// Verify wrappedLineCount (plain) agrees with wrapStyledLines (colored/plain).
+				cw := m.contentWidth()
+				disp := highlight.SanitizeDisplay(tc.cmd)
+				spans := m.deps.matcher.MatchSpans(disp, "example token kubectl")
+				styled := disp
+				if !noColor {
+					styled = m.deps.hl.Render(disp, spans, true)
+				}
+				if got, want := len(wrapStyledLines(styled, cw, !noColor)), wrappedLineCount(disp, cw); got != want {
+					t.Fatalf("noColor=%v wrapStyledLines=%d != wrappedLineCount=%d", noColor, got, want)
+				}
+			}
+		})
 	}
 }
 

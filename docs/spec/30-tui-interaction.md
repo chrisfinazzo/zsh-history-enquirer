@@ -29,31 +29,36 @@ overwritten, or scrolled into an alternate buffer.
 ### 2. Candidate List (`1..H_list` Lines)
 
 - Positioned immediately beneath the prompt row with zero blank separator row.
-- Maximum visible height is bounded by `--limit` (default `15`) and the
-  available terminal rows below row `R` (minus prompt and optional footer).
+- Maximum visible **candidate count** (`maxItems`) is constrained by `--limit`
+  (default `15`, overridable via `ZSHIREKI_LIMIT`), while total rendered
+  candidate rows are bounded by the terminal's available list height `H_list`
+  (`termHeight - 1 - footerRows`).
 - **Focus gutter** (2 columns):
   - Focused candidate: `"▎ "` on its first line and continuing `"▎ "` across all
-    explicit multiline lines of that candidate.
+    wrapped and explicit multiline lines of that candidate.
   - Unfocused candidates: `"  "` (two spaces).
 - **Long & multiline visibility**:
-  - Commands wrap naturally to `termWidth - 2` display cells without silent
-    horizontal clipping.
+  - Commands wrap naturally to `max(1, termWidth - 2)` display cells without
+    silent horizontal clipping or phantom leading blank lines on indented tokens.
   - If a single candidate's rendered height exceeds `H_list`, its display is
     clamped to `H_list` rows with a truncation suffix `… (+N lines)` on the
     last visible line.
-  - Confirming a truncated candidate (`Enter` / `Tab`) MUST still output the
-    **complete, un-truncated raw command**.
+  - Confirming a truncated candidate (`Enter` / `Tab` / `Ctrl+J`) MUST still
+    output the **complete, un-truncated raw command**.
 
 ### 3. Adaptive Dim Footer (0 or 1 Line)
 
-- Full format:
-  `<idx>/<matched> · <totalHist>   ^R/↓ next · ↵ insert · Esc keep`
-  where `<idx>` is 1-based (`0/0` when there are 0 matches).
+- Shown only when there is at least one match (`matched > 0`) AND sufficient
+  vertical budget (`termHeight > 10`, `--limit > 4`, and `termHeight - 2 > 4`).
+- Full format (2-space indented left counter):
+  `<idx>/<matched>` (unfiltered) or `<idx>/<matched> · <totalHist>`
+  (filtered), right-aligned with `^R/↓ next · ↵ insert · Esc keep` when
+  `termWidth >= 64` (and space permits), where `<idx>` is 1-based.
 - **Width adaptation**: when terminal `width < 64`, omit the right-hand key
-  hint (`^R/↓ next · ↵ insert · Esc keep`) and display only
-  `<idx>/<matched> · <totalHist>`.
-- **Height adaptation**: when terminal `height <= 10` OR `H_list <= 4`, hide
-  the entire footer row to preserve space for candidates.
+  hint (`^R/↓ next · ↵ insert · Esc keep`) and display only the counter.
+- **Height / empty adaptation**: when `matched == 0`, terminal `height <= 10`,
+  `--limit <= 4`, or `H_list` with footer `<= 4`, hide the entire footer row to
+  preserve space for candidates.
 
 ## Keybindings
 
@@ -75,9 +80,9 @@ text cursor (`Ctrl+A` / `Ctrl+E` handle start/end of input).
 
 | Keys | Action | Exit Code | `stdout` |
 | --- | --- | --- | --- |
-| `Enter`, `Tab` (with `>= 1` match) | Confirm selected raw command | `0` | Raw selected command |
-| `Enter`, `Tab` (with `0` matches) | Exit without selection, keep query | `1` | Current query text |
-| `Esc`, `Ctrl+C`, `Ctrl+G` | Cancel search, keep query | `1` | Current query text |
+| `Enter`, `Tab`, `Ctrl+J` (with `>= 1` match) | Confirm selected raw command | `0` | Raw selected command |
+| `Enter`, `Tab`, `Ctrl+J` (with `0` matches) | Exit without selection, keep query | `1` | Current query text (exact raw `$LBUFFER` if unedited) |
+| `Esc`, `Ctrl+C`, `Ctrl+G` | Cancel search, keep query | `1` | Current query text (exact raw `$LBUFFER` if unedited) |
 
 ### Inline Query Editing
 
@@ -87,11 +92,12 @@ text cursor (`Ctrl+A` / `Ctrl+E` handle start/end of input).
 | `Right`, `Ctrl+F` | Move input cursor one character right |
 | `Ctrl+A` | Move input cursor to start of query |
 | `Ctrl+E` | Move input cursor to end of query |
-| `Alt+Left` | Move input cursor one word left |
-| `Alt+Right` | Move input cursor one word right |
-| `Backspace` | Delete character before cursor |
+| `Alt+Left`, `Ctrl+Left`, `Alt+B` | Move input cursor one word left |
+| `Alt+Right`, `Ctrl+Right`, `Alt+F` | Move input cursor one word right |
+| `Backspace`, `Ctrl+H` | Delete character before cursor |
 | `Delete`, `Ctrl+D` | Delete character at cursor (`Ctrl+D` is a no-op when query is empty; NEVER exits) |
-| `Ctrl+W`, `Alt+Backspace` | Delete word before cursor |
+| `Ctrl+W`, `Alt+Backspace`, `Ctrl+Backspace` | Delete word before cursor |
+| `Alt+D`, `Alt+Delete`, `Ctrl+Delete` | Delete word after cursor |
 | `Ctrl+U` | Delete from cursor to start of query |
 | `Ctrl+K` | Delete from cursor to end of query |
 

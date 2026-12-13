@@ -41,18 +41,20 @@ inline Zsh history search widget replacing `Ctrl+R`.
 
 ## Package Dependency DAG
 
-Dependencies flow strictly downward. Domain packages (`history`, `search`,
-`highlight`, `shell`) must have zero dependency on Bubble Tea or `/dev/tty`.
+Dependencies flow strictly downward. Only `internal/app` imports
+`go.uber.org/fx`; all leaf packages remain Fx-free. Domain packages (`history`,
+`search`, `highlight`, `shell`) must have zero dependency on Bubble Tea or
+`/dev/tty`.
 
 ```text
 cmd/zshireki
      │
      ▼
-internal/cli ───────► internal/config ──► internal/version
-     │       └──────► internal/shell
+internal/cli ──► internal/{config,version,shell,tty}
      │
      ▼ (interactive path only; fast paths skip Fx)
 internal/app (go.uber.org/fx)
+  ├──► internal/config
   ├──► internal/tty
   ├──► internal/history
   ├──► internal/search

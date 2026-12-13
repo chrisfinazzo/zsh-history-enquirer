@@ -113,63 +113,62 @@ func (v *Viewport) MoveUp(total, maxItems, heightBudget int, heightOf func(idx i
 	return v.Reconcile(total, maxItems, heightBudget, heightOf)
 }
 
-// PageDown advances focus by approximately one viewport height (capped at
-// maxItems steps, always at least 1 step unless already at the oldest item).
+// PageDown advances the viewport to the next full page starting immediately
+// after the current visible window [Offset, end). When already on the final
+// page, it moves focus to the last candidate.
 func (v *Viewport) PageDown(total, maxItems, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
 	if total <= 0 {
 		return v.Reconcile(0, maxItems, heightBudget, heightOf)
 	}
 	limit := max(1, maxItems)
 	budget := max(1, heightBudget)
-	v.Cursor = min(total-1, max(0, v.Cursor))
-	if v.Cursor >= total-1 {
+
+	_, _, curEnd := v.Reconcile(total, limit, budget, heightOf)
+	if curEnd < total {
+		v.Offset = curEnd
+		v.Cursor = curEnd
 		return v.Reconcile(total, limit, budget, heightOf)
 	}
 
-	eff := effectiveHeightFunc(budget, heightOf)
-	next := v.Cursor
-	steps := 0
-	rows := 0
-	for next < total-1 && steps < limit {
-		h := eff(next + 1)
-		if steps > 0 && rows+h > budget {
-			break
-		}
-		rows += h
-		next++
-		steps++
-	}
-	v.Cursor = next
+	v.Cursor = total - 1
 	return v.Reconcile(total, limit, budget, heightOf)
 }
 
-// PageUp moves focus backward by approximately one viewport height (capped at
-// maxItems steps, always at least 1 step unless already at index 0).
+// PageUp scrolls the viewport backward by one full page preceding the current
+// Offset (accumulating effective heights up to heightBudget and at most
+// maxItems steps, always moving by at least 1 candidate unless already at 0).
 func (v *Viewport) PageUp(total, maxItems, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
 	if total <= 0 {
 		return v.Reconcile(0, maxItems, heightBudget, heightOf)
 	}
 	limit := max(1, maxItems)
 	budget := max(1, heightBudget)
-	v.Cursor = min(total-1, max(0, v.Cursor))
+
+	_, curOffset, _ := v.Reconcile(total, limit, budget, heightOf)
 	if v.Cursor <= 0 {
+		return v.Reconcile(total, limit, budget, heightOf)
+	}
+	if curOffset <= 0 {
+		v.Offset = 0
+		v.Cursor = 0
 		return v.Reconcile(total, limit, budget, heightOf)
 	}
 
 	eff := effectiveHeightFunc(budget, heightOf)
-	prev := v.Cursor
+	prevOffset := curOffset
 	steps := 0
 	rows := 0
-	for prev > 0 && steps < limit {
-		h := eff(prev - 1)
+	for prevOffset > 0 && steps < limit {
+		h := eff(prevOffset - 1)
 		if steps > 0 && rows+h > budget {
 			break
 		}
 		rows += h
-		prev--
+		prevOffset--
 		steps++
 	}
-	v.Cursor = prev
+	v.Offset = prevOffset
+	v.Cursor = prevOffset
 	return v.Reconcile(total, limit, budget, heightOf)
 }
 

@@ -4,8 +4,6 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
-
-	"go.uber.org/fx"
 )
 
 func TestResolve(t *testing.T) {
@@ -117,22 +115,5 @@ func TestInfoStringAndGet(t *testing.T) {
 	}
 	if !strings.HasPrefix(got.String(), "zshireki ") {
 		t.Fatalf("Get().String() = %q, want zshireki prefix", got.String())
-	}
-}
-
-func TestModule(t *testing.T) {
-	t.Parallel()
-
-	var provided Info
-	app := fx.New(
-		fx.NopLogger,
-		Module,
-		fx.Populate(&provided),
-	)
-	if err := app.Err(); err != nil {
-		t.Fatalf("fx.New(Module) error = %v", err)
-	}
-	if provided != Get() {
-		t.Fatalf("fx provided %+v, want %+v", provided, Get())
 	}
 }

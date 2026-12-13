@@ -22,7 +22,7 @@ type keyMap struct {
 
 func defaultKeyMap() keyMap {
 	return keyMap{
-		confirm:  key.NewBinding(key.WithKeys("enter", "tab")),
+		confirm:  key.NewBinding(key.WithKeys("enter", "tab", "ctrl+j")),
 		cancel:   key.NewBinding(key.WithKeys("ctrl+c", "ctrl+g")),
 		down:     key.NewBinding(key.WithKeys("down", "ctrl+n", "ctrl+r")),
 		up:       key.NewBinding(key.WithKeys("up", "ctrl+p", "ctrl+s")),
@@ -33,7 +33,14 @@ func defaultKeyMap() keyMap {
 	}
 }
 
-func newTextInput(initialQuery string, colorEnabled bool) textinput.Model {
+func promptStyle(colorEnabled bool) lipgloss.Style {
+	if colorEnabled {
+		return lipgloss.NewStyle().Foreground(lipgloss.BrightCyan)
+	}
+	return lipgloss.NewStyle()
+}
+
+func newTextInput(initialQuery string, width int, colorEnabled bool) textinput.Model {
 	ti := textinput.New()
 	// Use the terminal's real hardware cursor so CJK/IME candidate popups
 	// track the insertion point and zero periodic blink redraws occur.
@@ -53,18 +60,19 @@ func newTextInput(initialQuery string, colorEnabled bool) textinput.Model {
 	km.PrevSuggestion = key.NewBinding(key.WithDisabled())
 	ti.KeyMap = km
 
+	pStyle := promptStyle(colorEnabled)
 	styles := textinput.Styles{
 		Focused: textinput.StyleState{
 			Text:        lipgloss.NewStyle(),
 			Placeholder: lipgloss.NewStyle(),
 			Suggestion:  lipgloss.NewStyle(),
-			Prompt:      lipgloss.NewStyle(),
+			Prompt:      pStyle,
 		},
 		Blurred: textinput.StyleState{
 			Text:        lipgloss.NewStyle(),
 			Placeholder: lipgloss.NewStyle(),
 			Suggestion:  lipgloss.NewStyle(),
-			Prompt:      lipgloss.NewStyle(),
+			Prompt:      pStyle,
 		},
 		Cursor: textinput.CursorStyle{
 			Color: nil,
@@ -72,12 +80,11 @@ func newTextInput(initialQuery string, colorEnabled bool) textinput.Model {
 			Blink: true,
 		},
 	}
-	if colorEnabled {
-		styles.Focused.Prompt = lipgloss.NewStyle().Foreground(lipgloss.BrightCyan)
-		styles.Blurred.Prompt = styles.Focused.Prompt
-	}
 	ti.SetStyles(styles)
 
+	// Set width before SetValue/CursorEnd so textinput's internal handleOverflow
+	// computes horizontal scroll bounds immediately for long initial queries.
+	ti.SetWidth(width)
 	if initialQuery != "" {
 		ti.SetValue(initialQuery)
 		ti.CursorEnd()
@@ -86,6 +93,17 @@ func newTextInput(initialQuery string, colorEnabled bool) textinput.Model {
 	ti.Focus()
 
 	return ti
+}
+
+// resizeTextInput updates width and forces bubbles/v2/textinput to recompute its
+// horizontal scroll window (offset/offsetRight), which SetWidth alone skips.
+func resizeTextInput(ti *textinput.Model, width int) {
+	val := ti.Value()
+	pos := ti.Position()
+	ti.Reset()
+	ti.SetWidth(width)
+	ti.SetValue(val)
+	ti.SetCursor(pos)
 }
 
 func isStrictEscape(msg tea.KeyPressMsg) bool {

@@ -13,8 +13,10 @@ pipeline implementing [30-tui-interaction.md](../spec/30-tui-interaction.md).
 - `os.Stdout` is never passed to Bubble Tea; the confirmed command or
   cancelled query is written to `os.Stdout` only after `Program.Run()`
   returns.
-- Any terminal cursor-position probe (DSR) timeout or fallback is silenced
-  unless `ZSHIREKI_DEBUG=1`.
+- `Model.Init()` returns `nil` (no startup timers or unsolicited DSR cursor
+  queries). Opt-in diagnostic logging (`--debug` / `ZSHIREKI_DEBUG=1`) writes
+  history path, entry count, load duration, and exit code to `stderr` in
+  `internal/app`.
 
 ### Inline & Mouse-Safe View Configuration
 
@@ -23,12 +25,22 @@ Every `tea.View` returned by `Model.View()` enforces:
 - **Inline mode**: `AltScreen` remains `false` (never emits `?1049h`).
 - **Mouse protection**: `v.MouseMode = tea.MouseModeNone` (never emits
   `?1000h`–`?1015h`).
-- **Real hardware cursor**:
+- **Real hardware cursor & horizontal scroll safety**:
   - `bubbles/v2/textinput` is configured with `ti.SetVirtualCursor(false)`.
+  - Width is applied **before** `SetValue`/`CursorEnd` on initialization, and
+    `SIGWINCH` resizes re-run `Reset -> SetWidth -> SetValue -> SetCursor` so
+    `textinput` recomputes its horizontal viewport bounds and never wraps the
+    prompt line.
   - `View()` sets `v.Cursor = m.input.Cursor()` with `X` shifted by the
     prompt prefix display width (`"❯ "` = 2 cells) and `Y = 0` (the prompt
     row), giving native OS IME / CJK candidate windows accurate screen
     coordinates.
+- **Lossless unedited cancel**:
+  - `Model` retains `rawInitialQuery` alongside `sanitizedInitialQuery`
+    (post-`textinput` single-line sanitization). On cancel (`Esc`, `Ctrl+C`,
+    `Ctrl+G`) or zero-match confirm (`Enter`, `Tab`, `Ctrl+J`), if the query
+    was not edited (`input.Value() == sanitizedInitialQuery`), `zshireki`
+    emits `rawInitialQuery` verbatim, preserving multiline `\n`/`\r`/`\t`.
 - **Zero right-padding**: candidate lines are never styled with
   `lipgloss.Style.Width(...)`, avoiding trailing spaces when users drag-select
   text with the mouse.
@@ -80,10 +92,14 @@ enters the bottom of the viewport.
 
 ### State & Height Definitions
 
-State tuple: `(cursor, offset, maxItems)` where `maxItems = min(limit, H_list)`.
+State tuple: `(cursor, offset, maxItems)` where `maxItems = limit` (from
+`--limit` / `ZSHIREKI_LIMIT`, default `15`) bounds the maximum number of
+visible candidates while `H_list` bounds the total rendered terminal rows.
 
-Given available candidate list height `H_list` (in terminal rows) and text
-content width `contentWidth = max(1, termWidth - 2)`:
+Given available candidate list height `H_list = max(1, termHeight - 1 - footerRows)`
+(in terminal rows) and text content width `contentWidth = max(1, termWidth - 2)`:
+(Non-positive terminal dimensions fall back to `80x24`; positive dimensions
+clamp only at `1` so tiny terminals never overflow.)
 
 - `rawHeight(i)`: total rendered rows for candidate `i` after splitting on
   `\n` and wrapping each explicit line to `contentWidth`.
@@ -142,25 +158,35 @@ Properties guaranteed by `Reconcile()`:
 - **Tight bottom fill**: Step 4 pulls `offset` upward when shrinking results
   or growing terminal height would otherwise leave blank rows below a short
   tail.
-- **Page scroll consistency**: `PageDown` advances `cursor` to
-  `min(len - 1, visibleEnd(offset))` (or `max(cursor + 1, ...)`), and
-  `PageUp` steps backward by accumulating `effHeight` up to `H_list`, both
-  followed by `Reconcile()`.
+- **Page scroll consistency**:
+  - `PageDown` reads the reconciled current window `[curOffset, curEnd)`. When
+    `curEnd < len`, it sets both `offset = curEnd` and `cursor = curEnd` before
+    calling `Reconcile()`, flipping cleanly to the next full page (Step 4
+    backfills if near the tail); when already on the final page, it moves
+    `cursor` to `len - 1`.
+  - `PageUp` walks backward from `curOffset`, accumulating `effHeight` up to
+    `H_list` (at most `maxItems` steps, at least 1 step) to compute
+    `prevOffset`, sets both `offset = prevOffset` and `cursor = prevOffset`,
+    and calls `Reconcile()` (or resets to `0` if already on the top page).
 
 ## Adaptive Height & Footer Computation
 
-Given terminal `(termWidth, termHeight)` and configured `--limit` (default
-`15`):
+Given terminal `(termWidth, termHeight)`, filtered match count `matched`, and
+configured `--limit` (default `15`, overridable via `ZSHIREKI_LIMIT`):
 
 1. Prompt row always consumes `1` row.
-2. Compute candidate ceiling `available = max(1, termHeight - 1)` (further
-   bounded by configured `--limit`).
-3. Reserve `1` row for the dim footer unless `termHeight <= 10` OR the
-   resulting `H_list <= 4`; in those compact terminals, hide the footer and
-   give that row to candidates.
-4. Format footer left status as `<idx>/<matched> · <totalHist>` (`0/0` when
-   `<matched> == 0`), appending `^R/↓ next · ↵ insert · Esc keep` (separated by
-   three spaces) only when `termWidth >= 64`.
+2. Hide the footer (`footerRows = 0`) whenever ANY of the following hold:
+   - `matched == 0` (no candidates to index),
+   - `termHeight <= 10`,
+   - `limit <= 4`, or
+   - `termHeight - 2 <= 4` (available `H_list` with a footer would be `<= 4`).
+   Otherwise reserve `1` row for the dim footer (`footerRows = 1`).
+3. Candidate list row budget is `H_list = max(1, termHeight - 1 - footerRows)`,
+   and visible candidate count is simultaneously capped by `maxItems = limit`.
+4. Format the 2-space indented left footer status as `<idx>/<matched>` (or
+   `<idx>/<matched> · <totalHist>` when filtered), appending
+   `^R/↓ next · ↵ insert · Esc keep` right-aligned only when `termWidth >= 64`
+   and both sides fit with at least 2 spaces between them.
 
 ## Syntax Highlighting & Token/Match Merger (`internal/highlight`)
 
@@ -186,11 +212,16 @@ search query ──► match spans [(m, n)] ────────┼──►
 ### Embedded Lexer & Bounded LRU Cache
 
 - Embed only Chroma v2's `bash.xml` grammar (~6 KB via `//go:embed`) and
-  construct the lexer directly via `chroma.MustNewXMLLexer` (avoiding the
-  full Chroma `lexers` registry to keep binary size and init time minimal).
-- Cache tokenized syntax spans `[]Span{Start, End, Tier}` in a bounded LRU
-  cache (capacity `~512` entries) keyed by the raw command string so cursor
-  movement and incremental query edits reuse syntax tokens without re-lexing.
+  initialize the lexer lazily via `sync.OnceValue` (`chroma.MustNewXMLLexer`)
+  on the first colorized tokenization call—eliminating XML/regex startup cost
+  for fast paths (`init zsh`, `--version`, `--help`) and `NO_COLOR` sessions.
+- Sanitize display text before lexing (`SanitizeDisplay`), normalizing `\r\n` /
+  `\r` to `\n`, expanding `\t` to 4 spaces, and replacing C0 controls, DEL, and
+  C1 controls (`U+0080..U+009F`, including 8-bit CSI/OSC) with spaces on a
+  zero-allocation fast path when already clean.
+- Cache tokenized syntax spans in a bounded LRU cache (capacity `~512` entries)
+  keyed by display text so cursor movement and incremental query edits reuse
+  syntax tokens without re-lexing.
 
 ### Restrained ANSI-16 4-Tier Palette
 
@@ -230,10 +261,12 @@ strictly **0 bytes of SGR** when `NO_COLOR` / `--no-color` is active.
 
 1. Split the styled/plain output into explicit lines on `\n`.
 2. Wrap each explicit line to `contentWidth = max(1, termWidth - 2)` using
-   `lipgloss.Wrap` (ANSI-aware via `charmbracelet/x/ansi`), preserving SGR
-   state cleanly across visual line breaks and measuring wide CJK glyphs
-   accurately.
-3. Prepend the 2-column gutter to each resulting row: `"▎ "` on line 1 and
-   continuing `"▎ "` across explicit multiline lines of the focused candidate
-   (visual wrap continuations aligned to 2 columns), and `"  "` for unfocused
+   `ansi.Wrap` (plus `lipgloss.WrapWriter` SGR reset/reapply when color is
+   enabled), measuring wide CJK glyphs accurately. When a line starts with
+   indentation followed by a token wider than `contentWidth - leadingSpaces`
+   (which causes `ansi.Wrap` to emit a phantom leading empty row), retry with
+   `ansi.Hardwrap(..., preserveSpace=true)` to preserve indentation, or strip
+   the phantom blank line if indentation alone fills row 1.
+3. Prepend the 2-column gutter to each resulting row: `"▎ "` across all visual
+   and explicit lines of the focused candidate, and `"  "` for unfocused
    candidates.

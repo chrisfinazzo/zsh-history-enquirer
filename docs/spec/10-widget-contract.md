@@ -35,11 +35,14 @@ initial query string.
 The ZLE widget always invokes:
 
 ```zsh
-zshireki -- "$LBUFFER"
+HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"
 ```
 
-Because `$LBUFFER` follows `--`, query text is guaranteed immune to flag or
-subcommand interpretation when `$LBUFFER` is:
+Passing `HISTFILE=${HISTFILE:-}` as a per-command environment assignment ensures
+non-exported Zsh `HISTFILE` parameters (common in Oh My Zsh, XDG, and custom
+`ZDOTDIR` setups) are inherited by `zshireki` without mutating the shell's
+export table. Because `$LBUFFER` follows `--`, query text is guaranteed immune
+to flag or subcommand interpretation when `$LBUFFER` is:
 
 - `--help`, `-h`, `--version`, `-v`, `--no-color`
 - `-la`, `-f /tmp/x`, `--limit 5`
@@ -51,19 +54,21 @@ subcommand interpretation when `$LBUFFER` is:
 
 | Short | Long | Default | Description |
 | --- | --- | --- | --- |
-| `-f` | `--history-file <path>` | `$HISTFILE` or `~/.zsh_history` | Path to Zsh history file |
-| `-n` | `--limit <int>` | `15` | Maximum visible candidate rows (clamped to terminal height) |
+| `-f` | `--history-file <path>` | `$HISTFILE` or `~/.zsh_history` | Path to Zsh history file (non-empty; fails with exit `2` if explicitly set and missing) |
+| `-n` | `--limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Maximum visible candidates (also bounded by terminal height `H_list`) |
 | `-v` | `--version` | — | Print version metadata to `stdout` and exit `0` |
 | `-h` | `--help` | — | Print CLI usage to `stdout` and exit `0` |
 | — | `--no-color` | `false` | Disable all ANSI SGR styling (0 SGR bytes) |
+| — | `--debug` | `false` | Emit structured diagnostic logging (history path, entry count, load duration, exit code) to `stderr` |
 
 ### Environment Variables
 
 | Variable | Effect |
 | --- | --- |
 | `HISTFILE` | Default history file path when `--history-file` is omitted (fallback `~/.zsh_history`) |
+| `ZSHIREKI_LIMIT` | Default maximum visible candidates when `-n` / `--limit` is omitted (positive integer; invalid values exit `2`) |
 | `NO_COLOR` | When set and non-empty, disables all ANSI SGR output (equivalent to `--no-color`) |
-| `ZSHIREKI_DEBUG` | When set to `1`, enables diagnostic logging (such as DSR fallback notices) to `stderr` |
+| `ZSHIREKI_DEBUG` | When set to `1`, enables diagnostic logging (history path, entry count, load duration, exit code) to `stderr` (equivalent to `--debug`) |
 
 ## Stream Separation
 
@@ -76,17 +81,16 @@ captured ZLE command string:
 | `stdout` | Machine-readable result only: confirmed command, cancelled query, `init zsh` script, version, or help |
 | `stderr` | Fatal errors and opt-in debug diagnostics only |
 
-In normal operation (`ZSHIREKI_DEBUG` unset or `!= 1`), `stderr` MUST remain
-completely silent. In particular, cursor-position probe (DSR) timeouts or
-fallbacks MUST NOT emit warnings to `stderr` unless `ZSHIREKI_DEBUG=1`.
+In normal operation (`--debug` unset and `ZSHIREKI_DEBUG != 1`), `stderr` MUST
+remain completely silent on successful confirm or cancel exits.
 
 ## Exit Codes & ZLE State Transitions
 
 | Exit Code | Trigger | `stdout` Payload | `stderr` | ZLE Action |
 | --- | --- | --- | --- | --- |
-| `0` | Confirm (`Enter` / `Tab`) with `>= 1` match | Exact raw selected command | Empty | `BUFFER=$output; CURSOR=$#BUFFER` |
-| `1` | Cancel (`Esc` / `Ctrl+C` / `Ctrl+G`) or `Enter` / `Tab` with `0` matches | Current query string | Empty | `LBUFFER=$output; CURSOR=$#LBUFFER` (`$RBUFFER` preserved) |
-| `>= 2` | Runtime error (invalid flag, missing explicit file, TTY open failure) | Empty | Error message | Leave `BUFFER` and `CURSOR` untouched |
+| `0` | Confirm (`Enter` / `Tab` / `Ctrl+J`) with `>= 1` match | Exact raw selected command | Empty (or debug line if `--debug`) | `BUFFER=$output; CURSOR=$#BUFFER` |
+| `1` | Cancel (`Esc` / `Ctrl+C` / `Ctrl+G`) or `Enter` / `Tab` / `Ctrl+J` with `0` matches | Current query string (exact raw `$LBUFFER` if unedited) | Empty (or debug line if `--debug`) | `LBUFFER=$output; CURSOR=$#LBUFFER` (`$RBUFFER` preserved) |
+| `>= 2` | Runtime error (invalid flag/env, empty/missing explicit `-f`, TTY open failure) | Empty | Error message | Leave `BUFFER` and `CURSOR` untouched |
 
 ### Lossless Cancel Guarantee
 
@@ -116,13 +120,15 @@ register it with `zle -N _zshireki_widget`, and satisfy all invariants below:
 2. **Graceful missing-binary fallback**: if `zshireki` is not found in `PATH`
    at invocation time (`(( $+commands[zshireki] ))` is false), delegate to
    `zle .history-incremental-search-backward`.
-3. **Interactive execution**: run `zshireki -- "$LBUFFER"` without redirecting
-   `/dev/tty` away from the terminal.
+3. **Interactive execution & `HISTFILE` passthrough**: run
+   `HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"` without redirecting
+   `/dev/tty` away from the terminal so non-exported `HISTFILE` values are
+   forwarded safely.
 4. **Bracketed paste restoration**: if `$zle_bracketed_paste[1]` is set, emit
    it back to the terminal (`print -rn -- "${zle_bracketed_paste[1]}" > /dev/tty`)
    after `zshireki` exits so Zsh bracketed paste mode remains synchronized
    with the terminal emulator.
-5. **Display redraw**: invoke `zle -R -c` before returning so the prompt and
+5. **Display redraw**: invoke `zle .redisplay` before returning so the prompt and
    updated edit buffer render cleanly on the active row.
 
 ### Reference Widget Skeleton
@@ -134,34 +140,25 @@ _zshireki_widget() {
     return
   fi
 
-  local output status_code
-  output="$(
-    local rc
-    zshireki -- "$LBUFFER"
-    rc=$?
-    printf '\037'
-    exit "$rc"
-  )"
-  status_code=$?
-  output="${output%$'\037'}"
-  output="${output%$'\n'}"
+  local output rc
+  output=$(HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"; rc=$?; printf '\037'; exit $rc)
+  rc=$?
+  output=${output%$'\037'}
+  output=${output%$'\n'}
 
-  if (( $+zle_bracketed_paste )) && [[ -n "${zle_bracketed_paste[1]}" ]]; then
+  if (( ${+zle_bracketed_paste} )) && [[ -n ${zle_bracketed_paste[1]} ]]; then
     print -rn -- "${zle_bracketed_paste[1]}" > /dev/tty
   fi
 
-  case "$status_code" in
-    0)
-      BUFFER="$output"
-      CURSOR=$#BUFFER
-      ;;
-    1)
-      LBUFFER="$output"
-      CURSOR=$#LBUFFER
-      ;;
-  esac
+  if (( rc == 0 )); then
+    BUFFER=$output
+    CURSOR=$#BUFFER
+  elif (( rc == 1 )); then
+    LBUFFER=$output
+    CURSOR=$#LBUFFER
+  fi
 
-  zle -R -c
+  zle .redisplay
 }
 
 zle -N _zshireki_widget

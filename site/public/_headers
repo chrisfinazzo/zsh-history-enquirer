@@ -1,0 +1,21 @@
+# Cloudflare Pages / static hosts supporting _headers.
+# Enables Cross-Origin Isolation so unkernel runs 4-CPU SMP via SharedArrayBuffer.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+
+# Content-addressed build outputs and disk chunks are immutable.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/linux/chunks/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/linux/boot/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/linux/distro/chunks/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/linux/distro/boot/*
+  Cache-Control: public, max-age=31536000, immutable

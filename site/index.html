@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0b0d" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      name="description"
+      content="zshireki — lightweight inline Ctrl+R history search for Zsh. Single static Go binary, zero alt-screen, native CJK & multiline support. Try the real binary in Linux right in your browser."
+    />
+    <title>zshireki — Inline Ctrl+R history search for Zsh</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      (() => {
+        let theme = 'dark'
+        try {
+          const saved = localStorage.getItem('zshireki-color-scheme')
+          if (saved === 'light' || saved === 'dark') theme = saved
+        } catch {}
+        document.documentElement.dataset.theme = theme
+        const meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f7f8fa' : '#0a0b0d')
+      })()
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="#top" aria-label="zshireki home">
+          <span class="brand-gutter" aria-hidden="true"></span>
+          <span class="brand-name">zshireki</span>
+          <span class="brand-etymology">zsh + 履歴</span>
+        </a>
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a class="nav-link" href="#install">Install</a>
+          <a
+            class="nav-link"
+            href="https://github.com/zthxxx/zshireki"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="zshireki on GitHub"
+          >
+            <!-- GitHub mark: primer/octicons icons/mark-github-24.svg (MIT) -->
+            <svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+              <path
+                d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"
+              />
+            </svg>
+            <span>GitHub</span>
+          </a>
+          <button
+            id="theme-toggle"
+            class="theme-toggle"
+            type="button"
+            aria-label="Switch to light theme"
+            title="Switch to light theme"
+          >
+            <svg class="nav-icon icon-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+            </svg>
+            <svg class="nav-icon icon-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M20.6 13.2A8.8 8.8 0 0 1 10.8 3.4 8.8 8.8 0 1 0 20.6 13.2Z" />
+            </svg>
+            <span id="theme-toggle-label">Light</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="wrap">
+          <div class="hero-head">
+            <div class="hero-copy">
+              <h1>Inline Ctrl+R history search for Zsh.</h1>
+              <p class="hero-sub">
+                Deduplicated multi-word matches directly under your prompt — real static binary running inside offline Alpine Linux.
+              </p>
+            </div>
+            <div class="hero-kbd-tip" aria-label="Shortcut hint">
+              <span>Press</span>
+              <kbd>Ctrl</kbd>
+              <span>+</span>
+              <kbd>R</kbd>
+              <span>in the terminal</span>
+            </div>
+          </div>
+
+          <div
+            id="terminal-window"
+            class="terminal-window"
+            data-terminal-state="booting"
+            role="region"
+            aria-label="Live Zsh terminal with zshireki"
+          >
+            <div class="terminal-titlebar">
+              <div class="terminal-title-left">
+                <div class="window-dots" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </div>
+                <span class="terminal-title">zsh — ~/workspace</span>
+              </div>
+              <div class="terminal-title-right">
+                <span id="vm-badge" class="vm-badge" data-state="booting">Booting Linux…</span>
+                <span id="terminal-dims" class="terminal-dims" aria-hidden="true"></span>
+                <button id="terminal-reset" class="terminal-reset" type="button" disabled title="Start a fresh Zsh session">
+                  Reset
+                </button>
+              </div>
+            </div>
+
+            <div class="terminal-stage">
+              <div id="terminal-mount" class="terminal-mount"></div>
+              <div id="boot-overlay" class="boot-overlay" role="status" aria-live="polite">
+                <div class="boot-card">
+                  <div class="boot-heading-row">
+                    <span class="boot-chevron" aria-hidden="true">❯</span>
+                    <h2 id="boot-heading" class="boot-heading">Loading offline Linux image…</h2>
+                  </div>
+                  <ol id="boot-stages" class="boot-stages">
+                    <li data-stage="kernel" data-state="waiting">
+                      <span class="stage-mark" aria-hidden="true">○</span>
+                      <span>Linux kernel</span>
+                      <span class="stage-detail">WebAssembly</span>
+                    </li>
+                    <li data-stage="disk" data-state="waiting">
+                      <span class="stage-mark" aria-hidden="true">○</span>
+                      <span>Boot bundle</span>
+                      <span class="stage-detail">Alpine + Zsh</span>
+                    </li>
+                    <li data-stage="boot" data-state="waiting">
+                      <span class="stage-mark" aria-hidden="true">○</span>
+                      <span>Kernel init</span>
+                      <span class="stage-detail">aarch64 VM</span>
+                    </li>
+                    <li data-stage="shell" data-state="waiting">
+                      <span class="stage-mark" aria-hidden="true">○</span>
+                      <span>Zsh + zshireki</span>
+                      <span class="stage-detail">Preloaded history</span>
+                    </li>
+                  </ol>
+                  <div id="boot-progress-row" class="boot-progress-row">
+                    <progress id="boot-progress" class="boot-progress" max="1" value="0" aria-label="Download progress"></progress>
+                    <span id="boot-bytes" class="boot-bytes"></span>
+                  </div>
+                  <p id="boot-error" class="boot-error" hidden></p>
+                  <div id="boot-unsupported" class="boot-unsupported" hidden>
+                    <p class="boot-unsupported-note">
+                      In-browser Linux requires WebAssembly JSPI:
+                      <strong>Chrome / Edge 137+</strong>, <strong>Firefox 153+</strong>, or <strong>Safari 27+</strong>.
+                    </p>
+                    <div class="boot-actions">
+                      <a class="boot-action boot-action-primary" href="#install">Install locally</a>
+                      <a
+                        class="boot-action"
+                        href="https://github.com/zthxxx/zshireki/blob/main/docs/assets/demo.mp4"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Watch demo.mp4
+                      </a>
+                    </div>
+                  </div>
+                  <button id="boot-retry" class="boot-retry" type="button" hidden>Try again</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="quick-try" aria-label="Interactive presets">
+            <span class="quick-try-label">Try</span>
+            <div id="quick-try-chips" class="chips-row"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" class="section" aria-labelledby="install-heading">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 id="install-heading">Install in two lines</h2>
+            <p>Single static binary (<code style="font-family: var(--font-mono); font-size: 13px;">CGO_ENABLED=0</code>), zero runtime dependencies, never edits your dotfiles automatically.</p>
+          </div>
+
+          <div class="install-grid">
+            <div class="panel-card">
+              <div class="panel-tabs" role="tablist" aria-label="Package manager">
+                <button
+                  id="install-tab-brew"
+                  class="panel-tab is-active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="install-panel-brew"
+                  tabindex="0"
+                  data-install-tab="brew"
+                >
+                  Homebrew
+                </button>
+                <button
+                  id="install-tab-npm"
+                  class="panel-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="install-panel-npm"
+                  tabindex="-1"
+                  data-install-tab="npm"
+                >
+                  npm / pnpm
+                </button>
+                <button
+                  id="install-tab-release"
+                  class="panel-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="install-panel-release"
+                  tabindex="-1"
+                  data-install-tab="release"
+                >
+                  GitHub Releases
+                </button>
+              </div>
+
+              <div id="install-panel-brew" class="panel-body" role="tabpanel" aria-labelledby="install-tab-brew" data-install-panel="brew">
+                <div class="code-row">
+                  <code>brew install zthxxx/tap/zshireki</code>
+                  <button class="copy-btn" type="button" data-copy="brew install zthxxx/tap/zshireki">Copy</button>
+                </div>
+                <p class="panel-note">macOS (arm64 / amd64) and Linux via Homebrew Tap.</p>
+              </div>
+
+              <div id="install-panel-npm" class="panel-body" role="tabpanel" aria-labelledby="install-tab-npm" data-install-panel="npm" hidden>
+                <div class="code-row">
+                  <code>npm install -g zshireki</code>
+                  <button class="copy-btn" type="button" data-copy="npm install -g zshireki">Copy</button>
+                </div>
+                <p class="panel-note">
+                  Ships platform-native static binaries behind a pure POSIX <code>#!/bin/sh</code> shim — zero Node.js startup latency on Ctrl+R.
+                </p>
+              </div>
+
+              <div id="install-panel-release" class="panel-body" role="tabpanel" aria-labelledby="install-tab-release" data-install-panel="release" hidden>
+                <div class="code-row is-multiline">
+                  <code>os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/zthxxx/zshireki/releases/latest | sed 's#.*/v##') &amp;&amp; mkdir -p ~/.local/bin &amp;&amp; curl -fsSL "https://github.com/zthxxx/zshireki/releases/download/v${ver}/zshireki_${ver}_${os}_${arch}.tar.gz" | tar -xz -C ~/.local/bin zshireki</code>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy="os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')&#10;ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/zthxxx/zshireki/releases/latest | sed 's#.*/v##') &amp;&amp; mkdir -p ~/.local/bin &amp;&amp; curl -fsSL &quot;https://github.com/zthxxx/zshireki/releases/download/v${ver}/zshireki_${ver}_${os}_${arch}.tar.gz&quot; | tar -xz -C ~/.local/bin zshireki"
+                  >Copy</button>
+                </div>
+                <p class="panel-note">
+                  Extracts <code>zshireki</code> into <code>~/.local/bin</code> (ensure it is on <code>$PATH</code>). Prebuilt <code>darwin</code> / <code>linux</code> (<code>arm64</code> / <code>amd64</code>) tarballs &amp; <code>checksums.txt</code> on
+                  <a href="https://github.com/zthxxx/zshireki/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.
+                </p>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-bar">
+                <span>~/.zshrc</span>
+                <span style="font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-muted);">emacs · viins · vicmd</span>
+              </div>
+              <div class="panel-body">
+                <div class="code-row">
+                  <code>eval "$(zshireki init zsh)"</code>
+                  <button class="copy-btn" type="button" data-copy='eval "$(zshireki init zsh)"'>Copy</button>
+                </div>
+                <p class="panel-note">
+                  Binds <code>Ctrl+R</code> across all keymaps and falls back gracefully to Zsh's built-in search if the binary is absent.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="compare-heading">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 id="compare-heading">Built-in Ctrl+R vs zshireki</h2>
+            <p>Designed around terminal invariants rather than full-screen takeover.</p>
+          </div>
+
+          <div class="compare-wrap">
+            <table class="compare-table">
+              <thead>
+                <tr>
+                  <th>Behavior</th>
+                  <th>Zsh built-in Ctrl+R</th>
+                  <th>zshireki</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Viewport &amp; scrollback</td>
+                  <td>Single match line; blind cycling through older entries</td>
+                  <td>Opens ~15 deduplicated candidates inline beneath your prompt; zero alt-screen, scrollback stays untouched</td>
+                </tr>
+                <tr>
+                  <td>Matching</td>
+                  <td>Strict contiguous substring in one order</td>
+                  <td>Space-separated multi-word AND in any order, case-insensitive, newest-first deduplicated</td>
+                </tr>
+                <tr>
+                  <td>Multiline commands</td>
+                  <td>Single truncated preview line</td>
+                  <td>Renders full multiline blocks with a continuous <code>▎</code> focus gutter and inserts all lines intact</td>
+                </tr>
+                <tr>
+                  <td>History &amp; CJK safety</td>
+                  <td>Native Zsh internal buffer</td>
+                  <td>Parses <code>$HISTFILE</code> directly: <code>EXTENDED_HISTORY</code>, backslash continuations, and Zsh Metafication (UTF-8 / CJK)</td>
+                </tr>
+                <tr>
+                  <td>Cursor &amp; mouse copy</td>
+                  <td>Hardware cursor</td>
+                  <td>Real hardware cursor for CJK/IME, zero mouse capture, zero trailing padding spaces when selecting text</td>
+                </tr>
+                <tr>
+                  <td>Confirm &amp; cancel</td>
+                  <td><code>Enter</code> executes immediately; <code>Ctrl+G</code> discards</td>
+                  <td><code>Enter</code> / <code>Tab</code> inserts into buffer without running; <code>Esc</code> / <code>Ctrl+C</code> keeps typed query in <code>LBUFFER</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="keybind-grid" aria-label="Core keybindings">
+            <div class="keybind-item">
+              <div class="keybind-keys"><kbd>Ctrl+R</kbd><kbd>↓</kbd><kbd>Ctrl+N</kbd></div>
+              <span class="keybind-desc">Next older match</span>
+            </div>
+            <div class="keybind-item">
+              <div class="keybind-keys"><kbd>Ctrl+S</kbd><kbd>↑</kbd><kbd>Ctrl+P</kbd></div>
+              <span class="keybind-desc">Next newer match</span>
+            </div>
+            <div class="keybind-item">
+              <div class="keybind-keys"><kbd>Enter</kbd><kbd>Tab</kbd></div>
+              <span class="keybind-desc">Insert without executing</span>
+            </div>
+            <div class="keybind-item">
+              <div class="keybind-keys"><kbd>Esc</kbd><kbd>Ctrl+C</kbd><kbd>Ctrl+G</kbd></div>
+              <span class="keybind-desc">Cancel &amp; keep query</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <span>zshireki — MIT License</span>
+        <div class="footer-links">
+          <a href="https://github.com/zthxxx/zshireki" target="_blank" rel="noopener noreferrer">Repository</a>
+          <a href="https://github.com/zthxxx/zshireki/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="/linux/LICENSE" target="_blank" rel="noopener noreferrer">VM Kernel License</a>
+          <a href="/linux/THIRD-PARTY.md" target="_blank" rel="noopener noreferrer">Third-Party Notices</a>
+        </div>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

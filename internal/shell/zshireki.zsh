@@ -8,7 +8,7 @@ _zshireki_widget() {
   fi
 
   local output rc
-  output=$(zshireki -- "$LBUFFER"; rc=$?; printf '\037'; exit $rc)
+  output=$(HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"; rc=$?; printf '\037'; exit $rc)
   rc=$?
   output=${output%$'\037'}
   # Strip the single record-terminating newline emitted by zshireki while preserving any content whitespace/newlines.
@@ -27,7 +27,10 @@ _zshireki_widget() {
     CURSOR=$#LBUFFER
   fi
 
-  zle -R -c
+  # Full in-place redraw: zshireki clears the prompt row on /dev/tty via \r\x1b[J,
+  # whereas `zle -R -c` performs an incremental diff that assumes the prompt and
+  # unchanged LBUFFER prefix are still painted on screen.
+  zle .redisplay
 }
 
 zle -N _zshireki_widget

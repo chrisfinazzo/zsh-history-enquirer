@@ -1,0 +1,5 @@
+services:
+  api:
+    image: ghcr.io/example/api:2.4.1
+  worker:
+    image: ghcr.io/example/worker:2.4.1

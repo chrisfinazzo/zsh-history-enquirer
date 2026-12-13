@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-
-	"go.uber.org/fx"
 )
 
 type fdProvider interface {
@@ -151,30 +149,11 @@ func TestOpenerPropagatesOpenAndCloseErrors(t *testing.T) {
 	})
 }
 
-func TestDefaultIOStreamsAndModule(t *testing.T) {
+func TestDefaultIOStreams(t *testing.T) {
 	t.Parallel()
 
 	streams := DefaultIOStreams()
 	if streams.Stdout != os.Stdout || streams.Stderr != os.Stderr {
 		t.Fatalf("DefaultIOStreams() = %+v, want os.Stdout/os.Stderr", streams)
-	}
-
-	var (
-		opener Opener
-		gotIO  IOStreams
-	)
-	app := fx.New(
-		fx.NopLogger,
-		Module,
-		fx.Populate(&opener, &gotIO),
-	)
-	if err := app.Err(); err != nil {
-		t.Fatalf("fx.New(Module) error = %v", err)
-	}
-	if opener == nil {
-		t.Fatal("fx provided nil Opener")
-	}
-	if gotIO.Stdout != os.Stdout || gotIO.Stderr != os.Stderr {
-		t.Fatalf("fx provided IOStreams = %+v", gotIO)
 	}
 }

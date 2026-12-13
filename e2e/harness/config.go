@@ -1,0 +1,85 @@
+package harness
+
+import (
+	"os"
+	"path/filepath"
+)
+
+// DefaultPrompt is the single-line ASCII prompt used by isolated E2E shells
+// when SessionOptions.Prompt is empty.
+const DefaultPrompt = "ZPROMPT> "
+
+// InitMode controls how the isolated .zshrc activates zshireki.
+type InitMode string
+
+const (
+	// InitEval activates zshireki via `eval "$(zshireki init zsh)"`.
+	InitEval InitMode = "eval"
+	// InitPlugin activates zshireki by sourcing E2E_PLUGIN.
+	InitPlugin InitMode = "plugin"
+	// InitNone skips automatic activation so tests can drive initialization manually.
+	InitNone InitMode = "none"
+)
+
+// EnvConfig holds container/runtime paths injected via environment variables
+// (aligned with Taskfile.yml's ci:e2e:run contract).
+type EnvConfig struct {
+	Target      string
+	BinaryPath  string
+	PluginPath  string
+	TestdataDir string
+	ArtifactDir string
+}
+
+// LoadEnvConfig resolves runtime paths from environment variables with safe
+// fallbacks for local runs.
+func LoadEnvConfig() EnvConfig {
+	cfg := EnvConfig{
+		Target:      envOrDefault("E2E_TARGET", "local"),
+		BinaryPath:  envOrDefault("E2E_BINARY", "/usr/local/bin/zshireki"),
+		PluginPath:  envOrDefault("E2E_PLUGIN", "/e2e/plugin/zshireki.plugin.zsh"),
+		TestdataDir: envOrDefault("E2E_TESTDATA", "/e2e/testdata"),
+		ArtifactDir: envOrDefault("E2E_ARTIFACT_DIR", "/e2e/artifacts"),
+	}
+
+	// Fallback to workspace-relative paths when executed directly on host.
+	if _, err := os.Stat(cfg.TestdataDir); err != nil {
+		if wd, wdErr := os.Getwd(); wdErr == nil {
+			localTestdata := filepath.Join(wd, "testdata")
+			if _, stErr := os.Stat(localTestdata); stErr == nil {
+				cfg.TestdataDir = localTestdata
+			}
+		}
+	}
+
+	return cfg
+}
+
+// SessionOptions configures a single isolated interactive `zsh -il` PTY session.
+type SessionOptions struct {
+	Rows           uint16
+	Cols           uint16
+	HistoryFixture string
+	HistoryBytes   []byte
+	Env            map[string]string
+	Prompt         string
+	InitMode       InitMode
+	ViMode         bool
+	ExtraZshrc     string
+	PathOverride   string
+	// InitBinaryCmd overrides the command invoked inside `eval "$(... init zsh)"`.
+	// When empty, "zshireki" is used if the binary directory is on PATH,
+	// otherwise BinaryPath is used.
+	InitBinaryCmd string
+	// SkipDefaultHistFile omits default HISTFILE export from process env and
+	// .zshrc, and skips creating an empty ~/.zsh_history when no history fixture
+	// or bytes are provided.
+	SkipDefaultHistFile bool
+}
+
+func envOrDefault(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}

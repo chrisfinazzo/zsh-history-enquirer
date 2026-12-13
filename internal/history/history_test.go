@@ -11,7 +11,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"go.uber.org/fx"
 	"pgregory.net/rapid"
 )
 
@@ -223,16 +222,29 @@ func TestParseFormatsAndEdgeCases(t *testing.T) {
 func TestLoaderAndResolvePath(t *testing.T) {
 	t.Parallel()
 
-	t.Run("missing file returns nil nil", func(t *testing.T) {
+	t.Run("missing default file returns nil nil", func(t *testing.T) {
 		t.Parallel()
 
 		loader := NewFileLoader()
-		entries, err := loader.Load(filepath.Join(t.TempDir(), "does-not-exist"))
+		entries, err := loader.Load(filepath.Join(t.TempDir(), "does-not-exist"), false)
 		if err != nil {
-			t.Fatalf("Load(missing) error = %v, want nil", err)
+			t.Fatalf("Load(missing, false) error = %v, want nil", err)
 		}
 		if entries != nil {
-			t.Fatalf("Load(missing) entries = %+v, want nil", entries)
+			t.Fatalf("Load(missing, false) entries = %+v, want nil", entries)
+		}
+	})
+
+	t.Run("missing explicit file returns wrapped ErrNotExist", func(t *testing.T) {
+		t.Parallel()
+
+		loader := NewFileLoader()
+		entries, err := loader.Load(filepath.Join(t.TempDir(), "does-not-exist"), true)
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Load(missing, true) error = %v, want wrapped os.ErrNotExist", err)
+		}
+		if entries != nil {
+			t.Fatalf("Load(missing, true) entries = %+v, want nil", entries)
 		}
 	})
 
@@ -245,7 +257,7 @@ func TestLoaderAndResolvePath(t *testing.T) {
 		}
 
 		loader := NewFileLoader()
-		entries, err := loader.Load(p)
+		entries, err := loader.Load(p, true)
 		if err != nil {
 			t.Fatalf("Load(empty) error = %v, want nil", err)
 		}
@@ -258,7 +270,7 @@ func TestLoaderAndResolvePath(t *testing.T) {
 		t.Parallel()
 
 		loader := NewFileLoader()
-		entries, err := loader.Load(t.TempDir())
+		entries, err := loader.Load(t.TempDir(), false)
 		if err == nil {
 			t.Fatal("Load(directory) error = nil, want non-nil")
 		}
@@ -277,7 +289,7 @@ func TestLoaderAndResolvePath(t *testing.T) {
 		}
 
 		loader := NewFileLoader()
-		entries, err := loader.Load(p)
+		entries, err := loader.Load(p, true)
 		if err != nil {
 			t.Fatalf("Load() error = %v", err)
 		}
@@ -307,19 +319,6 @@ func TestLoaderAndResolvePath(t *testing.T) {
 		}
 		if got := ResolvePath("/explicit/path"); got != "/explicit/path" {
 			t.Fatalf("ResolvePath(override) = %q", got)
-		}
-	})
-
-	t.Run("fx module provides loader", func(t *testing.T) {
-		t.Parallel()
-
-		var loader Loader
-		app := fx.New(fx.NopLogger, Module, fx.Populate(&loader))
-		if err := app.Err(); err != nil {
-			t.Fatalf("fx.New(Module) error = %v", err)
-		}
-		if loader == nil {
-			t.Fatal("fx provided nil Loader")
 		}
 	})
 }

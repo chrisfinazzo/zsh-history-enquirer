@@ -77,15 +77,32 @@ echo "    darwin-amd64: ${SHA_DARWIN_AMD64}"
 echo "    linux-arm64:  ${SHA_LINUX_ARM64}"
 echo "    linux-amd64:  ${SHA_LINUX_AMD64}"
 
+# Pass credentials exclusively via ephemeral HTTP extraheader so the token is
+# never persisted in .git/config or echoed in git remote error output.
+AUTH_B64="$(printf 'x-access-token:%s' "${HOMEBREW_TAP_TOKEN}" | base64 | tr -d '\r\n')"
+git_auth() {
+  git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" "$@"
+}
+
 echo "==> Cloning ${TAP_REPO}"
-git clone --depth 1 \
-  "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git" \
+git_auth clone --depth 1 \
+  "https://github.com/${TAP_REPO}.git" \
   "${work}/tap"
 
 cd "${work}/tap"
 
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+# Inspect existing remote branch OID before branching so --force-with-lease works
+# reliably on shallow clones across workflow re-runs (avoiding "(stale info)").
+REMOTE_OID="$(git_auth ls-remote --heads origin "refs/heads/${BRANCH}" | awk 'NR == 1 { print $1 }')"
+if [ -n "${REMOTE_OID}" ]; then
+  git_auth fetch --depth 1 origin "${BRANCH}"
+  LEASE_ARG="--force-with-lease=refs/heads/${BRANCH}:${REMOTE_OID}"
+else
+  LEASE_ARG="--force-with-lease=refs/heads/${BRANCH}:"
+fi
 
 git checkout -B "${BRANCH}"
 
@@ -159,7 +176,7 @@ Release notes: https://github.com/${SOURCE_REPO}/releases/tag/v${VERSION}
 Checksums:     ${RELEASE_BASE}/checksums.txt"
 
 echo "==> Pushing ${BRANCH}"
-git push --force-with-lease origin "${BRANCH}"
+git_auth push "${LEASE_ARG}" origin "${BRANCH}"
 
 echo "==> Opening / updating PR"
 export GH_TOKEN="${HOMEBREW_TAP_TOKEN}"
@@ -176,9 +193,10 @@ Source: [checksums.txt](${RELEASE_BASE}/checksums.txt)
 
 Merge to ship \`brew install zthxxx/tap/zshireki\` / \`brew upgrade zthxxx/tap/zshireki\`."
 
-if gh pr view "${BRANCH}" --repo "${TAP_REPO}" >/dev/null 2>&1; then
-  echo "    existing PR found — updating title and body"
-  gh pr edit "${BRANCH}" --repo "${TAP_REPO}" \
+PR_NUM="$(gh pr list --repo "${TAP_REPO}" --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
+if [ -n "${PR_NUM}" ]; then
+  echo "    existing open PR #${PR_NUM} found — updating title and body"
+  gh pr edit "${PR_NUM}" --repo "${TAP_REPO}" \
     --title "${PR_TITLE}" \
     --body "${PR_BODY}"
 else

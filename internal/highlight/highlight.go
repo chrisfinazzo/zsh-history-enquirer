@@ -6,10 +6,10 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
-	"go.uber.org/fx"
 
 	"github.com/zthxxx/zshireki/internal/config"
 	"github.com/zthxxx/zshireki/internal/search"
@@ -23,7 +23,11 @@ import (
 var bashXMLFS embed.FS
 
 var (
-	bashLexer = chroma.Coalesce(chroma.MustNewXMLLexer(bashXMLFS, "bash.xml"))
+	// Lazily compile the embedded XML lexer on first colorized tokenization so
+	// fast paths (init zsh, --version, --help) and NO_COLOR pay zero regex init cost.
+	getBashLexer = sync.OnceValue(func() chroma.Lexer {
+		return chroma.Coalesce(chroma.MustNewXMLLexer(bashXMLFS, "bash.xml"))
+	})
 
 	// EnsureLF is disabled so token byte offsets always align 1:1 with displayText.
 	tokeniseOptions = &chroma.TokeniseOptions{
@@ -63,7 +67,6 @@ func defaultPalette() palette {
 
 type shellHighlighter struct {
 	enabled bool
-	lexer   chroma.Lexer
 	cache   *tokenCache
 	styles  palette
 }
@@ -77,14 +80,10 @@ func newHighlighter(cfg config.Options, getenv func(string) string) Highlighter 
 	enabled := !cfg.NoColor && getenv("NO_COLOR") == ""
 	return &shellHighlighter{
 		enabled: enabled,
-		lexer:   bashLexer,
 		cache:   newTokenCache(defaultCacheCapacity),
 		styles:  defaultPalette(),
 	}
 }
-
-// Module provides highlight.Highlighter to the Fx dependency graph.
-var Module = fx.Module("highlight", fx.Provide(NewHighlighter))
 
 func (h *shellHighlighter) Enabled() bool {
 	return h.enabled
@@ -124,7 +123,7 @@ func (h *shellHighlighter) tokenize(text string) []chroma.Token {
 		return cached
 	}
 
-	tokens := lexSafely(h.lexer, text)
+	tokens := lexSafely(getBashLexer(), text)
 	h.cache.put(text, tokens)
 	return tokens
 }

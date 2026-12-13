@@ -6,3 +6,4 @@ globs:
   - "!**/.logs/**"
   - "!npm-workspace/platforms/**"
   - "!site/dist/**"
+  - "!site/public/linux/**"

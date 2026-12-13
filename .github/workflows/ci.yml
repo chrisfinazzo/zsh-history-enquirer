@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - '*'
+  workflow_call:
 
 permissions:
   contents: read
@@ -163,31 +164,43 @@ jobs:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Download linux/amd64 binary
+      - name: Resolve E2E architecture
+        run: |
+          if [ "${ACT:-}" = "true" ]; then
+            case "$(uname -m)" in
+              aarch64|arm64) E2E_ARCH="arm64" ;;
+              *) E2E_ARCH="amd64" ;;
+            esac
+          else
+            E2E_ARCH="amd64"
+          fi
+          echo "E2E_ARCH=${E2E_ARCH}" >> "$GITHUB_ENV"
+
+      - name: Download linux/${{ env.E2E_ARCH }} binary
         if: ${{ !env.ACT }}
         uses: actions/download-artifact@v4
         with:
-          name: zshireki-linux-amd64
+          name: zshireki-linux-${{ env.E2E_ARCH }}
           path: bin/
 
-      - name: Build linux/amd64 binary (act fallback)
+      - name: Build linux/${{ env.E2E_ARCH }} binary (act fallback)
         if: ${{ env.ACT }}
         env:
-          ARCH: amd64
+          ARCH: ${{ env.E2E_ARCH }}
         run: task build:linux
 
       - name: Make binary executable
-        run: chmod +x bin/zshireki-linux-amd64
+        run: chmod +x "bin/zshireki-linux-${E2E_ARCH}"
 
       - name: Build static E2E harness
         env:
-          ARCH: amd64
+          ARCH: ${{ env.E2E_ARCH }}
         run: task test:e2e:build-harness
 
       - name: Run E2E container suite
         env:
           TARGET: ${{ matrix.target }}
-          ARCH: amd64
+          ARCH: ${{ env.E2E_ARCH }}
         run: task ci:e2e:run
 
       - name: Upload failure diagnostics

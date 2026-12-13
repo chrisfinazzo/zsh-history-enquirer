@@ -12,18 +12,18 @@ Zero `.go` files reside at the repository root. The binary entrypoint
 
 ```text
 zshireki/
-├── cmd/zshireki/main.go          # Minimal entrypoint (~15 lines) -> cli.Main()
+├── cmd/zshireki/main.go          # Minimal entrypoint (~12 lines) -> cli.Main()
 ├── internal/
 │   ├── version/                  # ldflags build metadata (Version, Commit, Date)
-│   ├── config/                   # pflag NewFlagSet, pre-'--' routing, env/NO_COLOR
+│   ├── config/                   # Options, Action enum, DefaultLimit, exit-code constants
 │   ├── history/                  # Native reader, unmetafy, EXTENDED_HISTORY, dedup
 │   ├── search/                   # Whitespace tokenizer, case-insensitive AND, spans
-│   ├── highlight/                # Embedded bash.xml, LRU (~512), ANSI-16, merger
-│   ├── tty/                      # /dev/tty lifecycle, terminal size, silent DSR
+│   ├── highlight/                # Lazy embedded bash.xml, LRU (~512), ANSI-16, C0/C1 sanitizer
+│   ├── tty/                      # /dev/tty lifecycle (Bubble Tea OpenTTY) and IOStreams
 │   ├── tui/                      # Bubble Tea v2 model, viewport, keymap, quit guard
 │   ├── shell/                    # Zsh 'init zsh' script generator (_zshireki_widget)
-│   ├── app/                      # Fx module assembly (fx.NopLogger + fx.Populate)
-│   └── cli/                      # Fast-path dispatch & exit-code boundary
+│   ├── app/                      # Sole Fx assembly layer (fx.NopLogger + fx.Populate)
+│   └── cli/                      # pflag ParseArgs, pre-'--' routing, fast-path dispatch, signals
 ├── plugin/zshireki.plugin.zsh    # Zsh plugin manager wrapper (OMZ/Zinit/Antigen)
 ├── e2e/                          # Isolated E2E module (e2e/go.mod; NO go.work)
 ├── npm-workspace/                # Main 'zshireki' POSIX shim + platform-template/
@@ -45,19 +45,22 @@ zshireki/
 
 ## Package Boundaries & Dependency DAG
 
-Packages follow strict unidirectional dependencies. Domain logic (`history`,
-`search`, `highlight`, `shell`) has zero dependency on Bubble Tea or `/dev/tty`,
-keeping unit tests fast and deterministic.
+Packages follow strict unidirectional dependencies. Domain packages (`version`,
+`config`, `history`, `search`, `highlight`, `shell`, `tty`, `tui`) have zero
+dependency on `go.uber.org/fx`—Fx wiring is encapsulated exclusively inside
+`internal/app`. Pure domain packages (`history`, `search`, `highlight`, `shell`)
+also have zero dependency on Bubble Tea or `/dev/tty`, keeping unit tests fast
+and deterministic.
 
 ```text
 cmd/zshireki
      │
      ▼
-internal/cli ───────► internal/config ──► internal/version
-     │       └──────► internal/shell
+internal/cli ──► internal/{config,version,shell,tty}
      │
-     ▼ (interactive path only)
-internal/app (go.uber.org/fx)
+     ▼ (interactive path only; fast paths skip Fx)
+internal/app (sole go.uber.org/fx owner)
+  ├──► internal/config
   ├──► internal/tty
   ├──► internal/history
   ├──► internal/search
@@ -70,48 +73,56 @@ internal/app (go.uber.org/fx)
 | Package | Responsibility | Spec Mapping |
 | --- | --- | --- |
 | `internal/version` | Build-time `Version`, `Commit`, `Date` populated via `-ldflags` | [10-widget-contract.md](../spec/10-widget-contract.md) |
-| `internal/config` | `pflag.NewFlagSet`, explicit pre-`--` subcommand routing (`init zsh`), flag/env resolution | [10-widget-contract.md](../spec/10-widget-contract.md) |
-| `internal/history` | Native `$HISTFILE` reader, pre-UTF-8 Metafication decode, `EXTENDED_HISTORY`, multiline join, reverse-chronological exact dedup | [20-history-search.md](../spec/20-history-search.md) |
+| `internal/config` | Shared `Options`, `Action` enum, `DefaultLimit`, and exit-code constants | [10-widget-contract.md](../spec/10-widget-contract.md) |
+| `internal/history` | Native `$HISTFILE` reader (`mustExist` semantics), pre-UTF-8 Metafication decode, `EXTENDED_HISTORY`, multiline join, reverse-chronological exact dedup | [20-history-search.md](../spec/20-history-search.md) |
 | `internal/search` | Multi-word whitespace split, case-insensitive AND matcher, sorted disjoint match intervals | [20-history-search.md](../spec/20-history-search.md) |
-| `internal/highlight` | Embedded Chroma v2 `bash.xml`, ~512-entry LRU cache, ANSI-16 4-tier palette, two-pointer Token/Match merger | [30-tui-interaction.md](../spec/30-tui-interaction.md) |
-| `internal/tty` | `/dev/tty` open/close, terminal dimension queries, silent DSR fallback (`ZSHIREKI_DEBUG=1` opt-in) | [10-widget-contract.md](../spec/10-widget-contract.md) |
-| `internal/tui` | Bubble Tea v2 model, hardware cursor, viewport state machine, keybindings, paste sanitization, quit-frame guard | [30-tui-interaction.md](../spec/30-tui-interaction.md) |
-| `internal/shell` | Renders `zshireki init zsh` script (`_zshireki_widget`, 3 keymaps, fallback, bracketed paste restore, `zle -R -c`) | [10-widget-contract.md](../spec/10-widget-contract.md) |
-| `internal/app` | Wires interactive dependencies with `go.uber.org/fx` and executes the TUI session | All specs |
-| `internal/cli` | Parses args, serves fast-path commands directly, runs `app`, maps result/error to exit codes `0`/`1`/`>= 2` | [10-widget-contract.md](../spec/10-widget-contract.md) |
+| `internal/highlight` | Lazy `sync.OnceValue` embedded Chroma v2 `bash.xml`, ~512-entry LRU cache, C0/C1 display sanitizer, ANSI-16 4-tier palette, two-pointer Token/Match merger | [30-tui-interaction.md](../spec/30-tui-interaction.md) |
+| `internal/tty` | `/dev/tty` open/close via Bubble Tea `OpenTTY` (idempotent close) and `IOStreams` | [10-widget-contract.md](../spec/10-widget-contract.md) |
+| `internal/tui` | Bubble Tea v2 model, hardware cursor, full-page viewport state machine, keybindings, paste sanitization, quit-frame guard | [30-tui-interaction.md](../spec/30-tui-interaction.md) |
+| `internal/shell` | Renders `zshireki init zsh` script (`_zshireki_widget`, `HISTFILE` passthrough, 3 keymaps, fallback, bracketed paste restore, `zle .redisplay`) | [10-widget-contract.md](../spec/10-widget-contract.md) |
+| `internal/app` | Sole `go.uber.org/fx` assembly layer (`RunInteractive`, `ValidateGraph`), history loading, debug logging, and TUI orchestration | All specs |
+| `internal/cli` | `Main()`, `pflag` `ParseArgs`, pre-`--` routing, fast-path commands, `SIGTERM`/`SIGHUP` signal context, exit codes `0`/`1`/`2` | [10-widget-contract.md](../spec/10-widget-contract.md) |
 
 ## CLI Parsing & Fast-Path Architecture
 
-### Pre-`--` Subcommand Routing (`internal/config`)
+### Pre-`--` Subcommand Routing (`internal/cli`)
 
-`config.Parse(args)` scans `args` before the first `--` token:
+`cli.ParseArgs(args, stderr)` handles subcommand routing before `pflag` parses
+flags:
 
-1. Locate `sepIdx` (index of first `"--"` in `args`, or `len(args)` if absent).
-2. Split `preArgs = args[:sepIdx]` and `postArgs = args[sepIdx+1:]` (if found).
-3. If `preArgs` starts with `"init"` (no leading flags), route to the `init`
-   subcommand (`init zsh`), rejecting unknown targets with exit code `2`.
-4. Otherwise parse `preArgs` using a fresh `pflag.NewFlagSet("zshireki",
-   pflag.ContinueOnError)` with `-f/--history-file`, `-n/--limit` (default 15),
-   `-v/--version`, `-h/--help`, and `--no-color`.
-5. Combine remaining positional arguments (`flagSet.Args()` + `postArgs`) as
-   the raw initial query string. When invoked by ZLE as
-   `zshireki -- "$LBUFFER"`, `preArgs` is empty and `postArgs` contains the
-   exact `$LBUFFER` value verbatim.
+1. If `len(args) > 0 && args[0] == "init"`, route directly to `parseInitArgs`
+   (`init zsh`), rejecting missing/unknown shells or extra arguments with exit
+   code `2`.
+2. Otherwise parse `args` using a fresh `pflag.NewFlagSet("zshireki",
+   pflag.ContinueOnError)` with `-f/--history-file`, `-n/--limit` (default `15`,
+   or `ZSHIREKI_LIMIT`), `-v/--version`, `-h/--help`, `--no-color`, and
+   `--debug`. `pflag` stops flag parsing at `--`, leaving everything after `--`
+   in `fs.Args()`.
+3. Track explicit `-f/--history-file` via `fs.Changed("history-file")`: reject
+   `-f ""` with exit `2`, and set `HistoryFileExplicit = true` so nonexistent
+   explicit paths fail with exit `2` while missing default `$HISTFILE` /
+   `~/.zsh_history` gracefully yields an empty history.
+4. Preserve a single positional argument verbatim (including leading/trailing
+   spaces and embedded newlines from ZLE `"$LBUFFER"`); join multiple positional
+   arguments with single spaces.
 
 ### `go.uber.org/fx` Assembly & Fast-Path Bypass
 
-`internal/cli` handles non-interactive invocations **before** constructing the
-Fx container:
+`internal/cli` handles non-interactive invocations **before** calling
+`app.RunInteractive` (and without initializing the Chroma XML lexer):
 
 - `zshireki init zsh` -> writes widget script to `stdout`, exits `0`.
 - `zshireki --version` / `-v` -> writes version to `stdout`, exits `0`.
 - `zshireki --help` / `-h` -> writes usage to `stdout`, exits `0`.
-- Flag parse error -> writes error to `stderr`, exits `2`.
+- Flag or environment parse error -> writes error to `stderr`, exits `2`.
 
-On the interactive path, `internal/app` wires providers with:
+On the interactive path, `internal/app.RunInteractive` wires pure constructors
+with:
 
 - `fx.NopLogger` (zero container diagnostic output to `stdout` or `stderr`).
-- `fx.Populate(&runner)` to materialize the session runner cleanly.
+- `fx.Supply(opts, streams)` and `fx.Provide(...)` directly over leaf
+  constructors (no per-package Fx modules).
+- `fx.Populate(&application)` to materialize `*app.App` cleanly.
 - Target Fx graph construction overhead: `< 2 ms`, keeping total cold startup
   comfortably under the `100 ms` budget for 100,000 history entries.
 

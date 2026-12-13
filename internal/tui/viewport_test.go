@@ -84,37 +84,109 @@ func TestViewportTailBackfill(t *testing.T) {
 	}
 }
 
-func TestViewportPageDownAndPageUpBounds(t *testing.T) {
+func TestViewportPageDownAndPageUpFullPages(t *testing.T) {
 	t.Parallel()
 
-	heights := make([]int, 30)
-	for i := range heights {
-		heights[i] = 2
-	}
-	heightOf := func(i int) int { return heights[i] }
+	t.Run("uniform single-row items flip full non-overlapping pages", func(t *testing.T) {
+		t.Parallel()
 
-	var vp Viewport
-	// Budget=7, height=2 each => at most 3 items fit (6 rows <= 7).
-	c, o, e := vp.PageDown(len(heights), 15, 7, heightOf)
-	if c != 3 {
-		t.Fatalf("PageDown cursor = %d, want 3", c)
-	}
-	assertViewportInvariants(t, len(heights), 15, 7, heightOf, c, o, e)
+		const (
+			total  = 38
+			limit  = 15
+			budget = 22
+		)
+		unitHeight := func(int) int { return 1 }
 
-	// MaxItems cap overrides budget when maxItems < budget.
-	vp.Reset()
-	c, o, e = vp.PageDown(len(heights), 2, 20, func(int) int { return 1 })
-	if c != 2 {
-		t.Fatalf("PageDown capped by maxItems: cursor = %d, want 2", c)
-	}
-	assertViewportInvariants(t, len(heights), 2, 20, func(int) int { return 1 }, c, o, e)
+		var vp Viewport
+		c, o, e := vp.Reconcile(total, limit, budget, unitHeight)
+		if c != 0 || o != 0 || e != 15 {
+			t.Fatalf("initial = (%d, %d, %d), want (0, 0, 15)", c, o, e)
+		}
 
-	// PageUp returns symmetrically.
-	c, o, e = vp.PageUp(len(heights), 2, 20, func(int) int { return 1 })
-	if c != 0 {
-		t.Fatalf("PageUp cursor = %d, want 0", c)
-	}
-	assertViewportInvariants(t, len(heights), 2, 20, func(int) int { return 1 }, c, o, e)
+		// First PageDown must flip to [15, 30) with cursor at 15 (not [1, 16)!).
+		c, o, e = vp.PageDown(total, limit, budget, unitHeight)
+		if c != 15 || o != 15 || e != 30 {
+			t.Fatalf("PageDown #1 = (%d, %d, %d), want (15, 15, 30)", c, o, e)
+		}
+		assertViewportInvariants(t, total, limit, budget, unitHeight, c, o, e)
+
+		// Second PageDown moves to next page start 30, with tail backfill filling [23, 38).
+		c, o, e = vp.PageDown(total, limit, budget, unitHeight)
+		if c != 30 || o != 23 || e != 38 {
+			t.Fatalf("PageDown #2 = (%d, %d, %d), want (30, 23, 38)", c, o, e)
+		}
+		assertViewportInvariants(t, total, limit, budget, unitHeight, c, o, e)
+
+		// Third PageDown on final page lands on the oldest item 37.
+		c, o, e = vp.PageDown(total, limit, budget, unitHeight)
+		if c != 37 || o != 23 || e != 38 {
+			t.Fatalf("PageDown #3 = (%d, %d, %d), want (37, 23, 38)", c, o, e)
+		}
+		assertViewportInvariants(t, total, limit, budget, unitHeight, c, o, e)
+
+		// PageUp from [23, 38) flips a full page backward to [8, 23).
+		c, o, e = vp.PageUp(total, limit, budget, unitHeight)
+		if c != 8 || o != 8 || e != 23 {
+			t.Fatalf("PageUp #1 = (%d, %d, %d), want (8, 8, 23)", c, o, e)
+		}
+		assertViewportInvariants(t, total, limit, budget, unitHeight, c, o, e)
+
+		// Next PageUp flips back to top page [0, 15).
+		c, o, e = vp.PageUp(total, limit, budget, unitHeight)
+		if c != 0 || o != 0 || e != 15 {
+			t.Fatalf("PageUp #2 = (%d, %d, %d), want (0, 0, 15)", c, o, e)
+		}
+		assertViewportInvariants(t, total, limit, budget, unitHeight, c, o, e)
+
+		// Symmetric round-trip from page 0 -> page 1 -> page 0.
+		c, o, e = vp.PageDown(total, limit, budget, unitHeight)
+		if c != 15 || o != 15 || e != 30 {
+			t.Fatalf("roundtrip PageDown = (%d, %d, %d), want (15, 15, 30)", c, o, e)
+		}
+		c, o, e = vp.PageUp(total, limit, budget, unitHeight)
+		if c != 0 || o != 0 || e != 15 {
+			t.Fatalf("roundtrip PageUp = (%d, %d, %d), want (0, 0, 15)", c, o, e)
+		}
+	})
+
+	t.Run("variable-height items and maxItems cap", func(t *testing.T) {
+		t.Parallel()
+
+		heights := make([]int, 30)
+		for i := range heights {
+			heights[i] = 2
+		}
+		heightOf := func(i int) int { return heights[i] }
+
+		var vp Viewport
+		// Budget=7, height=2 each => 3 items per page ([0,3) -> [3,6)).
+		c, o, e := vp.PageDown(len(heights), 15, 7, heightOf)
+		if c != 3 || o != 3 || e != 6 {
+			t.Fatalf("PageDown = (%d, %d, %d), want (3, 3, 6)", c, o, e)
+		}
+		assertViewportInvariants(t, len(heights), 15, 7, heightOf, c, o, e)
+
+		// PageUp flips symmetrically back to [0, 3).
+		c, o, e = vp.PageUp(len(heights), 15, 7, heightOf)
+		if c != 0 || o != 0 || e != 3 {
+			t.Fatalf("PageUp = (%d, %d, %d), want (0, 0, 3)", c, o, e)
+		}
+		assertViewportInvariants(t, len(heights), 15, 7, heightOf, c, o, e)
+
+		// MaxItems cap overrides budget when maxItems < budget.
+		vp.Reset()
+		c, o, e = vp.PageDown(len(heights), 2, 20, func(int) int { return 1 })
+		if c != 2 || o != 2 || e != 4 {
+			t.Fatalf("PageDown capped by maxItems = (%d, %d, %d), want (2, 2, 4)", c, o, e)
+		}
+		assertViewportInvariants(t, len(heights), 2, 20, func(int) int { return 1 }, c, o, e)
+
+		c, o, e = vp.PageUp(len(heights), 2, 20, func(int) int { return 1 })
+		if c != 0 || o != 0 || e != 2 {
+			t.Fatalf("PageUp capped by maxItems = (%d, %d, %d), want (0, 0, 2)", c, o, e)
+		}
+		assertViewportInvariants(t, len(heights), 2, 20, func(int) int { return 1 }, c, o, e)
+	})
 }
 
 func TestViewportEndLargeHistoryBoundedCallbacks(t *testing.T) {
@@ -169,14 +241,27 @@ func TestViewportPropertyInvariants(t *testing.T) {
 			case 2:
 				c, o, e = vp.MoveUp(total, maxItems, heightBudget, heightOf)
 			case 3:
+				_, beforeOffset, beforeEnd := vp.Reconcile(total, maxItems, heightBudget, heightOf)
 				c, o, e = vp.PageDown(total, maxItems, heightBudget, heightOf)
 				if total > 0 && prevCursor >= 0 && prevCursor < total-1 && c <= prevCursor {
 					rt.Fatalf("PageDown failed to advance: prev=%d got=%d total=%d", prevCursor, c, total)
 				}
+				if total > 0 && beforeEnd < total {
+					if c != beforeEnd {
+						rt.Fatalf("PageDown cursor = %d, want next page start %d", c, beforeEnd)
+					}
+					if o <= beforeOffset && e < total {
+						rt.Fatalf("PageDown failed to shift page window: before=[%d,%d) after=[%d,%d)", beforeOffset, beforeEnd, o, e)
+					}
+				}
 			case 4:
+				_, beforeOffset, _ := vp.Reconcile(total, maxItems, heightBudget, heightOf)
 				c, o, e = vp.PageUp(total, maxItems, heightBudget, heightOf)
 				if total > 0 && prevCursor > 0 && prevCursor < total && c >= prevCursor {
 					rt.Fatalf("PageUp failed to move up: prev=%d got=%d total=%d", prevCursor, c, total)
+				}
+				if total > 0 && beforeOffset > 0 && o >= beforeOffset {
+					rt.Fatalf("PageUp failed to shift page offset upward: beforeOffset=%d afterOffset=%d", beforeOffset, o)
 				}
 			case 5:
 				c, o, e = vp.Home(total, maxItems, heightBudget, heightOf)

@@ -95,7 +95,7 @@ under a per-test artifact directory (uploaded on CI failure):
 | Zero-match confirm (`Enter` / `Tab`) | Exit `1`; typed query preserved in `LBUFFER` without losing `RBUFFER` |
 | Flag-like & tricky `LBUFFER` | `--help`, `--version`, `-la`, `init`, multiline, and empty `$LBUFFER` treated purely as query |
 | Keymap coverage & fallback | `^R` works in `emacs`, `viins`, and `vicmd`; missing binary falls back to `.history-incremental-search-backward` |
-| Bracketed paste & `zle -R -c` | `$zle_bracketed_paste[1]` restored after widget exit; subsequent paste into Zsh prompt stays bracketed |
+| Bracketed paste & `zle .redisplay` | `$zle_bracketed_paste[1]` restored after widget exit; prompt repainted cleanly in place and subsequent paste stays bracketed |
 | Zsh history decoding | `EXTENDED_HISTORY`, `\\\n` multiline continuations, metafied CJK/UTF-8, bad-byte resilience, exact newest-first dedup |
 | Viewport & multiline scroll | Downward scroll across tall multiline entries never sticks; oversized entry shows `… (+N lines)` while `Enter` emits full raw text; resize reflows cleanly |
 | Input hygiene | `Home`/`End` jump list (not cursor); `Ctrl+D` no-op on empty; `F1`–`F12` & unbound `Alt+<key>` never cancel; paste strips `\r`/`\n`/`\t`/`\x03`/`\x1b` |

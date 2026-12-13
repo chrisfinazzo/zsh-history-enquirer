@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -19,9 +21,6 @@ import (
 const (
 	defaultTermWidth  = 80
 	defaultTermHeight = 24
-	minTermWidth      = 20
-	minTermHeight     = 4
-	minContentWidth   = 8
 	gutterWidth       = 2
 	promptCellWidth   = 2
 	minFooterHeight   = 10
@@ -48,13 +47,15 @@ type uiStyles struct {
 }
 
 type modelDeps struct {
-	entries      []history.Entry
-	matcher      search.Matcher
-	hl           highlight.Highlighter
-	limit        int
-	colorEnabled bool
-	keys         keyMap
-	styles       uiStyles
+	entries               []history.Entry
+	matcher               search.Matcher
+	hl                    highlight.Highlighter
+	limit                 int
+	colorEnabled          bool
+	rawInitialQuery       string
+	sanitizedInitialQuery string
+	keys                  keyMap
+	styles                uiStyles
 }
 
 type modelState struct {
@@ -94,28 +95,28 @@ func NewModel(
 		colorEnabled = false
 	}
 
-	ti := newTextInput(opts.Query, colorEnabled)
-	ti.SetWidth(inputWidthFor(defaultTermWidth))
+	ti := newTextInput(opts.Query, inputWidthFor(defaultTermWidth), colorEnabled)
 
 	styles := uiStyles{
-		prompt: promptGlyph,
+		prompt: promptStyle(colorEnabled).Render(promptGlyph),
 	}
 	if colorEnabled {
 		styles.gutterFocus = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan).Inline(true)
 		styles.dim = lipgloss.NewStyle().Faint(true).Inline(true)
 		styles.footer = lipgloss.NewStyle().Faint(true).Inline(true)
-		styles.prompt = lipgloss.NewStyle().Foreground(lipgloss.BrightCyan).Render(promptGlyph)
 	}
 
 	m := Model{
 		deps: &modelDeps{
-			entries:      entries,
-			matcher:      matcher,
-			hl:           hl,
-			limit:        limit,
-			colorEnabled: colorEnabled,
-			keys:         defaultKeyMap(),
-			styles:       styles,
+			entries:               entries,
+			matcher:               matcher,
+			hl:                    hl,
+			limit:                 limit,
+			colorEnabled:          colorEnabled,
+			rawInitialQuery:       opts.Query,
+			sanitizedInitialQuery: ti.Value(),
+			keys:                  defaultKeyMap(),
+			styles:                styles,
 		},
 		state: &modelState{
 			input:  ti,
@@ -138,10 +139,10 @@ func (m Model) Result() Result {
 	return m.state.result
 }
 
-// Init requests the current cursor position via Bubble Tea v2's non-blocking
-// DSR mechanism without scheduling any idle timers or cursor blink ticks.
+// Init performs no startup commands, timers, or terminal probes so the widget
+// emits zero idle frames or unsolicited terminal queries.
 func (m Model) Init() tea.Cmd {
-	return tea.RequestCursorPosition
+	return nil
 }
 
 // Update processes terminal resize, bracketed paste, and keyboard messages.
@@ -155,13 +156,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.state.width = max(minTermWidth, msg.Width)
-		m.state.height = max(minTermHeight, msg.Height)
-		m.state.input.SetWidth(inputWidthFor(m.state.width))
+		if msg.Width <= 0 {
+			m.state.width = defaultTermWidth
+		} else {
+			m.state.width = max(1, msg.Width)
+		}
+		if msg.Height <= 0 {
+			m.state.height = defaultTermHeight
+		} else {
+			m.state.height = max(1, msg.Height)
+		}
+		resizeTextInput(&m.state.input, inputWidthFor(m.state.width))
 		m.reconcileViewport()
-		return m, nil
-
-	case tea.CursorPositionMsg:
 		return m, nil
 
 	case tea.PasteMsg:
@@ -207,11 +213,13 @@ func (m Model) View() tea.View {
 	lines := make([]string, 0, m.state.height)
 	lines = append(lines, m.renderInputLine())
 
+	cursor := 0
 	if len(m.state.matches) == 0 {
-		lines = append(lines, m.renderNoMatchesLine())
+		lines = append(lines, m.renderNoMatchesLine(contentWidth))
 	} else {
 		vp := m.state.vp
-		cursor, offset, end := vp.Reconcile(
+		var offset, end int
+		cursor, offset, end = vp.Reconcile(
 			len(m.state.matches),
 			m.deps.limit,
 			listBudget,
@@ -230,7 +238,7 @@ func (m Model) View() tea.View {
 	}
 
 	if footerRows > 0 {
-		lines = append(lines, m.renderFooterLine())
+		lines = append(lines, m.renderFooterLine(cursor))
 	}
 
 	if len(lines) > m.state.height {
@@ -247,7 +255,7 @@ func (m Model) View() tea.View {
 func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keys := m.deps.keys
 
-	// Priority 1: Confirm (Enter / Tab). Zero matches never sets Confirmed=true
+	// Priority 1: Confirm (Enter / Tab / Ctrl+J). Zero matches never sets Confirmed=true
 	// so ZLE preserves $RBUFFER instead of overwriting $BUFFER.
 	if key.Matches(msg, keys.confirm) {
 		if len(m.state.matches) > 0 && m.state.vp.Cursor < len(m.state.matches) {
@@ -257,7 +265,7 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			m.state.result = Result{
-				Text:      m.state.input.Value(),
+				Text:      m.cancelText(),
 				Confirmed: false,
 			}
 		}
@@ -269,7 +277,7 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// (never tea.Interrupt) so Bubble Tea renders the quitting frame and erases cleanly.
 	if isStrictEscape(msg) || key.Matches(msg, keys.cancel) {
 		m.state.result = Result{
-			Text:      m.state.input.Value(),
+			Text:      m.cancelText(),
 			Confirmed: false,
 		}
 		m.state.quitting = true
@@ -357,11 +365,23 @@ func (m Model) reconcileViewport() {
 	)
 }
 
-func (m Model) footerRowCount() int {
-	if len(m.state.matches) > 0 && m.state.height > minFooterHeight && (m.state.height-1) > minFooterListRows {
-		return 1
+func (m Model) cancelText() string {
+	val := m.state.input.Value()
+	if val == m.deps.sanitizedInitialQuery {
+		return m.deps.rawInitialQuery
 	}
-	return 0
+	return val
+}
+
+func (m Model) footerRowCount() int {
+	if len(m.state.matches) == 0 || m.state.height <= minFooterHeight || m.deps.limit <= minFooterListRows {
+		return 0
+	}
+	hWithFooter := m.state.height - 2
+	if hWithFooter <= minFooterListRows {
+		return 0
+	}
+	return 1
 }
 
 func (m Model) listHeightBudget(footerRows int) int {
@@ -369,7 +389,7 @@ func (m Model) listHeightBudget(footerRows int) int {
 }
 
 func (m Model) contentWidth() int {
-	return max(minContentWidth, m.state.width-gutterWidth)
+	return max(1, m.state.width-gutterWidth)
 }
 
 func (m Model) heightFunc(contentWidth int) func(idx int) int {
@@ -393,11 +413,12 @@ func (m Model) renderInputLine() string {
 	return prefix + body
 }
 
-func (m Model) renderNoMatchesLine() string {
+func (m Model) renderNoMatchesLine(contentWidth int) string {
+	text := ansi.Truncate(noMatchesText, contentWidth, "…")
 	if m.deps.colorEnabled {
-		return gutterUnfocusedText + m.deps.styles.dim.Render(noMatchesText)
+		return gutterUnfocusedText + m.deps.styles.dim.Render(text)
 	}
-	return gutterUnfocusedText + noMatchesText
+	return gutterUnfocusedText + text
 }
 
 func (m Model) renderCandidateLines(
@@ -422,7 +443,7 @@ func (m Model) renderCandidateLines(
 		styled = ansi.Strip(styled)
 	}
 
-	wrapped := wrapStyledLines(styled, contentWidth)
+	wrapped := wrapStyledLines(styled, contentWidth, m.deps.colorEnabled)
 	if len(wrapped) > listBudget {
 		hidden := len(wrapped) - listBudget
 		wrapped = wrapped[:listBudget]
@@ -468,10 +489,10 @@ func (m Model) appendTruncationSuffix(lastLine string, hiddenLines, contentWidth
 	return prefix + suffixStyled
 }
 
-func (m Model) renderFooterLine() string {
+func (m Model) renderFooterLine(cursor int) string {
 	matched := len(m.state.matches)
 	total := len(m.deps.entries)
-	pos := min(matched, m.state.vp.Cursor+1)
+	pos := cursor + 1
 
 	left := fmt.Sprintf("  %d/%d", pos, matched)
 	if total > matched {
@@ -510,35 +531,73 @@ func wrappedLineCount(displayText string, contentWidth int) int {
 	}
 	total := 0
 	for logicalLine := range strings.SplitSeq(displayText, "\n") {
-		if logicalLine == "" {
-			total++
-			continue
-		}
-		wrapped := ansi.Wrap(logicalLine, contentWidth, "")
-		total += strings.Count(wrapped, "\n") + 1
+		total += len(wrapLogicalLine(logicalLine, contentWidth, false))
 	}
 	return max(1, total)
 }
 
-func wrapStyledLines(styled string, contentWidth int) []string {
+func wrapStyledLines(styled string, contentWidth int, withANSI bool) []string {
 	if styled == "" {
 		return []string{""}
 	}
 	var out []string
 	for logicalLine := range strings.SplitSeq(styled, "\n") {
-		if logicalLine == "" {
-			out = append(out, "")
-			continue
-		}
-		wrapped := lipgloss.Wrap(logicalLine, contentWidth, "")
-		for part := range strings.SplitSeq(wrapped, "\n") {
-			out = append(out, part)
-		}
+		out = append(out, wrapLogicalLine(logicalLine, contentWidth, withANSI)...)
 	}
 	if len(out) == 0 {
 		return []string{""}
 	}
 	return out
+}
+
+func wrapLogicalLine(logicalLine string, contentWidth int, withANSI bool) []string {
+	if logicalLine == "" {
+		return []string{""}
+	}
+
+	wrapped := applyWrapStyle(ansi.Wrap(logicalLine, contentWidth, ""), withANSI)
+	parts := strings.Split(wrapped, "\n")
+	if len(parts) <= 1 || !isBlankVisible(parts[0], withANSI) || isBlankVisible(logicalLine, withANSI) {
+		return parts
+	}
+
+	// ansi.Wrap inserts a leading empty line when a logical line begins with
+	// indentation followed by a token wider than (contentWidth - leadingSpaces).
+	// Retry with Hardwrap to preserve leading indentation; if indentation alone
+	// fills the first row, strip the phantom empty line(s) from ansi.Wrap.
+	hard := applyWrapStyle(ansi.Hardwrap(logicalLine, contentWidth, true), withANSI)
+	hardParts := strings.Split(hard, "\n")
+	if len(hardParts) > 0 && !isBlankVisible(hardParts[0], withANSI) {
+		return hardParts
+	}
+
+	for len(parts) > 1 && isBlankVisible(parts[0], withANSI) {
+		parts = parts[1:]
+	}
+	return parts
+}
+
+func applyWrapStyle(wrapped string, withANSI bool) string {
+	if !withANSI {
+		return wrapped
+	}
+	var buf bytes.Buffer
+	buf.Grow(len(wrapped) + len(wrapped)/8)
+	w := lipgloss.NewWrapWriter(&buf)
+	if _, err := io.WriteString(w, wrapped); err != nil {
+		return wrapped
+	}
+	if err := w.Close(); err != nil {
+		return wrapped
+	}
+	return buf.String()
+}
+
+func isBlankVisible(s string, withANSI bool) bool {
+	if withANSI {
+		s = ansi.Strip(s)
+	}
+	return strings.TrimSpace(s) == ""
 }
 
 // sanitizePaste normalizes bracketed-paste content to safe single-line query text:

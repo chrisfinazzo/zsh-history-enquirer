@@ -1,0 +1,28 @@
+{
+  "name": "@zshireki/site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive online demo and documentation site for zshireki",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "check": "tsc --noEmit",
+    "build:image": "bun image/build.ts",
+    "verify:image": "bun image/verify.ts",
+    "record:demo": "bun scripts/record-demo.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "unkernel": "0.2.0-261124-c08e977"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "playwright-core": "^1.50.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
+  }
+}

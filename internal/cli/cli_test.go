@@ -3,10 +3,9 @@ package cli
 import (
 	"bytes"
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
-
-	"go.uber.org/fx"
 
 	"github.com/zthxxx/zshireki/internal/app"
 	"github.com/zthxxx/zshireki/internal/config"
@@ -17,15 +16,16 @@ func TestParseArgs(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		args        []string
-		wantAction  config.Action
-		wantQuery   string
-		wantHist    string
-		wantLimit   int
-		wantNoColor bool
-		wantDebug   bool
-		wantErr     bool
+		name             string
+		args             []string
+		wantAction       config.Action
+		wantQuery        string
+		wantHist         string
+		wantHistExplicit bool
+		wantLimit        int
+		wantNoColor      bool
+		wantDebug        bool
+		wantErr          bool
 	}{
 		{
 			name:       "no args defaults to search",
@@ -84,14 +84,25 @@ func TestParseArgs(t *testing.T) {
 			wantLimit:  config.DefaultLimit,
 		},
 		{
-			name:        "flags before dash-dash",
-			args:        []string{"-f", "/tmp/hist", "-n", "25", "--no-color", "--debug", "--", "-f /tmp/x"},
-			wantAction:  config.ActionSearch,
-			wantQuery:   "-f /tmp/x",
-			wantHist:    "/tmp/hist",
-			wantLimit:   25,
-			wantNoColor: true,
-			wantDebug:   true,
+			name:             "flags before dash-dash",
+			args:             []string{"-f", "/tmp/hist", "-n", "25", "--no-color", "--debug", "--", "-f /tmp/x"},
+			wantAction:       config.ActionSearch,
+			wantQuery:        "-f /tmp/x",
+			wantHist:         "/tmp/hist",
+			wantHistExplicit: true,
+			wantLimit:        25,
+			wantNoColor:      true,
+			wantDebug:        true,
+		},
+		{
+			name:    "explicit empty -f errors",
+			args:    []string{"-f", ""},
+			wantErr: true,
+		},
+		{
+			name:    "explicit empty --history-file errors",
+			args:    []string{"--history-file="},
+			wantErr: true,
 		},
 		{
 			name:       "init zsh subcommand",
@@ -179,6 +190,9 @@ func TestParseArgs(t *testing.T) {
 			if opts.HistoryFile != tc.wantHist {
 				t.Fatalf("HistoryFile = %q, want %q", opts.HistoryFile, tc.wantHist)
 			}
+			if opts.HistoryFileExplicit != tc.wantHistExplicit {
+				t.Fatalf("HistoryFileExplicit = %v, want %v", opts.HistoryFileExplicit, tc.wantHistExplicit)
+			}
 			if opts.Limit != tc.wantLimit {
 				t.Fatalf("Limit = %d, want %d", opts.Limit, tc.wantLimit)
 			}
@@ -195,6 +209,7 @@ func TestParseArgs(t *testing.T) {
 func TestParseArgsEnvVars(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	t.Setenv("ZSHIREKI_DEBUG", "1")
+	t.Setenv("ZSHIREKI_LIMIT", "24")
 
 	opts, err := ParseArgs(nil, io.Discard)
 	if err != nil {
@@ -206,9 +221,41 @@ func TestParseArgsEnvVars(t *testing.T) {
 	if !opts.Debug {
 		t.Fatal("ZSHIREKI_DEBUG=1 did not enable opts.Debug")
 	}
+	if opts.Limit != 24 {
+		t.Fatalf("ZSHIREKI_LIMIT=24 yielded Limit = %d, want 24", opts.Limit)
+	}
+
+	// Explicit -n / --limit overrides ZSHIREKI_LIMIT.
+	opts, err = ParseArgs([]string{"-n", "7"}, io.Discard)
+	if err != nil {
+		t.Fatalf("ParseArgs(-n 7) error = %v", err)
+	}
+	if opts.Limit != 7 {
+		t.Fatalf("explicit -n 7 yielded Limit = %d, want 7", opts.Limit)
+	}
+
+	// Invalid ZSHIREKI_LIMIT fails with error (exit 2 via Execute), unless -n overrides it.
+	for _, bad := range []string{"abc", "0", "-3"} {
+		t.Setenv("ZSHIREKI_LIMIT", bad)
+		var stdout, stderr bytes.Buffer
+		code := Execute(nil, tty.IOStreams{Stdout: &stdout, Stderr: &stderr})
+		if code != config.ExitError {
+			t.Fatalf("ZSHIREKI_LIMIT=%q exit code = %d, want %d", bad, code, config.ExitError)
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("ZSHIREKI_LIMIT=%q stdout = %q, want empty", bad, stdout.String())
+		}
+		if stderr.Len() == 0 {
+			t.Fatalf("ZSHIREKI_LIMIT=%q stderr empty, want diagnostic", bad)
+		}
+		if opts, err = ParseArgs([]string{"--limit", "12"}, io.Discard); err != nil || opts.Limit != 12 {
+			t.Fatalf("explicit --limit 12 with bad ZSHIREKI_LIMIT=%q got opts=%+v err=%v", bad, opts, err)
+		}
+	}
 
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("ZSHIREKI_DEBUG", "0")
+	t.Setenv("ZSHIREKI_LIMIT", "")
 	opts, err = ParseArgs(nil, io.Discard)
 	if err != nil {
 		t.Fatalf("ParseArgs error = %v", err)
@@ -218,6 +265,9 @@ func TestParseArgsEnvVars(t *testing.T) {
 	}
 	if opts.Debug {
 		t.Fatal("ZSHIREKI_DEBUG=0 must not enable opts.Debug")
+	}
+	if opts.Limit != config.DefaultLimit {
+		t.Fatalf("empty ZSHIREKI_LIMIT yielded Limit = %d, want %d", opts.Limit, config.DefaultLimit)
 	}
 }
 
@@ -246,7 +296,7 @@ func TestExecuteFastPathsAndErrors(t *testing.T) {
 		if code != config.ExitConfirm {
 			t.Fatalf("exit code = %d, want 0", code)
 		}
-		if !strings.Contains(stdout.String(), "zshireki init zsh") {
+		if !strings.Contains(stdout.String(), "zshireki init zsh") || !strings.Contains(stdout.String(), "ZSHIREKI_LIMIT") {
 			t.Fatalf("help stdout missing usage:\n%s", stdout.String())
 		}
 		if stderr.Len() != 0 {
@@ -283,12 +333,42 @@ func TestExecuteFastPathsAndErrors(t *testing.T) {
 			t.Fatal("stderr is empty on parse error")
 		}
 	})
+
+	t.Run("explicit empty history file exits 2", func(t *testing.T) {
+		t.Parallel()
+		var stdout, stderr bytes.Buffer
+		code := Execute([]string{"-f", ""}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr})
+		if code != config.ExitError {
+			t.Fatalf("exit code = %d, want %d", code, config.ExitError)
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("stdout = %q, want empty", stdout.String())
+		}
+		if stderr.Len() == 0 {
+			t.Fatal("stderr is empty for -f ''")
+		}
+	})
+
+	t.Run("explicit nonexistent history file exits 2", func(t *testing.T) {
+		t.Parallel()
+		missing := filepath.Join(t.TempDir(), "nonexistent.zsh_history")
+		var stdout, stderr bytes.Buffer
+		code := Execute([]string{"-f", missing}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr})
+		if code != config.ExitError {
+			t.Fatalf("exit code = %d, want %d", code, config.ExitError)
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("stdout = %q, want empty", stdout.String())
+		}
+		if !strings.Contains(stderr.String(), missing) {
+			t.Fatalf("stderr = %q, want path %q", stderr.String(), missing)
+		}
+	})
 }
 
 func TestFxGraphValid(t *testing.T) {
 	t.Parallel()
 
-	var application *app.App
 	opts := config.Options{
 		Action:  config.ActionSearch,
 		Limit:   config.DefaultLimit,
@@ -296,29 +376,7 @@ func TestFxGraphValid(t *testing.T) {
 	}
 	streams := tty.IOStreams{Stdout: io.Discard, Stderr: io.Discard}
 
-	if err := fx.ValidateApp(append(fxOptions(opts, streams), fx.Populate(&application))...); err != nil {
-		t.Fatalf("fx.ValidateApp failed: %v", err)
-	}
-}
-
-func BenchmarkFxStartup(b *testing.B) {
-	opts := config.Options{
-		Action:  config.ActionSearch,
-		Limit:   config.DefaultLimit,
-		NoColor: true,
-	}
-	streams := tty.IOStreams{Stdout: io.Discard, Stderr: io.Discard}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		var application *app.App
-		fxApp := fx.New(append(fxOptions(opts, streams), fx.Populate(&application))...)
-		if err := fxApp.Err(); err != nil {
-			b.Fatalf("fx.New failed: %v", err)
-		}
-		if application == nil {
-			b.Fatal("fx.Populate left application nil")
-		}
+	if err := app.ValidateGraph(opts, streams); err != nil {
+		t.Fatalf("app.ValidateGraph failed: %v", err)
 	}
 }
