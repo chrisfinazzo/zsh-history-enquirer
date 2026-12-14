@@ -52,6 +52,7 @@ type modelDeps struct {
 	hl                    highlight.Highlighter
 	limit                 int
 	colorEnabled          bool
+	altScreen             bool
 	promptPrefix          string
 	rawInitialQuery       string
 	sanitizedInitialQuery string
@@ -120,6 +121,7 @@ func NewModel(
 			hl:                    hl,
 			limit:                 limit,
 			colorEnabled:          colorEnabled,
+			altScreen:             opts.AltScreen,
 			promptPrefix:          promptPrefix,
 			rawInitialQuery:       opts.Query,
 			sanitizedInitialQuery: joinQueryLines(prefixLines, ti.Value()),
@@ -205,6 +207,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // cleanly from the anchored top row without moving to row -1.
 func (m Model) View() tea.View {
 	if m.deps == nil || m.state == nil || m.state.quitting {
+		if m.deps != nil && m.deps.altScreen {
+			v := tea.NewView("")
+			v.AltScreen = true
+			v.MouseMode = tea.MouseModeNone
+			v.Cursor = nil
+			return v
+		}
 		// Bubble Tea v2.3.0's cursedRenderer.close moves to cellbuf.Height()-1;
 		// an empty view yields height 0 -> MoveTo(0, -1) and erases row R-1.
 		// A single space keeps height == 1 so teardown erases strictly from row R.
@@ -260,7 +269,7 @@ func (m Model) View() tea.View {
 	}
 
 	v := tea.NewView(strings.Join(lines, "\n"))
-	v.AltScreen = false
+	v.AltScreen = m.deps.altScreen
 	v.MouseMode = tea.MouseModeNone
 	if cur := m.state.input.Cursor(); cur != nil {
 		cur.Y += cursorY

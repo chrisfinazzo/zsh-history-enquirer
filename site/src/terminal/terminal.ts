@@ -60,6 +60,7 @@ export class InteractiveTerminal {
   #pty: ShellPty | undefined
   #abort = new AbortController()
   #pumpTask: Promise<void> | undefined
+  #resizeRaf: number | undefined
 
   constructor(
     container: HTMLElement,
@@ -119,7 +120,7 @@ export class InteractiveTerminal {
     })
 
     this.#resizeObserver = new ResizeObserver(() => {
-      this.resize()
+      this.scheduleResize()
     })
     this.#resizeObserver.observe(container)
   }
@@ -137,8 +138,23 @@ export class InteractiveTerminal {
   }
 
   resize(): void {
+    if (this.#resizeRaf !== undefined) {
+      cancelAnimationFrame(this.#resizeRaf)
+      this.#resizeRaf = undefined
+    }
     if (this.#opened && this.#container.clientWidth > 0 && this.#container.clientHeight > 0)
       this.fit.fit()
+  }
+
+  /** Coalesces rapid pointer-drag / ResizeObserver callbacks to one fit+PTY resize per animation frame. */
+  scheduleResize(): void {
+    if (this.#resizeRaf !== undefined)
+      return
+    this.#resizeRaf = requestAnimationFrame(() => {
+      this.#resizeRaf = undefined
+      if (this.#opened && this.#container.clientWidth > 0 && this.#container.clientHeight > 0)
+        this.fit.fit()
+    })
   }
 
   /** Opens xterm onto the DOM after webfonts finish loading so cell metrics are exact. */
@@ -261,6 +277,10 @@ export class InteractiveTerminal {
   }
 
   async dispose(): Promise<void> {
+    if (this.#resizeRaf !== undefined) {
+      cancelAnimationFrame(this.#resizeRaf)
+      this.#resizeRaf = undefined
+    }
     this.#abort.abort()
     this.#resizeObserver.disconnect()
     await this.#pumpTask?.catch(() => {})

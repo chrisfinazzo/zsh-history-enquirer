@@ -150,7 +150,9 @@ text cursor (`Ctrl+A` / `Ctrl+E` handle start/end of input).
 
 Every invariant below is mandatory and verified in E2E tests:
 
-1. **No alternate screen**: never emit `?1049h` (or `?47h` / `?1047h`).
+1. **No alternate screen by default**: in default inline mode, never emit
+   `?1049h` (or `?47h` / `?1047h`). Alternate screen mode is strictly opt-in
+   via `--alt-screen` or `ZSHIREKI_ALT_SCREEN=1`.
 2. **No mouse tracking**: never emit `?1000h`, `?1002h`, `?1003h`, `?1006h`,
    or `?1015h`, preserving native terminal mouse selection and copy.
 3. **No right-padding spaces**: never pad candidate rows out to terminal width
@@ -158,6 +160,10 @@ Every invariant below is mandatory and verified in E2E tests:
 4. **Zero idle re-renders**: once rendered, the TUI produces zero output until
    the next user input or terminal resize event, preventing terminal selection
    reset while inspecting or copying commands.
-5. **Clean teardown**: exiting via `Enter`, `Tab`, `Esc`, `Ctrl+C`, or
+5. **Resize-safe inline framing**: every inline frame is written atomically
+   with Synchronized Output (`?2026h`/`?2026l`) and Auto-Wrap disabled
+   (`?7l`/`?7h`) so an in-flight frame rendered for a wider width cannot
+   auto-wrap onto extra rows during a narrowing drag and desync cursor return.
+6. **Clean teardown**: exiting via `Enter`, `Tab`, `Esc`, `Ctrl+C`, or
    `Ctrl+G` clears only the widget area cleanly and NEVER erases row `R-1` or
    earlier terminal lines.

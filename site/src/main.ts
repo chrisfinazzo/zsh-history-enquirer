@@ -27,7 +27,6 @@ const byId = <T extends HTMLElement>(id: string): T => document.getElementById(i
 const terminalWindow = byId<HTMLElement>('terminal-window')
 const terminalTabsEl = byId<HTMLElement>('terminal-tabs')
 const terminalPanelsEl = byId<HTMLElement>('terminal-panels')
-const terminalBodyEl = terminalWindow.querySelector<HTMLElement>('.terminal-body')!
 const newTabBtn = byId<HTMLButtonElement>('new-terminal')
 const resetBtn = byId<HTMLButtonElement>('terminal-reset')
 const fullscreenBtn = byId<HTMLButtonElement>('fullscreen')
@@ -232,21 +231,9 @@ const resizeHandle = attachTerminalResize({
     return Math.max(280, Math.round(chrome + row * 12 + 2))
   },
   onResize() {
-    const tab = activeTab()
-    if (tab) {
-      tab.term.resize()
-      dimsBadge.textContent = `${tab.term.cols} × ${tab.term.rows}`
-    }
+    activeTab()?.term.scheduleResize()
   },
 })
-
-new ResizeObserver(() => {
-  const tab = activeTab()
-  if (tab) {
-    tab.term.resize()
-    dimsBadge.textContent = `${tab.term.cols} × ${tab.term.rows}`
-  }
-}).observe(terminalBodyEl)
 
 function refreshOpenTerminalsForTheme(scheme: ColorScheme): void {
   cancelActiveDemo()

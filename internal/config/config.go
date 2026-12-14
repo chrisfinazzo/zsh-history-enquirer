@@ -35,6 +35,7 @@ type Options struct {
 	Limit               int
 	HistoryFileExplicit bool
 	NoColor             bool
+	AltScreen           bool
 	Debug               bool
 	PromptSet           bool
 }

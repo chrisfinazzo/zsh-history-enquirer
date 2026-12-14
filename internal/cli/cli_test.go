@@ -208,6 +208,7 @@ func TestParseArgs(t *testing.T) {
 
 func TestParseArgsEnvVars(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
+	t.Setenv("ZSHIREKI_ALT_SCREEN", "1")
 	t.Setenv("ZSHIREKI_DEBUG", "1")
 	t.Setenv("ZSHIREKI_LIMIT", "24")
 
@@ -217,6 +218,9 @@ func TestParseArgsEnvVars(t *testing.T) {
 	}
 	if !opts.NoColor {
 		t.Fatal("NO_COLOR=1 did not enable opts.NoColor")
+	}
+	if !opts.AltScreen {
+		t.Fatal("ZSHIREKI_ALT_SCREEN=1 did not enable opts.AltScreen")
 	}
 	if !opts.Debug {
 		t.Fatal("ZSHIREKI_DEBUG=1 did not enable opts.Debug")
@@ -254,6 +258,7 @@ func TestParseArgsEnvVars(t *testing.T) {
 	}
 
 	t.Setenv("NO_COLOR", "")
+	t.Setenv("ZSHIREKI_ALT_SCREEN", "0")
 	t.Setenv("ZSHIREKI_DEBUG", "0")
 	t.Setenv("ZSHIREKI_LIMIT", "")
 	t.Setenv("ZSHIREKI_PROMPT_SET", "")
@@ -264,6 +269,17 @@ func TestParseArgsEnvVars(t *testing.T) {
 	}
 	if opts.NoColor {
 		t.Fatal("empty NO_COLOR must not enable opts.NoColor")
+	}
+	if opts.AltScreen {
+		t.Fatal("ZSHIREKI_ALT_SCREEN=0 must not enable opts.AltScreen")
+	}
+
+	opts, err = ParseArgs([]string{"--alt-screen"}, io.Discard)
+	if err != nil {
+		t.Fatalf("ParseArgs(--alt-screen) error = %v", err)
+	}
+	if !opts.AltScreen {
+		t.Fatal("--alt-screen did not enable opts.AltScreen")
 	}
 	if opts.Debug {
 		t.Fatal("ZSHIREKI_DEBUG=0 must not enable opts.Debug")

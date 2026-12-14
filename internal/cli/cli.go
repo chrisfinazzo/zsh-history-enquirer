@@ -31,16 +31,18 @@ Commands:
 Flags:
   -f, --history-file <path>   Path to Zsh history file (default $HISTFILE or ~/.zsh_history)
   -n, --limit <int>           Maximum visible candidate rows (default 15, env ZSHIREKI_LIMIT)
+      --alt-screen            Render in terminal alternate screen buffer (env ZSHIREKI_ALT_SCREEN=1)
       --no-color              Disable all ANSI SGR styling
       --debug                 Enable diagnostic logging to stderr
   -v, --version               Print version information and exit
   -h, --help                  Print this help message and exit
 
 Environment:
-  HISTFILE         Default history file path when --history-file is omitted
-  ZSHIREKI_LIMIT   Default maximum visible candidate rows when --limit is omitted
-  NO_COLOR         When set and non-empty, disables all ANSI SGR output
-  ZSHIREKI_DEBUG   When set to 1, enables diagnostic logging to stderr
+  HISTFILE             Default history file path when --history-file is omitted
+  ZSHIREKI_LIMIT       Default maximum visible candidate rows when --limit is omitted
+  ZSHIREKI_ALT_SCREEN  When set to 1, renders in terminal alternate screen buffer
+  NO_COLOR             When set and non-empty, disables all ANSI SGR output
+  ZSHIREKI_DEBUG       When set to 1, enables diagnostic logging to stderr
 `
 
 // Main executes zshireki using process arguments and standard I/O streams,
@@ -69,6 +71,7 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 	showVersion := fs.BoolP("version", "v", false, "print version information and exit")
 	showHelp := fs.BoolP("help", "h", false, "print help message and exit")
 	noColor := fs.Bool("no-color", false, "disable ANSI SGR styling")
+	altScreen := fs.Bool("alt-screen", false, "render in terminal alternate screen buffer")
 	debug := fs.Bool("debug", false, "enable diagnostic logging to stderr")
 
 	if err := fs.Parse(args); err != nil {
@@ -121,6 +124,7 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 		HistoryFileExplicit: historyFileExplicit,
 		Limit:               resolvedLimit,
 		NoColor:             *noColor || os.Getenv("NO_COLOR") != "",
+		AltScreen:           *altScreen || os.Getenv("ZSHIREKI_ALT_SCREEN") == "1",
 		Debug:               *debug || os.Getenv("ZSHIREKI_DEBUG") == "1",
 		PromptPrefix:        os.Getenv("ZSHIREKI_PROMPT"),
 		PromptSet:           promptSet,

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 
@@ -16,7 +17,11 @@ import (
 	"github.com/zthxxx/zshireki/internal/tty"
 )
 
-const fallbackEraseSeq = "\r\x1b[J"
+const (
+	fallbackEraseSeq       = "\r\x1b[J"
+	fallbackInlineResetSeq = wrapSeq + syncEndSeq + fallbackEraseSeq
+	fallbackAltExitSeq     = "\x1b[?1049l"
+)
 
 // Runner executes the interactive TUI session against a controlling terminal
 // and returns the confirmed command or preserved query text.
@@ -54,7 +59,10 @@ func (r *programRunner) Run(ctx context.Context, entries []history.Entry, opts c
 	}()
 
 	termWidth, termHeight := resolveTermSize(sess)
-	upRows := initialCursorUpRows(opts, termWidth, termHeight)
+	upRows := 0
+	if !opts.AltScreen {
+		upRows = initialCursorUpRows(opts, termWidth, termHeight)
+	}
 	if upRows > 0 && sess.Out != nil {
 		// Move up from ZLE's active cursor line to row 0 of multiline $LBUFFER
 		// so Bubble Tea anchors inline over the full multiline buffer without
@@ -62,10 +70,15 @@ func (r *programRunner) Run(ctx context.Context, entries []history.Entry, opts c
 		fmt.Fprintf(sess.Out, "\x1b[%dA\r", upRows)
 	}
 
+	programOut := sess.Out
+	if !opts.AltScreen {
+		programOut = wrapInlineWriter(sess.Out)
+	}
+
 	model := NewModel(entries, opts, r.matcher, r.hl)
 	progOpts := []tea.ProgramOption{
 		tea.WithInput(sess.In),
-		tea.WithOutput(sess.Out),
+		tea.WithOutput(programOut),
 		tea.WithContext(ctx),
 	}
 	if opts.NoColor || (r.hl != nil && !r.hl.Enabled()) {
@@ -76,14 +89,8 @@ func (r *programRunner) Run(ctx context.Context, entries []history.Entry, opts c
 	finalModel, err := program.Run()
 	if err != nil {
 		// On abnormal termination (e.g. SIGTERM), Bubble Tea skips the quitting
-		// frame; issue a fallback erase-below so no widget lines remain behind,
-		// then restore the cursor to ZLE's original row.
-		if sess.Out != nil {
-			fmt.Fprint(sess.Out, fallbackEraseSeq)
-			if upRows > 0 {
-				fmt.Fprintf(sess.Out, "\x1b[%dB", upRows)
-			}
-		}
+		// frame; restore terminal modes and clear any inline widget residue.
+		writeFallbackCleanup(sess.Out, opts.AltScreen, upRows)
 		return Result{}, fmt.Errorf("run tui: %w", err)
 	}
 
@@ -97,6 +104,20 @@ func (r *programRunner) Run(ctx context.Context, entries []history.Entry, opts c
 		return Result{}, fmt.Errorf("unexpected tea model type %T", finalModel)
 	}
 	return final.Result(), nil
+}
+
+func writeFallbackCleanup(out io.Writer, altScreen bool, upRows int) {
+	if out == nil {
+		return
+	}
+	if altScreen {
+		_, _ = fmt.Fprint(out, fallbackAltExitSeq)
+		return
+	}
+	_, _ = fmt.Fprint(out, fallbackInlineResetSeq)
+	if upRows > 0 {
+		_, _ = fmt.Fprintf(out, "\x1b[%dB", upRows)
+	}
 }
 
 func resolveTermSize(sess *tty.Session) (width, height int) {

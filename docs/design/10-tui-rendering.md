@@ -22,7 +22,28 @@ pipeline implementing [30-tui-interaction.md](../spec/30-tui-interaction.md).
 
 Every `tea.View` returned by `Model.View()` enforces:
 
-- **Inline mode**: `AltScreen` remains `false` (never emits `?1049h`).
+- **Inline mode by default**: `AltScreen` defaults to `false` (never emits
+  `?1049h`). When the user explicitly opts in via `--alt-screen` or
+  `ZSHIREKI_ALT_SCREEN=1`, `v.AltScreen = true` switches Bubble Tea to
+  alternate screen (`?1049h`/`?1049l`) with fullscreen positioning and skips
+  inline cursor-up anchoring (`upRows = 0`).
+- **Atomic no-wrap inline framing (`internal/tui/inline_writer.go`)**:
+  - In inline mode, `runner` wraps `sess.Out` in `wrapInlineWriter(sess.Out)`
+    while preserving `io.ReadWriteCloser` + `Fd() uintptr` (`term.File`) so
+    Bubble Tea's `TIOCGWINSZ`, `SIGWINCH`, and `colorprofile` detection work
+    unchanged.
+  - Pure capability queries (such as `DECRQM` `?2026$p`/`?2027$p` and `DA1`)
+    pass through unwrapped. Every inline render/teardown frame strips inner
+    Ultraviolet `?7l`/`?7h` and `?2026h`/`?2026l` toggles and writes a single
+    atomic buffer bracketed by `\x1b[?2026h\x1b[?7l ... \x1b[?7h\x1b[?2026l`.
+  - Keeping `DECAWM` off for the entire inline frame prevents an in-flight
+    frame rendered for `W_old` from soft-wrapping onto extra physical rows
+    after a narrowing resize (`W_new < W_old`), which would otherwise cause
+    Bubble Tea's trailing `CUU` to undershoot row `0` and strand duplicate
+    prompt/candidate lines in scrollback.
+  - On abnormal exit fallback, `runner` emits `\x1b[?7h\x1b[?2026l\r\x1b[J`
+    (or `\x1b[?1049l` in alt-screen mode) so auto-wrap and synchronized output
+    are always restored.
 - **Mouse protection**: `v.MouseMode = tea.MouseModeNone` (never emits
   `?1000h`–`?1015h`).
 - **Real shell prompt & multiline `$LBUFFER` model**:

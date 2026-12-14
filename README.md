@@ -164,6 +164,7 @@ zshireki [flags] [-- <query>]
 | --- | --- | --- |
 | `-f, --history-file <path>` | `$HISTFILE` or `~/.zsh_history` | Path to Zsh history file (exits `2` if explicitly set and missing) |
 | `-n, --limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Maximum visible candidate rows (counting wrapped/multiline rows, bounded by terminal height) |
+| `--alt-screen` | `false` | Render in terminal alternate screen buffer instead of inline mode (also `ZSHIREKI_ALT_SCREEN=1`) |
 | `--no-color` | `false` | Disable all ANSI color/style output (also obeys `NO_COLOR`) |
 | `--debug` | `false` | Write diagnostic timing and exit info to `stderr` (also `ZSHIREKI_DEBUG=1`) |
 | `-v, --version` | — | Print version information and exit |
@@ -175,6 +176,7 @@ zshireki [flags] [-- <query>]
 | --- | --- |
 | `HISTFILE` | Default history file path when `-f` / `--history-file` is omitted |
 | `ZSHIREKI_LIMIT` | Default maximum visible candidate rows when `-n` / `--limit` is omitted |
+| `ZSHIREKI_ALT_SCREEN` | When set to `1`, renders in terminal alternate screen buffer (useful in terminals whose reflow shifts cursor on inline narrowing) |
 | `NO_COLOR` | When set and non-empty, disables all ANSI SGR output |
 | `ZSHIREKI_DEBUG` | When set to `1`, enables diagnostic logging to `stderr` |
 

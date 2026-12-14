@@ -63,6 +63,7 @@ interpretation when `$LBUFFER` is:
 | `-n` | `--limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Maximum visible candidate rows (also bounded by available terminal rows `H_list`) |
 | `-v` | `--version` | — | Print version metadata to `stdout` and exit `0` |
 | `-h` | `--help` | — | Print CLI usage to `stdout` and exit `0` |
+| — | `--alt-screen` | `false` | Render in terminal alternate screen buffer (`?1049h`/`?1049l`) instead of inline mode (also `ZSHIREKI_ALT_SCREEN=1`) |
 | — | `--no-color` | `false` | Disable all ANSI SGR styling (0 SGR bytes) |
 | — | `--debug` | `false` | Emit structured diagnostic logging (history path, entry count, load duration, exit code) to `stderr` |
 
@@ -72,6 +73,7 @@ interpretation when `$LBUFFER` is:
 | --- | --- |
 | `HISTFILE` | Default history file path when `--history-file` is omitted (fallback `~/.zsh_history`) |
 | `ZSHIREKI_LIMIT` | Default maximum visible candidate rows when `-n` / `--limit` is omitted (positive integer; invalid values exit `2`) |
+| `ZSHIREKI_ALT_SCREEN` | When set to `1`, renders in terminal alternate screen buffer instead of inline mode (equivalent to `--alt-screen`) |
 | `ZSHIREKI_PROMPT_SET` | Internal widget flag (`1`) indicating `ZSHIREKI_PROMPT` carries the shell's expanded prompt prefix (when unset, standalone CLI falls back to `"❯ "`) |
 | `ZSHIREKI_PROMPT` | Expanded final line of the active shell prompt (`$PROMPT` or `$PS2`) forwarded by `_zshireki_widget` (stripped of SGR when `NO_COLOR` / `--no-color` is active) |
 | `NO_COLOR` | When set and non-empty, disables all ANSI SGR output (equivalent to `--no-color`) |

@@ -73,13 +73,90 @@ func TestRunnerCanceledContextWritesFallbackEraseAndClosesTTY(t *testing.T) {
 		t.Fatal("TTY session Close was not called")
 	}
 	got := out.String()
-	if !strings.Contains(got, fallbackEraseSeq) {
-		t.Fatalf("fallback erase sequence missing from TTY output: %q", got)
+	if !strings.Contains(got, fallbackInlineResetSeq) {
+		t.Fatalf("fallback inline reset sequence missing from TTY output: %q", got)
 	}
 	// Single-line query must emit zero cursor-up/down anchoring sequences.
 	if strings.Contains(got, "\x1b[1A") || strings.Contains(got, "\x1b[1B") {
 		t.Fatalf("single-line query emitted unexpected cursor anchoring: %q", got)
 	}
+}
+
+func TestRunnerAltScreenSkipsInlineCursorShiftAndExitsAltScreenOnCancel(t *testing.T) {
+	t.Parallel()
+
+	t.Run("normal exit emits alt-screen sequences without inline cursor shift", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+		sess := &tty.Session{
+			In:  bytes.NewReader([]byte{0x03}),
+			Out: &out,
+			Size: func() (int, int, bool) {
+				return 80, 24, true
+			},
+		}
+
+		opts := config.Options{
+			Query:     "line1\nline2",
+			AltScreen: true,
+			NoColor:   true,
+		}
+
+		r := NewRunner(
+			&fakeOpener{session: sess},
+			search.NewMatcher(),
+			highlight.NewHighlighter(opts),
+		)
+
+		res, err := r.Run(t.Context(), []history.Entry{{Command: "echo hi"}}, opts)
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		if res.Confirmed || res.Text != opts.Query {
+			t.Fatalf("Run() result = %+v, want unconfirmed %q", res, opts.Query)
+		}
+
+		got := out.String()
+		if strings.HasPrefix(got, "\x1b[1A\r") || strings.HasSuffix(got, "\x1b[1B") {
+			t.Fatalf("alt-screen mode emitted unexpected inline cursor shift: %q", got)
+		}
+		if !strings.Contains(got, "\x1b[?1049h") || !strings.Contains(got, "\x1b[?1049l") {
+			t.Fatalf("alt-screen mode missing ?1049h/?1049l sequences: %q", got)
+		}
+	})
+
+	t.Run("canceled context emits fallback alt-screen exit", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+		sess := &tty.Session{
+			In:  bytes.NewReader(nil),
+			Out: &out,
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		opts := config.Options{
+			Query:     "line1\nline2",
+			AltScreen: true,
+			NoColor:   true,
+		}
+
+		r := NewRunner(
+			&fakeOpener{session: sess},
+			search.NewMatcher(),
+			highlight.NewHighlighter(opts),
+		)
+
+		if _, err := r.Run(ctx, []history.Entry{{Command: "echo hi"}}, opts); err == nil {
+			t.Fatal("expected canceled Run to fail")
+		}
+		if !strings.Contains(out.String(), fallbackAltExitSeq) {
+			t.Fatalf("alt-screen fallback exit missing %q: %q", fallbackAltExitSeq, out.String())
+		}
+	})
 }
 
 func TestRunnerMultilineLBufferAnchorsCursorUpAndRestoresDown(t *testing.T) {

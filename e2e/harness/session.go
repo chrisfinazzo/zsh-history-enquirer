@@ -353,6 +353,15 @@ func (s *Session) PasteThroughTerminal(payload string) {
 // settled screen snapshot.
 func (s *Session) Resize(rows, cols uint16) Screen {
 	s.t.Helper()
+	s.ResizeImmediate(rows, cols)
+	return s.WaitQuiescent(120*time.Millisecond, 2500*time.Millisecond)
+}
+
+// ResizeImmediate updates the virtual terminal emulator dimensions and PTY
+// kernel window size without waiting for output quiescence, simulating rapid
+// continuous drag-resize streams where in-flight frames race with SIGWINCH.
+func (s *Session) ResizeImmediate(rows, cols uint16) {
+	s.t.Helper()
 	s.recordEvent("resize", fmt.Sprintf("rows=%d cols=%d", rows, cols), "")
 
 	// Resize the VT emulator before issuing TIOCSWINSZ so SIGWINCH redraw bytes
@@ -362,8 +371,6 @@ func (s *Session) Resize(rows, cols uint16) Screen {
 		s.t.Fatalf("pty Setsize(%d, %d): %v", rows, cols, err)
 	}
 	s.markActivity()
-
-	return s.WaitQuiescent(120*time.Millisecond, 2500*time.Millisecond)
 }
 
 // Screen captures an immutable snapshot of the current VT screen grid.

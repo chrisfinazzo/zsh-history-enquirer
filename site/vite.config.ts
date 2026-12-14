@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { defineConfig } from 'vite'
+import { patchXtermReflowSource } from './src/terminal/xterm-reflow-patch.ts'
 
 const require = createRequire(import.meta.url)
 const { version: unkernelVersion } = require('unkernel/package.json') as { version: string }
@@ -116,16 +117,37 @@ function preloadAssets(): Plugin {
   }
 }
 
+/**
+ * Patches @xterm/xterm@6.0.0 lib/xterm.mjs at transform time so reflowing lines
+ * below the active cursor does not corrupt cursorY/savedY in inline TUI sessions.
+ */
+function patchXtermReflow(): Plugin {
+  return {
+    name: 'zshireki:patch-xterm-reflow',
+    enforce: 'pre',
+    transform(code, id) {
+      const cleanId = id.split('?', 1)[0]
+      if (!cleanId.endsWith('/@xterm/xterm/lib/xterm.mjs'))
+        return null
+      return {
+        code: patchXtermReflowSource(code),
+        map: null,
+      }
+    },
+  }
+}
+
 export default defineConfig({
   define: {
     __UNKERNEL_VERSION__: JSON.stringify(unkernelVersion),
     __KERNEL_WASM_BYTES__: JSON.stringify(kernelWasmBytes),
   },
   optimizeDeps: {
-    // unkernel locates unkernel.wasm relative to its module URL; pre-bundling breaks that resolution.
-    exclude: ['unkernel'],
+    // unkernel locates unkernel.wasm relative to its module URL; @xterm/xterm ships
+    // standalone ESM that must flow through zshireki:patch-xterm-reflow in dev mode.
+    exclude: ['unkernel', '@xterm/xterm'],
   },
-  plugins: [isolatePage(), preloadAssets()],
+  plugins: [patchXtermReflow(), isolatePage(), preloadAssets()],
   server: {
     headers: COI_HEADERS,
   },
