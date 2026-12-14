@@ -23,12 +23,15 @@ The name combines **`zsh`** with Japanese ***rireki*** (`履歴`, history) /
 ## Why zshireki?
 
 Zsh's built-in `Ctrl+R` shows only one match at a time, turning history recall
-into blind trial-and-error. `zshireki` opens roughly 15 deduplicated candidates
-directly beneath your active prompt row—so you can spot the command immediately,
-refine keywords early, or copy flags with your mouse without leaving your shell.
+into blind trial-and-error. `zshireki` opens a compact 15-row candidate list
+directly beneath your real shell prompt—preserving single- and multiline
+prompts, multiline `$LBUFFER` drafts, and scrollback—so you can spot the command
+immediately, refine keywords early, or copy flags with your mouse without
+leaving your shell.
 
-- **Inline takeover, zero alt-screen**: renders in place on your prompt row;
-  scrollback above stays untouched.
+- **Inline takeover, real prompt & multiline fidelity**: preserves your actual
+  Zsh prompt (single- or multiline themes with ANSI colors) and multiline
+  `$LBUFFER` in place; scrollback above stays untouched with zero alt-screen.
 - **Instant static binary**: single `CGO_ENABLED=0` Go executable with zero
   runtime dependencies; cold startup and first render in `< 100 ms` at 100k
   history entries.
@@ -160,7 +163,7 @@ zshireki [flags] [-- <query>]
 | Flag | Default | Description |
 | --- | --- | --- |
 | `-f, --history-file <path>` | `$HISTFILE` or `~/.zsh_history` | Path to Zsh history file (exits `2` if explicitly set and missing) |
-| `-n, --limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Maximum visible candidates (also bounded by terminal height) |
+| `-n, --limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Maximum visible candidate rows (counting wrapped/multiline rows, bounded by terminal height) |
 | `--no-color` | `false` | Disable all ANSI color/style output (also obeys `NO_COLOR`) |
 | `--debug` | `false` | Write diagnostic timing and exit info to `stderr` (also `ZSHIREKI_DEBUG=1`) |
 | `-v, --version` | — | Print version information and exit |
@@ -171,7 +174,7 @@ zshireki [flags] [-- <query>]
 | Variable | Effect |
 | --- | --- |
 | `HISTFILE` | Default history file path when `-f` / `--history-file` is omitted |
-| `ZSHIREKI_LIMIT` | Default maximum visible candidates when `-n` / `--limit` is omitted |
+| `ZSHIREKI_LIMIT` | Default maximum visible candidate rows when `-n` / `--limit` is omitted |
 | `NO_COLOR` | When set and non-empty, disables all ANSI SGR output |
 | `ZSHIREKI_DEBUG` | When set to `1`, enables diagnostic logging to `stderr` |
 

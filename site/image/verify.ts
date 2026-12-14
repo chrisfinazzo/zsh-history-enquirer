@@ -18,7 +18,13 @@ if (!existsSync(manifestPath))
 const node = await resolveNodeForUnkernel()
 console.log(`[verify] running offline VM verification via ${node.join(' ')}`)
 const out = await $`${node} ${join(imageDir, 'vm/verify-vm.ts')} --manifest ${manifestPath}`.cwd(siteDir).text()
-const report = JSON.parse(out.trim()) as { ok: boolean, bootMs: number, firstKeyMs: number, ctrlRMs: number }
+const report = JSON.parse(out.trim()) as {
+  ok: boolean
+  bootMs: number
+  pluginsMs: number
+  firstKeyMs: number
+  ctrlRMs: number
+}
 console.log(
-  `[verify] PASS — boot=${report.bootMs}ms, firstKeyEcho=${report.firstKeyMs}ms, ctrlROpen=${report.ctrlRMs}ms`,
+  `[verify] PASS — promptBoot=${report.bootMs}ms, deferredPlugins=${report.pluginsMs}ms, firstKeyEcho=${report.firstKeyMs}ms, ctrlROpen=${report.ctrlRMs}ms`,
 )

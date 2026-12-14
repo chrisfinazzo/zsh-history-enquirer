@@ -17,6 +17,7 @@ type Session struct {
 	In    io.Reader
 	Out   io.Writer
 	Close func() error
+	Size  func() (width, height int, ok bool)
 }
 
 // Opener opens an interactive controlling-terminal session.

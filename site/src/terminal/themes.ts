@@ -3,61 +3,58 @@ import type { ITheme } from '@xterm/xterm'
 export type ColorScheme = 'dark' | 'light'
 
 /**
- * Calibrated ANSI-16 terminal themes tailored to zshireki's lipgloss + chroma highlight slots:
- *   cyan / brightCyan  -> active gutter `▎ ` & search prompt `❯ `
- *   green              -> shell command names
- *   yellow             -> strings & focused search match underline
- *   blue               -> shell keywords
- *   magenta            -> shell operators (`|`, `&&`, `;`) — warm muted coral, never neon purple
+ * Reads the displayed CSS terminal surface tokens so @xterm/xterm@6.0.0 answers OSC 11
+ * with the exact background color rendered in the viewport, letting Jovial auto-detect
+ * dark vs light palette cleanly.
+ * Reference: @xterm/xterm@6.0.0 src/browser/CoreBrowserTerminal.ts
  */
-export const DARK_TERMINAL_THEME: ITheme = {
-  background: '#0d0f12',
-  foreground: '#e6edf3',
-  cursor: '#39c5cf',
-  cursorAccent: '#0d0f12',
-  selectionBackground: 'rgba(57, 197, 207, 0.24)',
-  black: '#1c2128',
-  red: '#f47067',
-  green: '#6ee7b7',
-  yellow: '#f2c97d',
-  blue: '#6cb6ff',
-  magenta: '#e28f9d',
-  cyan: '#39c5cf',
-  white: '#cdd9e5',
-  brightBlack: '#6e7681',
-  brightRed: '#ff938a',
-  brightGreen: '#86efac',
-  brightYellow: '#fde047',
-  brightBlue: '#93c5fd',
-  brightMagenta: '#f0a6b3',
-  brightCyan: '#56d4dd',
-  brightWhite: '#ffffff',
-}
-
-export const LIGHT_TERMINAL_THEME: ITheme = {
-  background: '#fdfdfd',
-  foreground: '#181c22',
-  cursor: '#0e7490',
-  cursorAccent: '#fdfdfd',
-  selectionBackground: 'rgba(14, 116, 144, 0.18)',
-  black: '#1f2937',
-  red: '#c9342b',
-  green: '#157a50',
-  yellow: '#9a5b08',
-  blue: '#1d5fa7',
-  magenta: '#9f3b58',
-  cyan: '#0e7490',
-  white: '#e5e7eb',
-  brightBlack: '#6b7280',
-  brightRed: '#dc2626',
-  brightGreen: '#16a34a',
-  brightYellow: '#b45309',
-  brightBlue: '#2563eb',
-  brightMagenta: '#be185d',
-  brightCyan: '#0891b2',
-  brightWhite: '#ffffff',
-}
-
 export function getTerminalTheme(scheme: ColorScheme): ITheme {
-  return scheme === 'light' ? LIGHT_TERMINAL_THEME : DARK_TERMINAL_THEME
+  const css = getComputedStyle(document.documentElement)
+  const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
+  const light = scheme === 'light'
+
+  return {
+    background: token('--terminal-bg', light ? '#f6f5f1' : '#1e202c'),
+    foreground: token('--terminal-fg', light ? '#242938' : '#f2f4f8'),
+    cursor: token('--terminal-accent', light ? '#166d7e' : '#56d4e4'),
+    cursorAccent: token('--terminal-bg', light ? '#f6f5f1' : '#1e202c'),
+    selectionBackground: token('--terminal-selection', light ? '#cad8ea' : '#3a4058'),
+    ...(light
+      ? {
+          black: '#242938',
+          red: '#b93838',
+          green: '#2a6f42',
+          yellow: '#8f5f16',
+          blue: '#265c96',
+          magenta: '#9a3e5e',
+          cyan: '#166d7e',
+          white: '#dcdbd4',
+          brightBlack: '#667085',
+          brightRed: '#c94141',
+          brightGreen: '#318049',
+          brightYellow: '#9f6a12',
+          brightBlue: '#2f6cad',
+          brightMagenta: '#ad496d',
+          brightCyan: '#147f91',
+          brightWhite: '#ffffff',
+        }
+      : {
+          black: '#161822',
+          red: '#f2777a',
+          green: '#8bd49c',
+          yellow: '#ecc47d',
+          blue: '#79b2f2',
+          magenta: '#e594a6',
+          cyan: '#56d4e4',
+          white: '#dce2ec',
+          brightBlack: '#768099',
+          brightRed: '#ff9699',
+          brightGreen: '#a8e8b6',
+          brightYellow: '#fae09b',
+          brightBlue: '#9fc8ff',
+          brightMagenta: '#f2afc0',
+          brightCyan: '#7ee6f2',
+          brightWhite: '#ffffff',
+        }),
+  }
 }

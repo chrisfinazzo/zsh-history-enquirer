@@ -63,10 +63,15 @@ type SessionOptions struct {
 	HistoryBytes   []byte
 	Env            map[string]string
 	Prompt         string
-	InitMode       InitMode
-	ViMode         bool
-	ExtraZshrc     string
-	PathOverride   string
+	// PromptReadyNeedle overrides the literal substring awaited on screen to
+	// confirm the initial Zsh prompt has rendered. Set this when Prompt uses Zsh
+	// percent escapes (e.g. %F{cyan}) or prompt_subst expansions whose rendered
+	// text differs from the raw Prompt template string.
+	PromptReadyNeedle string
+	InitMode          InitMode
+	ViMode            bool
+	ExtraZshrc        string
+	PathOverride      string
 	// InitBinaryCmd overrides the command invoked inside `eval "$(... init zsh)"`.
 	// When empty, "zshireki" is used if the binary directory is on PATH,
 	// otherwise BinaryPath is used.

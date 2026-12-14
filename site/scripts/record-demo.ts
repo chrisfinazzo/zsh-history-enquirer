@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Records a deterministic, end-to-end interactive demo video of zshireki running inside
- * the real offline unkernel Alpine Linux VM in Chromium, and transcodes it to docs/assets/demo.mp4.
+ * the real offline unkernel Alpine Linux VM (with Jovial theme + Fast Syntax Highlighting)
+ * in Chromium, and transcodes it to docs/assets/demo.mp4.
  *
  * Usage:
  *   bun scripts/record-demo.ts
@@ -106,7 +107,7 @@ async function waitForScreen(
   throw new Error(`Assertion timed out (${timeoutMs} ms) waiting for ${label}.\nScreen:\n${last}`)
 }
 
-async function typeHuman(page: import('playwright-core').Page, text: string, delayMs = 55): Promise<void> {
+async function typeHuman(page: import('playwright-core').Page, text: string, delayMs = 52): Promise<void> {
   await page.evaluate(
     async ({ input, delay }) => {
       await window.__ZSHIREKI_DEMO__!.type(input, delay)
@@ -146,11 +147,11 @@ let videoPath = ''
 
 try {
   const context = await browser.newContext({
-    viewport: { width: 1120, height: 680 },
+    viewport: { width: 1200, height: 760 },
     deviceScaleFactor: 2,
     recordVideo: {
       dir: videoDir,
-      size: { width: 1120, height: 680 },
+      size: { width: 1200, height: 760 },
     },
   })
 
@@ -171,37 +172,39 @@ try {
   if (!envInfo.isolated)
     throw new Error('Expected crossOriginIsolated=true on preview server')
 
-  await Bun.sleep(350)
+  // Wait for Jovial two-line prompt glyphs to paint crisply in Hack Nerd Font Mono.
+  await waitForScreen(page, 'Jovial two-line prompt', text => text.includes('╭─') && text.includes('╰─'))
+  await Bun.sleep(400)
   // Mark trim start slightly before our first keystroke so cold-boot overlay is skipped cleanly.
   trimSec = Math.max(0, (performance.now() - recordStart) / 1000 - 0.15)
   log(`trim start set to ${trimSec.toFixed(2)}s`)
 
-  // 1. Leave genuine shell context above, then open zshireki inline via Ctrl+R
-  await typeHuman(page, 'ls', 55)
+  // 1. Leave genuine Git/shell context above, then open zshireki inline preserving Jovial's two-line prompt
+  await typeHuman(page, 'git status -sb', 48)
   await sendRaw(page, '\r')
-  await waitForScreen(page, 'ls output above prompt', text => text.includes('compose.prod.yml') && text.includes('README.md'))
-  await Bun.sleep(450)
+  await waitForScreen(page, 'git status output above prompt', text => text.includes('## main') && text.includes('╰─'))
+  await Bun.sleep(420)
 
   await sendRaw(page, '\x12')
   const inlineScreen = await waitForScreen(
     page,
-    'Ctrl+R inline open preserving scrollback',
-    text => text.includes('README.md') && text.includes('compose.prod.yml') && text.includes('▎') && text.includes('insert'),
+    'Ctrl+R inline open preserving Jovial prompt and scrollback',
+    text => text.includes('## main') && text.includes('╭─') && text.includes('▎') && text.includes('insert'),
   )
-  if (!inlineScreen.includes('README.md'))
-    throw new Error('Expected previous ls output to remain intact above inline zshireki widget')
-  await page.screenshot({ path: join(shotsDir, '00-inline.png') })
-  log('step 1 passed: inline Ctrl+R preserved shell context above')
-  await Bun.sleep(750)
+  if (!inlineScreen.includes('## main') || !inlineScreen.includes('╭─'))
+    throw new Error('Expected previous git status output and Jovial prompt to remain intact above inline zshireki widget')
+  await page.screenshot({ path: join(shotsDir, '00-inline-jovial.png') })
+  log('step 1 passed: inline Ctrl+R preserved Jovial two-line prompt & scrollback')
+  await Bun.sleep(700)
 
-  // 2. Multi-word unordered AND search (`docker prod`), Ctrl+R step down, Enter insert & edit
-  await typeHuman(page, 'docker prod', 55)
+  // 2. Multi-word unordered AND search (`docker prod`), Ctrl+R step down, Enter insert & inline edit
+  await typeHuman(page, 'docker prod', 50)
   const firstMatchScreen = await waitForScreen(
     page,
     'multi-word filter docker prod',
     text => text.includes('docker compose -f compose.prod.yml') && text.includes('logs -f'),
   )
-  await Bun.sleep(550)
+  await Bun.sleep(520)
 
   await sendRaw(page, '\x12')
   await waitForScreen(
@@ -209,9 +212,9 @@ try {
     'Ctrl+R step to next match',
     text => text !== firstMatchScreen && text.includes('▎') && text.includes('restart api-gateway'),
   )
-  log('step 2a passed: multi-word docker prod + Ctrl+R stepping')
   await page.screenshot({ path: join(shotsDir, '01-multiword.png') })
-  await Bun.sleep(650)
+  log('step 2a passed: multi-word docker prod + Ctrl+R stepping')
+  await Bun.sleep(600)
 
   await sendRaw(page, '\r')
   await waitForScreen(
@@ -219,40 +222,70 @@ try {
     'Enter inserts command into buffer without executing',
     text => !text.includes('^R/↓ next') && text.includes('docker compose -f compose.prod.yml restart api-gateway'),
   )
-  await Bun.sleep(400)
-  await typeHuman(page, ' # edit before running', 50)
-  await Bun.sleep(600)
-  await sendRaw(page, '\x15')
-  await Bun.sleep(250)
+  await Bun.sleep(360)
+  await typeHuman(page, ' # edit before running', 46)
+  await Bun.sleep(520)
+  await sendRaw(page, '\x03')
+  await Bun.sleep(240)
   log('step 2b passed: insert-without-execute and inline edit')
 
-  // 3. Multiline command (`curl`) with continuous ▎ gutter -> Enter inserts all 3 lines intact
-  await typeHuman(page, 'curl', 55)
-  await Bun.sleep(200)
+  // 3. 20-line Kubernetes YAML + 15-line / 5-line scrolling in 15-row window + full Enter insert
   await sendRaw(page, '\x12')
+  await waitForScreen(page, 'zshireki open for multiline scroll', text => text.includes('▎'))
+  await typeHuman(page, 'production gateway', 45)
   await waitForScreen(
     page,
-    '3-line curl|jq command with continuous gutter',
-    text => text.includes('curl -sS') && text.includes('jq -r') && text.includes('column -t') && text.includes('▎'),
+    '20-line kubectl apply YAML with truncation indicator',
+    text => text.includes('apiVersion: apps/v1') && text.includes('… (+'),
   )
-  await page.screenshot({ path: join(shotsDir, '02-multiline.png') })
-  log('step 3a passed: 3-line curl|jq multiline preview')
-  await Bun.sleep(900)
+  await page.screenshot({ path: join(shotsDir, '02-multiline-20.png') })
+  await Bun.sleep(680)
+
+  // Scroll down to 15-line rollout script, then back to 20-line YAML and insert intact
+  await sendRaw(page, '\x1B[B')
+  await waitForScreen(page, '15-line rollout script focused', text => text.includes('for svc in gateway billing worker search'))
+  await Bun.sleep(560)
+  await sendRaw(page, '\x1B[A')
+  await waitForScreen(page, 'back on 20-line YAML', text => text.includes('apiVersion: apps/v1') && text.includes('… (+'))
+  await Bun.sleep(360)
 
   await sendRaw(page, '\r')
   await waitForScreen(
     page,
-    '3-line command inserted into Zsh prompt',
-    text => !text.includes('^R/↓ next') && text.includes('curl -sS') && text.includes('column -t'),
+    '20-line YAML inserted into Zsh prompt',
+    text => !text.includes('^R/↓ next') && text.includes('apiVersion: apps/v1') && text.includes('EOF'),
   )
-  await Bun.sleep(750)
-  // Ctrl+C cancels multiline ZLE buffer cleanly back to a fresh single-line prompt.
+  await Bun.sleep(680)
   await sendRaw(page, '\x03')
-  await Bun.sleep(300)
-  log('step 3b passed: full 3-line insert and clean break')
+  await Bun.sleep(280)
+  log('step 3 passed: 20-line / 15-line scroll and full 20-line Enter insert')
 
-  // 4. Unicode / CJK search (`rg 超时`) + zero-latency lossless Esc cancel
-  await typeHuman(page, 'rg 超时', 65)
+  // 4. Multiline input (`curl\n  jq`) + Ctrl+R + lossless Esc preserving both lines and Jovial prompt
+  await typeHuman(page, 'curl', 52)
+  await sendRaw(page, '\x1B\r')
+  await Bun.sleep(80)
+  await typeHuman(page, '  jq', 52)
+  await waitForScreen(page, '2-line curl / jq typed in ZLE', text => text.includes('curl') && text.includes('jq'))
+  await Bun.sleep(260)
+
+  await sendRaw(page, '\x12')
+  await waitForScreen(page, 'Ctrl+R from 2-line input', text => text.includes('▎') && text.includes('v1/deployments'))
+  await Bun.sleep(600)
+
+  await sendRaw(page, '\x1B')
+  await waitForScreen(
+    page,
+    'Esc preserves 2-line input and Jovial prompt',
+    text => !text.includes('^R/↓ next') && text.includes('╭─') && text.includes('curl') && text.includes('jq'),
+  )
+  await page.screenshot({ path: join(shotsDir, '03-multiline-esc.png') })
+  await Bun.sleep(620)
+  await sendRaw(page, '\x03')
+  await Bun.sleep(240)
+  log('step 4 passed: 2-line buffer + Esc lossless preservation')
+
+  // 5. Unicode / CJK search (`rg 超时`) + zero-latency lossless Esc cancel
+  await typeHuman(page, 'rg 超时', 60)
   await Bun.sleep(220)
   await sendRaw(page, '\x12')
   await waitForScreen(
@@ -260,19 +293,19 @@ try {
     'CJK match rendering',
     text => text.includes('数据库连接超时') && text.includes('支付回调超时') && text.includes('▎'),
   )
-  await page.screenshot({ path: join(shotsDir, '03-cjk.png') })
-  log('step 4a passed: CJK double-width alignment and highlight')
-  await Bun.sleep(850)
+  await page.screenshot({ path: join(shotsDir, '04-cjk.png') })
+  log('step 5a passed: CJK double-width alignment and highlight')
+  await Bun.sleep(780)
 
   await sendRaw(page, '\x1B')
   await waitForScreen(
     page,
-    'Esc lossless cancel preserving query',
-    text => !text.includes('^R/↓ next') && !text.includes('数据库连接超时') && text.includes('zshireki') && text.includes('rg 超时'),
+    'Esc lossless cancel preserving CJK query',
+    text => !text.includes('^R/↓ next') && !text.includes('数据库连接超时') && text.includes('╭─') && text.includes('rg 超时'),
   )
-  await page.screenshot({ path: join(shotsDir, '04-esc-preserved.png') })
-  log('step 4b passed: Esc zero-residue cancel with prompt + query preserved')
-  await Bun.sleep(1100)
+  await page.screenshot({ path: join(shotsDir, '05-esc-preserved.png') })
+  log('step 5b passed: Esc zero-residue cancel with Jovial prompt + CJK query preserved')
+  await Bun.sleep(1000)
 
   const recorded = page.video()
   await context.close()

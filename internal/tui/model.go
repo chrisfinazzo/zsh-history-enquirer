@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -22,10 +23,10 @@ const (
 	defaultTermWidth  = 80
 	defaultTermHeight = 24
 	gutterWidth       = 2
-	promptCellWidth   = 2
 	minFooterHeight   = 10
 	minFooterListRows = 4
 	minFooterHintCols = 64
+	minTailPeekRows   = 2
 
 	gutterFocusedText   = "▎ "
 	gutterUnfocusedText = "  "
@@ -43,7 +44,6 @@ type uiStyles struct {
 	gutterFocus lipgloss.Style
 	dim         lipgloss.Style
 	footer      lipgloss.Style
-	prompt      string
 }
 
 type modelDeps struct {
@@ -52,6 +52,7 @@ type modelDeps struct {
 	hl                    highlight.Highlighter
 	limit                 int
 	colorEnabled          bool
+	promptPrefix          string
 	rawInitialQuery       string
 	sanitizedInitialQuery string
 	keys                  keyMap
@@ -59,13 +60,14 @@ type modelDeps struct {
 }
 
 type modelState struct {
-	input    textinput.Model
-	matches  []search.Match
-	vp       Viewport
-	width    int
-	height   int
-	result   Result
-	quitting bool
+	prefixLines []string
+	input       textinput.Model
+	matches     []search.Match
+	vp          Viewport
+	width       int
+	height      int
+	result      Result
+	quitting    bool
 }
 
 // Model implements tea.Model for the inline zshireki history search widget.
@@ -95,11 +97,16 @@ func NewModel(
 		colorEnabled = false
 	}
 
-	ti := newTextInput(opts.Query, inputWidthFor(defaultTermWidth), colorEnabled)
+	promptPrefix := resolvePromptPrefix(opts, colorEnabled)
+	prefixLines, activeLine := splitQueryLines(opts.Query)
 
-	styles := uiStyles{
-		prompt: promptStyle(colorEnabled).Render(promptGlyph),
+	tiPrompt := ""
+	if len(prefixLines) == 0 {
+		tiPrompt = fitPromptPrefix(promptPrefix, defaultTermWidth, colorEnabled)
 	}
+	ti := newTextInput(activeLine, tiPrompt, inputWidthFor(defaultTermWidth, ansi.StringWidth(tiPrompt)))
+
+	var styles uiStyles
 	if colorEnabled {
 		styles.gutterFocus = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan).Inline(true)
 		styles.dim = lipgloss.NewStyle().Faint(true).Inline(true)
@@ -113,16 +120,18 @@ func NewModel(
 			hl:                    hl,
 			limit:                 limit,
 			colorEnabled:          colorEnabled,
+			promptPrefix:          promptPrefix,
 			rawInitialQuery:       opts.Query,
-			sanitizedInitialQuery: ti.Value(),
+			sanitizedInitialQuery: joinQueryLines(prefixLines, ti.Value()),
 			keys:                  defaultKeyMap(),
 			styles:                styles,
 		},
 		state: &modelState{
-			input:  ti,
-			vp:     Viewport{MaxItems: limit},
-			width:  defaultTermWidth,
-			height: defaultTermHeight,
+			prefixLines: prefixLines,
+			input:       ti,
+			vp:          Viewport{},
+			width:       defaultTermWidth,
+			height:      defaultTermHeight,
 		},
 	}
 
@@ -166,7 +175,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.state.height = max(1, msg.Height)
 		}
-		resizeTextInput(&m.state.input, inputWidthFor(m.state.width))
+		m.syncInputLayout()
 		m.reconcileViewport()
 		return m, nil
 
@@ -190,9 +199,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// View renders the inline prompt, bounded candidate list, and adaptive footer.
-// On the quitting frame it returns a single-space view so Bubble Tea v2.3.0
-// erases cleanly from the active prompt row without moving to row -1.
+// View renders the inline prompt (single-line or multiline), bounded candidate
+// list (with tail peek for upcoming tall items), and adaptive footer. On the
+// quitting frame it returns a single-space view so Bubble Tea v2.3.0 erases
+// cleanly from the anchored top row without moving to row -1.
 func (m Model) View() tea.View {
 	if m.deps == nil || m.state == nil || m.state.quitting {
 		// Bubble Tea v2.3.0's cursedRenderer.close moves to cellbuf.Height()-1;
@@ -205,13 +215,14 @@ func (m Model) View() tea.View {
 		return v
 	}
 
+	inputLines, cursorY := m.renderInputLines()
 	footerRows := m.footerRowCount()
 	listBudget := m.listHeightBudget(footerRows)
 	contentWidth := m.contentWidth()
-	query := m.state.input.Value()
+	query := m.currentQuery()
 
 	lines := make([]string, 0, m.state.height)
-	lines = append(lines, m.renderInputLine())
+	lines = append(lines, inputLines...)
 
 	cursor := 0
 	if len(m.state.matches) == 0 {
@@ -221,7 +232,6 @@ func (m Model) View() tea.View {
 		var offset, end int
 		cursor, offset, end = vp.Reconcile(
 			len(m.state.matches),
-			m.deps.limit,
 			listBudget,
 			m.heightFunc(contentWidth),
 		)
@@ -234,6 +244,10 @@ func (m Model) View() tea.View {
 			}
 			lines = append(lines, candLines...)
 			remaining -= len(candLines)
+		}
+		if end < len(m.state.matches) && remaining >= minTailPeekRows {
+			peekLines := m.renderCandidateLines(m.state.matches[end], query, false, contentWidth, remaining)
+			lines = append(lines, peekLines...)
 		}
 	}
 
@@ -248,7 +262,13 @@ func (m Model) View() tea.View {
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = false
 	v.MouseMode = tea.MouseModeNone
-	v.Cursor = m.state.input.Cursor()
+	if cur := m.state.input.Cursor(); cur != nil {
+		cur.Y += cursorY
+		if cur.X >= m.state.width {
+			cur.X = max(0, m.state.width-1)
+		}
+		v.Cursor = cur
+	}
 	return v
 }
 
@@ -301,7 +321,15 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// Priority 5: Delegate remaining printable input and whitelisted line editing.
+	// Priority 5: Join active line with preceding prefix line on Backspace at col 0.
+	if len(m.state.prefixLines) > 0 &&
+		m.state.input.Position() == 0 &&
+		key.Matches(msg, m.state.input.KeyMap.DeleteCharacterBackward) {
+		m.joinPreviousLine()
+		return m, nil
+	}
+
+	// Priority 6: Delegate remaining printable input and whitelisted line editing.
 	prevVal := m.state.input.Value()
 	updatedInput, cmd := m.state.input.Update(msg)
 	m.state.input = updatedInput
@@ -309,6 +337,45 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.refilter()
 	}
 	return m, cmd
+}
+
+func (m Model) joinPreviousLine() {
+	lastIdx := len(m.state.prefixLines) - 1
+	prevLine := m.state.prefixLines[lastIdx]
+	if lastIdx == 0 {
+		m.state.prefixLines = nil
+	} else {
+		m.state.prefixLines = slices.Clone(m.state.prefixLines[:lastIdx])
+	}
+
+	curActive := m.state.input.Value()
+	m.state.input.Reset()
+	m.state.input.SetValue(prevLine)
+	sanitizedPrev := m.state.input.Value()
+	joinPos := len([]rune(sanitizedPrev))
+
+	m.syncInputLayoutWithValue(sanitizedPrev+curActive, joinPos)
+	m.refilter()
+}
+
+func (m Model) syncInputLayout() {
+	m.syncInputLayoutWithValue(m.state.input.Value(), m.state.input.Position())
+}
+
+// syncInputLayoutWithValue updates prompt and width and forces bubbles/v2/textinput
+// to recompute its horizontal scroll window (offset/offsetRight), which SetWidth
+// alone skips.
+func (m Model) syncInputLayoutWithValue(val string, pos int) {
+	prompt := ""
+	if len(m.state.prefixLines) == 0 {
+		prompt = fitPromptPrefix(m.deps.promptPrefix, m.state.width, m.deps.colorEnabled)
+	}
+	m.state.input.Prompt = prompt
+	width := inputWidthFor(m.state.width, ansi.StringWidth(prompt))
+	m.state.input.Reset()
+	m.state.input.SetWidth(width)
+	m.state.input.SetValue(val)
+	m.state.input.SetCursor(pos)
 }
 
 func (m Model) handleNavigationKey(msg tea.KeyPressMsg) bool {
@@ -319,30 +386,34 @@ func (m Model) handleNavigationKey(msg tea.KeyPressMsg) bool {
 
 	switch {
 	case key.Matches(msg, keys.down):
-		m.state.vp.MoveDown(total, m.deps.limit, listBudget, heightOf)
+		m.state.vp.MoveDown(total, listBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.up):
-		m.state.vp.MoveUp(total, m.deps.limit, listBudget, heightOf)
+		m.state.vp.MoveUp(total, listBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.pageDown):
-		m.state.vp.PageDown(total, m.deps.limit, listBudget, heightOf)
+		m.state.vp.PageDown(total, listBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.pageUp):
-		m.state.vp.PageUp(total, m.deps.limit, listBudget, heightOf)
+		m.state.vp.PageUp(total, listBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.home):
-		m.state.vp.Home(total, m.deps.limit, listBudget, heightOf)
+		m.state.vp.Home(total, listBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.end):
-		m.state.vp.End(total, m.deps.limit, listBudget, heightOf)
+		m.state.vp.End(total, listBudget, heightOf)
 		return true
 	default:
 		return false
 	}
 }
 
+func (m Model) currentQuery() string {
+	return joinQueryLines(m.state.prefixLines, m.state.input.Value())
+}
+
 func (m Model) refilter() {
-	query := m.state.input.Value()
+	query := m.currentQuery()
 	if m.deps.matcher != nil {
 		m.state.matches = m.deps.matcher.Filter(m.deps.entries, query)
 	} else {
@@ -359,33 +430,38 @@ func (m Model) reconcileViewport() {
 	listBudget := m.listHeightBudget(m.footerRowCount())
 	m.state.vp.Reconcile(
 		len(m.state.matches),
-		m.deps.limit,
 		listBudget,
 		m.heightFunc(m.contentWidth()),
 	)
 }
 
 func (m Model) cancelText() string {
-	val := m.state.input.Value()
-	if val == m.deps.sanitizedInitialQuery {
+	cur := m.currentQuery()
+	if cur == m.deps.sanitizedInitialQuery {
 		return m.deps.rawInitialQuery
 	}
-	return val
+	return cur
+}
+
+func (m Model) renderedInputRowCount() int {
+	if len(m.state.prefixLines) == 0 {
+		return 1
+	}
+	maxInputRows := max(1, m.state.height/2)
+	return min(len(m.state.prefixLines)+1, maxInputRows)
 }
 
 func (m Model) footerRowCount() int {
-	if len(m.state.matches) == 0 || m.state.height <= minFooterHeight || m.deps.limit <= minFooterListRows {
-		return 0
-	}
-	hWithFooter := m.state.height - 2
-	if hWithFooter <= minFooterListRows {
+	avail := max(1, m.state.height-m.renderedInputRowCount())
+	if len(m.state.matches) == 0 || m.state.height <= minFooterHeight || m.deps.limit <= minFooterListRows || avail-1 <= minFooterListRows {
 		return 0
 	}
 	return 1
 }
 
 func (m Model) listHeightBudget(footerRows int) int {
-	return max(1, m.state.height-1-footerRows)
+	avail := max(1, m.state.height-m.renderedInputRowCount())
+	return max(1, min(m.deps.limit, avail-footerRows))
 }
 
 func (m Model) contentWidth() int {
@@ -402,15 +478,39 @@ func (m Model) heightFunc(contentWidth int) func(idx int) int {
 	}
 }
 
-func (m Model) renderInputLine() string {
-	raw := m.state.input.View()
-	prefix := m.deps.styles.prompt
-	if len(raw) <= len(prefix) || !strings.HasPrefix(raw, prefix) {
-		return strings.TrimRight(raw, " ")
+func (m Model) renderInputLines() (lines []string, cursorY int) {
+	if len(m.state.prefixLines) == 0 {
+		return []string{m.renderActiveInputLine()}, 0
 	}
-	// Strip textinput's right-padding spaces while keeping the prompt glyph intact.
-	body := strings.TrimRight(raw[len(prefix):], " ")
-	return prefix + body
+
+	maxInputRows := max(1, m.state.height/2)
+	visiblePrefix := min(len(m.state.prefixLines), maxInputRows-1)
+	startIdx := len(m.state.prefixLines) - visiblePrefix
+
+	lines = make([]string, 0, visiblePrefix+1)
+	for idx := startIdx; idx < len(m.state.prefixLines); idx++ {
+		text := sanitizeSingleDisplayLine(m.state.prefixLines[idx])
+		if idx == 0 {
+			text = m.deps.promptPrefix + text
+		}
+		lines = append(lines, truncateDisplayLine(text, m.state.width, m.deps.colorEnabled))
+	}
+	lines = append(lines, m.renderActiveInputLine())
+	return lines, visiblePrefix
+}
+
+func (m Model) renderActiveInputLine() string {
+	raw := m.state.input.View()
+	prefix := m.state.input.Prompt
+	var line string
+	if prefix == "" || len(raw) <= len(prefix) || !strings.HasPrefix(raw, prefix) {
+		line = strings.TrimRight(raw, " ")
+	} else {
+		// Strip textinput's right-padding spaces while keeping the prompt prefix intact.
+		body := strings.TrimRight(raw[len(prefix):], " ")
+		line = prefix + body
+	}
+	return truncateDisplayLine(line, m.state.width, m.deps.colorEnabled)
 }
 
 func (m Model) renderNoMatchesLine(contentWidth int) string {
@@ -426,7 +526,7 @@ func (m Model) renderCandidateLines(
 	query string,
 	focused bool,
 	contentWidth int,
-	listBudget int,
+	maxRows int,
 ) []string {
 	displayText := highlight.SanitizeDisplay(match.Command)
 
@@ -444,10 +544,10 @@ func (m Model) renderCandidateLines(
 	}
 
 	wrapped := wrapStyledLines(styled, contentWidth, m.deps.colorEnabled)
-	if len(wrapped) > listBudget {
-		hidden := len(wrapped) - listBudget
-		wrapped = wrapped[:listBudget]
-		wrapped[listBudget-1] = m.appendTruncationSuffix(wrapped[listBudget-1], hidden, contentWidth)
+	if len(wrapped) > maxRows {
+		hidden := len(wrapped) - maxRows
+		wrapped = wrapped[:maxRows]
+		wrapped[maxRows-1] = m.appendTruncationSuffix(wrapped[maxRows-1], hidden, contentWidth)
 	}
 
 	gutter := gutterUnfocusedText
@@ -519,10 +619,10 @@ func (m Model) renderFooterLine(cursor int) string {
 	return line
 }
 
-func inputWidthFor(termWidth int) int {
-	// textinput.View renders promptCellWidth + width + 1 columns (1 extra cell
-	// for the cursor at end of input), so subtract promptCellWidth+1 to prevent wrap.
-	return max(1, termWidth-promptCellWidth-1)
+func inputWidthFor(termWidth, promptWidth int) int {
+	// textinput.View renders promptWidth + width + 1 columns (1 extra cell
+	// for the cursor at end of input), so subtract promptWidth+1 to prevent wrap.
+	return max(1, termWidth-promptWidth-1)
 }
 
 func wrappedLineCount(displayText string, contentWidth int) int {

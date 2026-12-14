@@ -6,50 +6,71 @@ inline TUI.
 
 ## Inline Layout Anatomy
 
-`zshireki` takes over inline starting on the current shell prompt row `R`.
-Rows `0..R-1` (previous terminal output and scrollback) MUST NEVER be cleared,
-overwritten, or scrolled into an alternate buffer.
+`zshireki` takes over inline starting on line 0 of the active shell input
+(`R` for single-line `$LBUFFER`, or `R - upRows` for multiline `$LBUFFER`).
+All rows above it (previous terminal output, scrollback, and upper lines of
+multiline prompts such as Jovial's `╭─...`) MUST NEVER be cleared, overwritten,
+or scrolled into an alternate buffer.
 
 ```text
-❯ docker compose up█
+zshireki ~/workspace ❯ docker compose up█
 ▎ docker compose up -d --build
   docker compose logs -f api
   docker compose down \
     --remove-orphans
-1/3 · 4821   ^R/↓ next · ↵ insert · Esc keep
+  1/3 · 4821                         ^R/↓ next · ↵ insert · Esc keep
 ```
 
-### 1. Prompt Row (Fixed 1 Line)
+### 1. Input Area (`1..maxInputRows` Lines)
 
-- Format: `❯ <textinput>`
+- **Real shell prompt preservation**: when invoked through `_zshireki_widget`
+  (`ZSHIREKI_PROMPT_SET=1`), line 0 renders the expanded final line of the
+  user's active shell prompt (`$PROMPT` or `$PS2`), preserving ANSI SGR colors
+  (stripped to 0 SGR bytes when `NO_COLOR` / `--no-color` is active).
+  Standalone CLI invocations without `ZSHIREKI_PROMPT_SET` fall back to `"❯ "`.
+- **Single-line & multiline `$LBUFFER` fidelity**:
+  - Single-line queries render on 1 horizontally scrolling line
+    (`<prompt><textinput>`).
+  - Multiline `$LBUFFER` inputs split into `prefixLines` plus an active
+    editable final line (without adding a duplicate prompt prefix on
+    continuation lines, preserving leading indentation), capped at
+    `maxInputRows = max(1, termHeight / 2)` so the active line and candidate
+    list always remain visible.
+  - Pressing `Backspace` / `Ctrl+H` at column 0 of the active line joins it
+    onto the preceding prefix line at the exact join offset and restores the
+    prompt prefix on the active input once back to a single line.
 - Uses the terminal's **real hardware cursor** (never a fake inverse-video
-  block) so native CJK and IME candidate popups track the insertion point
-  accurately.
+  block) positioned on the active input row so native CJK and IME candidate
+  popups track the insertion point accurately.
 
 ### 2. Candidate List (`1..H_list` Lines)
 
-- Positioned immediately beneath the prompt row with zero blank separator row.
-- Maximum visible **candidate count** (`maxItems`) is constrained by `--limit`
-  (default `15`, overridable via `ZSHIREKI_LIMIT`), while total rendered
-  candidate rows are bounded by the terminal's available list height `H_list`
-  (`termHeight - 1 - footerRows`).
+- Positioned immediately beneath the input area with zero blank separator row.
+- Maximum visible **candidate row height** is bounded by
+  `H_list = max(1, min(limit, avail - footerRows))`, where `limit` comes from
+  `--limit` / `ZSHIREKI_LIMIT` (default `15` terminal rows, counting wrapped
+  and explicit multiline rows) and `avail = max(1, termHeight - inputRows)`.
 - **Focus gutter** (2 columns):
   - Focused candidate: `"▎ "` on its first line and continuing `"▎ "` across all
     wrapped and explicit multiline lines of that candidate.
   - Unfocused candidates: `"  "` (two spaces).
-- **Long & multiline visibility**:
+- **Long, multiline & tail-peek visibility**:
   - Commands wrap naturally to `max(1, termWidth - 2)` display cells without
     silent horizontal clipping or phantom leading blank lines on indented tokens.
   - If a single candidate's rendered height exceeds `H_list`, its display is
     clamped to `H_list` rows with a truncation suffix `… (+N lines)` on the
     last visible line.
+  - When a full candidate window stops before a taller upcoming entry and at
+    least `2` rows remain in `H_list`, that next entry is rendered as an
+    unfocused truncated preview (**tail peek**) ending with `… (+K lines)` so
+    no blank gap appears before multiline commands.
   - Confirming a truncated candidate (`Enter` / `Tab` / `Ctrl+J`) MUST still
     output the **complete, un-truncated raw command**.
 
 ### 3. Adaptive Dim Footer (0 or 1 Line)
 
 - Shown only when there is at least one match (`matched > 0`) AND sufficient
-  vertical budget (`termHeight > 10`, `--limit > 4`, and `termHeight - 2 > 4`).
+  vertical budget (`termHeight > 10`, `--limit > 4`, and `avail - 1 > 4`).
 - Full format (2-space indented left counter):
   `<idx>/<matched>` (unfiltered) or `<idx>/<matched> · <totalHist>`
   (filtered), right-aligned with `^R/↓ next · ↵ insert · Esc keep` when
@@ -57,7 +78,7 @@ overwritten, or scrolled into an alternate buffer.
 - **Width adaptation**: when terminal `width < 64`, omit the right-hand key
   hint (`^R/↓ next · ↵ insert · Esc keep`) and display only the counter.
 - **Height / empty adaptation**: when `matched == 0`, terminal `height <= 10`,
-  `--limit <= 4`, or `H_list` with footer `<= 4`, hide the entire footer row to
+  `--limit <= 4`, or `avail - 1 <= 4`, hide the entire footer row to
   preserve space for candidates.
 
 ## Keybindings
@@ -94,7 +115,7 @@ text cursor (`Ctrl+A` / `Ctrl+E` handle start/end of input).
 | `Ctrl+E` | Move input cursor to end of query |
 | `Alt+Left`, `Ctrl+Left`, `Alt+B` | Move input cursor one word left |
 | `Alt+Right`, `Ctrl+Right`, `Alt+F` | Move input cursor one word right |
-| `Backspace`, `Ctrl+H` | Delete character before cursor |
+| `Backspace`, `Ctrl+H` | Delete character before cursor (at col `0` of a multiline active line, joins onto the preceding prefix line) |
 | `Delete`, `Ctrl+D` | Delete character at cursor (`Ctrl+D` is a no-op when query is empty; NEVER exits) |
 | `Ctrl+W`, `Alt+Backspace`, `Ctrl+Backspace` | Delete word before cursor |
 | `Alt+D`, `Alt+Delete`, `Ctrl+Delete` | Delete word after cursor |

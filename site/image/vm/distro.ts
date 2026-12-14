@@ -2,8 +2,8 @@
  * Downloads unkernel's pinned Alpine aarch64 distro image (alpine.erofs) into --cache,
  * verifies its distro header and SHA-256, and prints JSON metadata to stdout.
  *
- * Requires Node >= 24 (WebAssembly JSPI).
- * Source: unkernel@0.2.0-261124-c08e977 dist/node.d.mts (fetchDistro, openDistroDisk).
+ * Requires Node >= 24.20 (WebAssembly JSPI).
+ * Source: unkernel@0.3.0-261211-8c60aa6 dist/node.d.mts (fetchDistro, openDistroDisk).
  */
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'

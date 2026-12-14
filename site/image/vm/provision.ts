@@ -3,8 +3,8 @@
  * by booting with host networking, mounting /provision and /zshireki-bin via 9p,
  * executing /provision/setup.sh as root, and powering off cleanly.
  *
- * Requires Node >= 24 (WebAssembly JSPI).
- * Source: unkernel@0.2.0-261124-c08e977 dist/node.d.mts.
+ * Requires Node >= 24.20 (WebAssembly JSPI).
+ * Source: unkernel@0.3.0-261211-8c60aa6 dist/node.d.mts.
  */
 import type { BlockDevice, Subprocess } from 'unkernel/node'
 import { readFile, rm } from 'node:fs/promises'

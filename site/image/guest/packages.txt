@@ -1,3 +1,9 @@
-# Minimal runtime packages for the offline zshireki demo guest
+# Runtime packages for the offline zshireki interactive demo guest
 zsh
+git
+curl
+htop
+jq
 ncurses-terminfo-base
+ncurses-terminfo
+ncurses

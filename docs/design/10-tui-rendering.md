@@ -25,22 +25,48 @@ Every `tea.View` returned by `Model.View()` enforces:
 - **Inline mode**: `AltScreen` remains `false` (never emits `?1049h`).
 - **Mouse protection**: `v.MouseMode = tea.MouseModeNone` (never emits
   `?1000h`–`?1015h`).
+- **Real shell prompt & multiline `$LBUFFER` model**:
+  - When `ZSHIREKI_PROMPT_SET=1`, `promptPrefix` takes the sanitized final line
+    of `ZSHIREKI_PROMPT` (preserving ANSI SGR colors while stripping non-SGR
+    control/OSC sequences; under `NO_COLOR` / `--no-color`, `ansi.Strip`
+    guarantees 0 SGR bytes). Standalone CLI invocations fall back to `"❯ "`.
+  - Initial `opts.Query` (with `\r\n`/`\r` normalized to `\n`) splits into
+    `prefixLines []string` and the editable final line inside
+    `bubbles/v2/textinput`. Single-line queries set `ti.Prompt = promptPrefix`
+    (fitted to `termWidth`); multiline queries set `ti.Prompt = ""`, render line
+    0 as `<promptPrefix><prefixLines[0]>` and lines `1..k-1` as
+    `<prefixLines[i]>` (capped at `maxInputRows = max(1, termHeight / 2)`), and
+    offset `v.Cursor.Y` by the number of rendered prefix lines.
+  - Pressing `Backspace` / `Ctrl+H` at column 0 of the active line pops the
+    last `prefixLines` entry, joins it ahead of the active line at the exact
+    join rune offset, and restores `ti.Prompt` once `prefixLines` becomes empty.
+- **Multiline cursor anchoring (`internal/tui/runner.go`)**:
+  - Before `tea.NewProgram.Run()`, `runner` computes the physical rows `upRows`
+    above ZLE's cursor occupied by `prefixLines` at the current terminal width
+    (via `tty.WindowSize` `TIOCGWINSZ`, capped at `max(0, termHeight - 2)`; `0`
+    for single-line `$LBUFFER`).
+  - When `upRows > 0`, `runner` writes `\x1b[<upRows>A\r` before Bubble Tea
+    starts so inline rendering anchors cleanly at line 0 of `$LBUFFER` (leaving
+    multiline prompt headers above untouched), and writes `\x1b[<upRows>B` after
+    teardown (and after fallback `\r\x1b[J` on error) so ZLE's `zle .redisplay`
+    redraws at the original row with zero vertical drift.
 - **Real hardware cursor & horizontal scroll safety**:
   - `bubbles/v2/textinput` is configured with `ti.SetVirtualCursor(false)`.
   - Width is applied **before** `SetValue`/`CursorEnd` on initialization, and
     `SIGWINCH` resizes re-run `Reset -> SetWidth -> SetValue -> SetCursor` so
     `textinput` recomputes its horizontal viewport bounds and never wraps the
-    prompt line.
-  - `View()` sets `v.Cursor = m.input.Cursor()` with `X` shifted by the
-    prompt prefix display width (`"❯ "` = 2 cells) and `Y = 0` (the prompt
-    row), giving native OS IME / CJK candidate windows accurate screen
-    coordinates.
+    active input line.
+  - `View()` sets `v.Cursor = m.input.Cursor()` with `X` shifted by the active
+    prompt width (`ansi.StringWidth(ti.Prompt)`) and `Y` offset by the rendered
+    `prefixLines` count, giving native OS IME / CJK candidate windows accurate
+    screen coordinates.
 - **Lossless unedited cancel**:
   - `Model` retains `rawInitialQuery` alongside `sanitizedInitialQuery`
-    (post-`textinput` single-line sanitization). On cancel (`Esc`, `Ctrl+C`,
-    `Ctrl+G`) or zero-match confirm (`Enter`, `Tab`, `Ctrl+J`), if the query
-    was not edited (`input.Value() == sanitizedInitialQuery`), `zshireki`
-    emits `rawInitialQuery` verbatim, preserving multiline `\n`/`\r`/`\t`.
+    (joined `prefixLines` + post-`textinput` active line). On cancel (`Esc`,
+    `Ctrl+C`, `Ctrl+G`) or zero-match confirm (`Enter`, `Tab`, `Ctrl+J`), if the
+    query was not edited (`currentQuery() == sanitizedInitialQuery`), `zshireki`
+    emits `rawInitialQuery` verbatim, preserving `\r\n`/`\t`; when edited, it
+    returns the full multiline `currentQuery()`.
 - **Zero right-padding**: candidate lines are never styled with
   `lipgloss.Style.Width(...)`, avoiding trailing spaces when users drag-select
   text with the mouse.
@@ -92,12 +118,13 @@ enters the bottom of the viewport.
 
 ### State & Height Definitions
 
-State tuple: `(cursor, offset, maxItems)` where `maxItems = limit` (from
-`--limit` / `ZSHIREKI_LIMIT`, default `15`) bounds the maximum number of
-visible candidates while `H_list` bounds the total rendered terminal rows.
+State tuple: `(cursor, offset)` bounded strictly by row budget `H_list` (no
+redundant item-count cap).
 
-Given available candidate list height `H_list = max(1, termHeight - 1 - footerRows)`
-(in terminal rows) and text content width `contentWidth = max(1, termWidth - 2)`:
+Given `inputRows = renderedInputRowCount()`, `avail = max(1, termHeight - inputRows)`,
+row cap `limit` (from `--limit` / `ZSHIREKI_LIMIT`, default `15`), available
+candidate list height `H_list = max(1, min(limit, avail - footerRows))` (in
+terminal rows), and text content width `contentWidth = max(1, termWidth - 2)`:
 (Non-positive terminal dimensions fall back to `80x24`; positive dimensions
 clamp only at `1` so tiny terminals never overflow.)
 
@@ -109,11 +136,10 @@ clamp only at `1` so tiny terminals never overflow.)
     row fitted to end with `… (+N lines)` (`N = rawHeight(i) - H_list` hidden
     rows).
   - Confirming (`Enter`/`Tab`) still emits the full un-truncated raw command.
-- `visibleEnd(offset)`: the exclusive index `end` (`offset < end <= len`)
-  maximizing the count of items starting at `offset` such that:
-  - `end - offset <= maxItems`, AND
-  - `sum_{i=offset}^{end-1} effHeight(i) <= H_list`.
-  Because `effHeight(offset) <= H_list` always holds, `visibleEnd(offset) >=
+- `fullEnd(offset)`: the exclusive index `end` (`offset < end <= len`)
+  maximizing the count of complete items starting at `offset` such that
+  `sum_{i=offset}^{end-1} effHeight(i) <= H_list`.
+  Because `effHeight(offset) <= H_list` always holds, `fullEnd(offset) >=
   offset + 1` whenever `len > 0`.
 
 ### Core Invariant
@@ -121,68 +147,82 @@ clamp only at `1` so tiny terminals never overflow.)
 For any non-empty filtered list (`len > 0`):
 
 ```text
-0 <= offset <= cursor < visibleEnd(offset) <= len
+0 <= offset <= cursor < fullEnd(offset) <= len
 ```
 
-### 4-Step `Reconcile()` Algorithm
+### 4-Step `Reconcile()` Algorithm & Tail Peek
 
 Executed after every filter update, cursor movement, page scroll, `Home`/`End`
 jump, or `tea.WindowSizeMsg`:
 
 ```text
-Step 1 (Clamp):
+Step 1 (Clamp & Scroll Up):
   if len == 0:
-    cursor = 0; offset = 0; return
+    cursor = 0; offset = 0; return (0, 0, 0)
   cursor = clamp(cursor, 0, len - 1)
-  offset = clamp(offset, 0, len - 1)
+  offset = min(max(0, offset), cursor)
 
-Step 2 (Scroll Up):
-  if cursor < offset:
-    offset = cursor
-
-Step 3 (Scroll Down):
-  while cursor >= visibleEnd(offset):
+Step 2 (Scroll Down):
+  if cursor - offset + 1 > H_list:
+    offset = cursor - H_list + 1
+  while offset < cursor and sum(effHeight[offset..cursor]) > H_list:
     offset++
 
-Step 4 (Backfill Slack):
-  while offset > 0 and canFit(offset - 1, len - 1, H_list, maxItems):
-    offset--
+Step 3 (Greedy Complete Window):
+  fullEnd = cursor + 1
+  while fullEnd < len and rows + effHeight(fullEnd) <= H_list:
+    rows += effHeight(fullEnd)
+    fullEnd++
+
+Step 4 (Tail Backfill Only):
+  if fullEnd == len:
+    while offset > 0 and rows + effHeight(offset - 1) <= H_list:
+      offset--
+      rows += effHeight(offset)
 ```
 
-Properties guaranteed by `Reconcile()`:
+Properties guaranteed by `Reconcile()` and `View()`:
 
 - **Zero downward-scroll sticking**: stepping `Down` / `Ctrl+R` into a tall
-  multiline item strictly increments `offset` in Step 3 until the newly focused
-  item fits completely inside `[offset, visibleEnd(offset))` (terminating at
-  latest when `offset == cursor`, since `effHeight(cursor) <= H_list`).
-- **Tight bottom fill**: Step 4 pulls `offset` upward when shrinking results
-  or growing terminal height would otherwise leave blank rows below a short
-  tail.
+  multiline item strictly increments `offset` in Step 2 until the newly focused
+  item fits completely inside `[offset, fullEnd)` (terminating at latest when
+  `offset == cursor`, since `effHeight(cursor) <= H_list`).
+- **Tail peek (zero blank gap before tall items)**: when `fullEnd < len` and
+  `remaining = H_list - rows >= 2`, `View()` renders candidate `fullEnd`
+  unfocused truncated to `remaining` rows (ending with `… (+K lines)`),
+  eliminating empty holes above 5/10/15/20-line commands.
+- **Tight bottom fill**: Step 4 runs when `fullEnd == len`, pulling `offset`
+  upward near the tail so short final pages stay full while preserving mid-list
+  slack for tail peek.
 - **Page scroll consistency**:
-  - `PageDown` reads the reconciled current window `[curOffset, curEnd)`. When
-    `curEnd < len`, it sets both `offset = curEnd` and `cursor = curEnd` before
-    calling `Reconcile()`, flipping cleanly to the next full page (Step 4
-    backfills if near the tail); when already on the final page, it moves
+  - `PageDown` reads the reconciled complete window `[curOffset, fullEnd)`. When
+    `fullEnd < len`, it sets both `offset = fullEnd` and `cursor = fullEnd`
+    before calling `Reconcile()`, bringing any tail-peeked tall entry cleanly to
+    the top without skipping it; when already on the final page, it moves
     `cursor` to `len - 1`.
   - `PageUp` walks backward from `curOffset`, accumulating `effHeight` up to
-    `H_list` (at most `maxItems` steps, at least 1 step) to compute
-    `prevOffset`, sets both `offset = prevOffset` and `cursor = prevOffset`,
-    and calls `Reconcile()` (or resets to `0` if already on the top page).
+    `H_list` (at least 1 step) to compute `prevOffset`, sets both
+    `offset = prevOffset` and `cursor = prevOffset`, and calls `Reconcile()`
+    (or resets to `0` if already on the top page).
 
 ## Adaptive Height & Footer Computation
 
-Given terminal `(termWidth, termHeight)`, filtered match count `matched`, and
-configured `--limit` (default `15`, overridable via `ZSHIREKI_LIMIT`):
+Given terminal `(termWidth, termHeight)`, filtered match count `matched`,
+rendered input rows `inputRows`, and configured `--limit` (default `15` rows,
+overridable via `ZSHIREKI_LIMIT`):
 
-1. Prompt row always consumes `1` row.
+1. Input area consumes `inputRows` (`1` for single-line queries, or
+   `min(len(prefixLines) + 1, max(1, termHeight / 2))` for multiline queries),
+   leaving `avail = max(1, termHeight - inputRows)`.
 2. Hide the footer (`footerRows = 0`) whenever ANY of the following hold:
    - `matched == 0` (no candidates to index),
    - `termHeight <= 10`,
    - `limit <= 4`, or
-   - `termHeight - 2 <= 4` (available `H_list` with a footer would be `<= 4`).
+   - `avail - 1 <= 4` (available candidate rows with a footer would be `<= 4`).
    Otherwise reserve `1` row for the dim footer (`footerRows = 1`).
-3. Candidate list row budget is `H_list = max(1, termHeight - 1 - footerRows)`,
-   and visible candidate count is simultaneously capped by `maxItems = limit`.
+3. Candidate list row budget is `H_list = max(1, min(limit, avail - footerRows))`,
+   strictly capping rendered candidate rows (including wrapped and multiline
+   lines plus any tail-peek preview) to `<= limit`.
 4. Format the 2-space indented left footer status as `<idx>/<matched>` (or
    `<idx>/<matched> · <totalHist>` when filtered), appending
    `^R/↓ next · ↵ insert · Esc keep` right-aligned only when `termWidth >= 64`

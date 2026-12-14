@@ -1,6 +1,7 @@
 package tty
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -155,5 +156,28 @@ func TestDefaultIOStreams(t *testing.T) {
 	streams := DefaultIOStreams()
 	if streams.Stdout != os.Stdout || streams.Stderr != os.Stderr {
 		t.Fatalf("DefaultIOStreams() = %+v, want os.Stdout/os.Stderr", streams)
+	}
+}
+
+func TestWindowSizeNonTTYReturnsFalse(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	if w, h, ok := WindowSize(&buf); ok || w != 0 || h != 0 {
+		t.Fatalf("WindowSize(bytes.Buffer) = (%d, %d, %v), want (0, 0, false)", w, h, ok)
+	}
+
+	f, err := os.Create(filepath.Join(t.TempDir(), "not-a-tty"))
+	if err != nil {
+		t.Fatalf("os.Create() error = %v", err)
+	}
+	defer func() {
+		if cerr := f.Close(); cerr != nil {
+			t.Errorf("f.Close() error = %v", cerr)
+		}
+	}()
+
+	if w, h, ok := WindowSize(f); ok || w != 0 || h != 0 {
+		t.Fatalf("WindowSize(regular file) = (%d, %d, %v), want (0, 0, false)", w, h, ok)
 	}
 }

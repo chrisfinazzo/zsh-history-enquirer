@@ -78,9 +78,10 @@ func TestS01_PrefillFromLBuffer(t *testing.T) {
 
 	scr := openPicker(t, s)
 	pRow := pickerPromptRow(t, scr)
-	if !scr.RowContains(pRow, "❯ docker compose") {
+	wantPromptLine := defaultPromptPrefix + "docker compose"
+	if !scr.RowContains(pRow, wantPromptLine) {
 		t.Fatalf("expected prefilled query %q on picker prompt row %d, got %q\n%s",
-			"❯ docker compose", pRow, scr.Row(pRow), scr.Dump())
+			wantPromptLine, pRow, scr.Row(pRow), scr.Dump())
 	}
 	if !scr.Contains("1/3 · 38") {
 		t.Fatalf("expected 3 docker compose matches out of 38 total, got:\n%s", scr.Dump())
@@ -137,7 +138,7 @@ func TestS01_EmptyHistoryGraceful(t *testing.T) {
 
 	s.Type("draft query")
 	s.WaitFor("typed query on empty history", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ draft query")
+		return sc.Contains(defaultPromptPrefix + "draft query")
 	})
 
 	s.SendKey(harness.KeyEsc)

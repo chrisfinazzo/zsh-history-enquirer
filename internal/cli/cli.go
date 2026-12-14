@@ -30,7 +30,7 @@ Commands:
 
 Flags:
   -f, --history-file <path>   Path to Zsh history file (default $HISTFILE or ~/.zsh_history)
-  -n, --limit <int>           Maximum visible candidates (default 15, env ZSHIREKI_LIMIT)
+  -n, --limit <int>           Maximum visible candidate rows (default 15, env ZSHIREKI_LIMIT)
       --no-color              Disable all ANSI SGR styling
       --debug                 Enable diagnostic logging to stderr
   -v, --version               Print version information and exit
@@ -38,7 +38,7 @@ Flags:
 
 Environment:
   HISTFILE         Default history file path when --history-file is omitted
-  ZSHIREKI_LIMIT   Default maximum visible candidates when --limit is omitted
+  ZSHIREKI_LIMIT   Default maximum visible candidate rows when --limit is omitted
   NO_COLOR         When set and non-empty, disables all ANSI SGR output
   ZSHIREKI_DEBUG   When set to 1, enables diagnostic logging to stderr
 `
@@ -65,7 +65,7 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 	}
 
 	historyFile := fs.StringP("history-file", "f", "", "path to Zsh history file")
-	limit := fs.IntP("limit", "n", config.DefaultLimit, "maximum visible candidates")
+	limit := fs.IntP("limit", "n", config.DefaultLimit, "maximum visible candidate rows")
 	showVersion := fs.BoolP("version", "v", false, "print version information and exit")
 	showHelp := fs.BoolP("help", "h", false, "print help message and exit")
 	noColor := fs.Bool("no-color", false, "disable ANSI SGR styling")
@@ -111,6 +111,9 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 		query = strings.Join(pos, " ")
 	}
 
+	promptSetVal, hasPromptSet := os.LookupEnv("ZSHIREKI_PROMPT_SET")
+	promptSet := hasPromptSet && promptSetVal != "" && promptSetVal != "0"
+
 	return config.Options{
 		Action:              config.ActionSearch,
 		Query:               query,
@@ -119,6 +122,8 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 		Limit:               resolvedLimit,
 		NoColor:             *noColor || os.Getenv("NO_COLOR") != "",
 		Debug:               *debug || os.Getenv("ZSHIREKI_DEBUG") == "1",
+		PromptPrefix:        os.Getenv("ZSHIREKI_PROMPT"),
+		PromptSet:           promptSet,
 	}, nil
 }
 

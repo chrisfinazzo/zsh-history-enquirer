@@ -125,7 +125,7 @@ func TestS03_DynamicResizeSIGWINCH(t *testing.T) {
 	s.Resize(10, 40)
 	scr = s.WaitFor("resized 10x40 picker", defaultTimeout, func(sc harness.Screen) bool {
 		return sc.Rows() == 10 && sc.Cols() == 40 &&
-			sc.Contains(pickerPromptGlyph) &&
+			findPickerPromptRow(sc) >= 0 &&
 			sc.FocusedRow() >= 0 &&
 			!sc.Contains("^R/↓")
 	})
@@ -137,7 +137,7 @@ func TestS03_DynamicResizeSIGWINCH(t *testing.T) {
 	s.Resize(28, 90)
 	s.WaitFor("resized 28x90 picker", defaultTimeout, func(sc harness.Screen) bool {
 		return sc.Rows() == 28 && sc.Cols() == 90 &&
-			sc.Contains(pickerPromptGlyph) &&
+			findPickerPromptRow(sc) >= 0 &&
 			sc.Contains("1/38") &&
 			sc.Contains("^R/↓ next · ↵ insert · Esc keep")
 	})

@@ -18,9 +18,11 @@ export const INTERCEPTED_CTRL_KEYS: Readonly<Record<string, string>> = {
   g: '\x07', // Ctrl+G: cancel search (prevent Find Next)
 }
 
+// @xterm/xterm@6.0.0 DomRenderer uses the primary font's box-drawing metrics;
+// Hack Nerd Font Mono with lineHeight: 1 keeps Jovial's ╭─ / ╰─ prompt connected.
 const FONT_FAMILY = [
+  '"Hack Nerd Font Mono"',
   '"JetBrains Mono Variable"',
-  '"JetBrains Mono"',
   '"PingFang SC"',
   '"Hiragino Sans GB"',
   '"Noto Sans Mono CJK SC"',
@@ -35,9 +37,11 @@ const FONT_FAMILY = [
 export async function loadTerminalFonts(): Promise<void> {
   if (!('fonts' in document))
     return
+  const sample = 'zshireki ▎ ╭─╰──➤ (๑˃̵ᴗ˂̵)و'
   await Promise.allSettled([
-    document.fonts.load('400 13px "JetBrains Mono Variable"', 'zshireki ▎ ❯ docker'),
-    document.fonts.load('600 13px "JetBrains Mono Variable"', 'zshireki ▎ ❯ docker'),
+    document.fonts.load('400 14px "Hack Nerd Font Mono"', sample),
+    document.fonts.load('700 14px "Hack Nerd Font Mono"', sample),
+    document.fonts.load('400 14px "JetBrains Mono Variable"', sample),
   ])
 }
 
@@ -45,6 +49,7 @@ export class InteractiveTerminal {
   readonly term: Terminal
   readonly fit = new FitAddon()
   state: TerminalState = 'booting'
+  errorMessage = ''
   cpus = 1
 
   readonly #container: HTMLElement
@@ -68,15 +73,16 @@ export class InteractiveTerminal {
 
     this.term = new Terminal({
       fontFamily: FONT_FAMILY,
-      fontSize: 13,
-      lineHeight: 1.05,
+      fontSize: 14,
+      lineHeight: 1,
       letterSpacing: 0,
-      fontWeight: '400',
-      fontWeightBold: '600',
+      fontWeight: 'normal',
+      fontWeightBold: 'bold',
       cursorBlink: true,
       cursorStyle: 'bar',
       cursorWidth: 2,
-      scrollback: 2000,
+      scrollback: 3000,
+      overviewRuler: { width: 7, showTopBorder: false, showBottomBorder: false },
       theme: getTerminalTheme(scheme),
       allowProposedApi: false,
     })
@@ -184,15 +190,18 @@ export class InteractiveTerminal {
     return lines.join('\n')
   }
 
-  async attach(machine: LinuxMachine): Promise<void> {
+  async attach(machine: LinuxMachine, options: { reportBootStage?: boolean, focusOnReady?: boolean } = {}): Promise<void> {
+    const { reportBootStage = true, focusOnReady = true } = options
     this.#abort.abort()
     this.#abort = new AbortController()
     const { signal } = this.#abort
 
     this.cpus = machine.cpus
+    this.errorMessage = ''
     this.state = 'booting'
     this.#onStateChange('booting')
-    setBootStage('shell', { state: 'active' })
+    if (reportBootStage)
+      setBootStage('shell', { state: 'active' })
 
     this.ensureOpen()
     this.term.reset()
@@ -229,11 +238,13 @@ export class InteractiveTerminal {
       if (signal.aborted)
         return
 
-      setBootStage('shell', { state: 'done' })
+      if (reportBootStage)
+        setBootStage('shell', { state: 'done' })
       downloadRestOfDisk()
       this.state = 'ready'
       this.#onStateChange('ready')
-      this.term.focus()
+      if (focusOnReady)
+        this.term.focus()
     }
     catch (error) {
       if (signal.aborted)
@@ -241,7 +252,9 @@ export class InteractiveTerminal {
       const message = error instanceof Error ? error.message : String(error)
       this.#pty = undefined
       invalidateLinux()
-      setBootStage('shell', { state: 'failed' })
+      if (reportBootStage)
+        setBootStage('shell', { state: 'failed' })
+      this.errorMessage = message
       this.state = 'error'
       this.#onStateChange('error', message)
     }
@@ -262,8 +275,10 @@ export class InteractiveTerminal {
         return
       this.#pty = undefined
       invalidateLinux()
+      const message = error instanceof Error ? error.message : String(error)
+      this.errorMessage = message
       this.state = 'error'
-      this.#onStateChange('error', error instanceof Error ? error.message : String(error))
+      this.#onStateChange('error', message)
     })
   }
 
@@ -281,8 +296,9 @@ export class InteractiveTerminal {
       if (end.type === 'lost') {
         this.#pty = undefined
         invalidateLinux()
+        this.errorMessage = 'Linux VM session terminated unexpectedly. Click Try again to restart.'
         this.state = 'error'
-        this.#onStateChange('error', 'Linux VM session terminated unexpectedly. Click Try again to restart.')
+        this.#onStateChange('error', this.errorMessage)
         return
       }
       this.term.writeln('\r\n\x1B[2m[shell exited — click Reset to open a fresh session]\x1B[0m')
@@ -290,12 +306,12 @@ export class InteractiveTerminal {
     catch (error) {
       if (signal.aborted)
         return
-      // Runtime worker crash or PTY stream failure (distinct from intentional Reset/dispose abort).
       this.#pty = undefined
       invalidateLinux()
-      this.state = 'error'
       const message = error instanceof Error ? error.message : String(error)
-      this.#onStateChange('error', message || 'Linux VM session crashed unexpectedly.')
+      this.errorMessage = message || 'Linux VM session crashed unexpectedly.'
+      this.state = 'error'
+      this.#onStateChange('error', this.errorMessage)
     }
   }
 }

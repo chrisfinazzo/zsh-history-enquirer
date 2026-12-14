@@ -1,0 +1,9 @@
+[user]
+	name = zshireki demo
+	email = demo@zshireki.local
+[init]
+	defaultBranch = main
+[color]
+	ui = auto
+[core]
+	quotepath = false

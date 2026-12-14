@@ -256,6 +256,8 @@ func TestParseArgsEnvVars(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("ZSHIREKI_DEBUG", "0")
 	t.Setenv("ZSHIREKI_LIMIT", "")
+	t.Setenv("ZSHIREKI_PROMPT_SET", "")
+	t.Setenv("ZSHIREKI_PROMPT", "")
 	opts, err = ParseArgs(nil, io.Discard)
 	if err != nil {
 		t.Fatalf("ParseArgs error = %v", err)
@@ -268,6 +270,42 @@ func TestParseArgsEnvVars(t *testing.T) {
 	}
 	if opts.Limit != config.DefaultLimit {
 		t.Fatalf("empty ZSHIREKI_LIMIT yielded Limit = %d, want %d", opts.Limit, config.DefaultLimit)
+	}
+	if opts.PromptSet {
+		t.Fatal("empty ZSHIREKI_PROMPT_SET must not enable opts.PromptSet")
+	}
+
+	// ZSHIREKI_PROMPT_SET=1 forwards ZSHIREKI_PROMPT verbatim (including ANSI color or empty string).
+	jovialPrompt := "\x1b[38;5;141m╰─(๑˃̵ᴗ˂̵)و \x1b[0m"
+	t.Setenv("ZSHIREKI_PROMPT_SET", "1")
+	t.Setenv("ZSHIREKI_PROMPT", jovialPrompt)
+	opts, err = ParseArgs(nil, io.Discard)
+	if err != nil {
+		t.Fatalf("ParseArgs with prompt env error = %v", err)
+	}
+	if !opts.PromptSet || opts.PromptPrefix != jovialPrompt {
+		t.Fatalf("prompt env yielded PromptSet=%v PromptPrefix=%q, want true %q", opts.PromptSet, opts.PromptPrefix, jovialPrompt)
+	}
+
+	// Empty ZSHIREKI_PROMPT with ZSHIREKI_PROMPT_SET=1 remains explicitly set.
+	t.Setenv("ZSHIREKI_PROMPT", "")
+	opts, err = ParseArgs(nil, io.Discard)
+	if err != nil {
+		t.Fatalf("ParseArgs with empty prompt env error = %v", err)
+	}
+	if !opts.PromptSet || opts.PromptPrefix != "" {
+		t.Fatalf("empty prompt env yielded PromptSet=%v PromptPrefix=%q, want true \"\"", opts.PromptSet, opts.PromptPrefix)
+	}
+
+	// ZSHIREKI_PROMPT_SET=0 disables prompt passthrough.
+	t.Setenv("ZSHIREKI_PROMPT_SET", "0")
+	t.Setenv("ZSHIREKI_PROMPT", "ignored> ")
+	opts, err = ParseArgs(nil, io.Discard)
+	if err != nil {
+		t.Fatalf("ParseArgs with ZSHIREKI_PROMPT_SET=0 error = %v", err)
+	}
+	if opts.PromptSet {
+		t.Fatal("ZSHIREKI_PROMPT_SET=0 must not enable opts.PromptSet")
 	}
 }
 

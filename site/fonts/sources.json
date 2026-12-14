@@ -1,0 +1,23 @@
+{
+  "hackNerdFontMono": {
+    "version": "3.5.1",
+    "url": "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/Hack.tar.xz",
+    "sha256": "cdd389472e10e2261520140ff1b382b4f8a226af5fd0b2735b975d31151d9c3c",
+    "files": [
+      "HackNerdFontMono-Regular.ttf",
+      "HackNerdFontMono-Bold.ttf",
+      "HackNerdFontMono-Italic.ttf",
+      "HackNerdFontMono-BoldItalic.ttf",
+      "LICENSE.md"
+    ]
+  },
+  "plusJakartaSans": {
+    "version": "5.2.5",
+    "woff2Url": "https://cdn.jsdelivr.net/npm/@fontsource-variable/plus-jakarta-sans@5.2.5/files/plus-jakarta-sans-latin-wght-normal.woff2",
+    "woff2Sha256": "1262bff0591c36094d058ab102b84ce34eb1e547e8ff00557bf8d55449e58e40",
+    "woff2File": "plus-jakarta-sans-latin-wght-normal.woff2",
+    "licenseUrl": "https://cdn.jsdelivr.net/npm/@fontsource-variable/plus-jakarta-sans@5.2.5/LICENSE",
+    "licenseSha256": "18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3",
+    "licenseFile": "PLUS-JAKARTA-SANS-LICENSE.txt"
+  }
+}

@@ -1,9 +1,10 @@
 /**
  * Boots the published images offline (no network) and records every byte range read
- * from both the distro image and data disk until Zsh emits OSC 777 `zshireki-ready`.
+ * from both the distro image and data disk until Zsh emits BOTH OSC 777 `zshireki-ready`
+ * (first Jovial prompt) and `zshireki-plugins-ready` (deferred FSH + autosuggestions).
  *
- * Requires Node >= 24 (WebAssembly JSPI).
- * Source: unkernel@0.2.0-261124-c08e977 dist/node.d.mts.
+ * Requires Node >= 24.20 (WebAssembly JSPI).
+ * Source: unkernel@0.3.0-261211-8c60aa6 dist/node.d.mts.
  */
 import type { DiskBase } from 'unkernel/node'
 import type { DiskManifest, PackedImage } from '../pack'
@@ -76,44 +77,52 @@ const distro = new TracedImage(manifest.distro, `trace:${manifest.distro.sha256}
 
 const t0 = performance.now()
 const vm = await createKernel({ distro: new BaseDisk(distro), disks: [new CowDisk(data)] })
-const pty = await vm.spawn(undefined, undefined, { cols: 100, rows: 28, user: 'root' })
+const pty = await vm.spawn(undefined, undefined, { cols: 112, rows: 28, user: 'root' })
 
 const decoder = new TextDecoder()
 let output = ''
-let readyAt = 0
+let promptReadyAt = 0
+let pluginsReadyAt = 0
 const READY_OSC = '\x1B]777;zshireki-ready\x07'
+const PLUGINS_OSC = '\x1B]777;zshireki-plugins-ready\x07'
 
 void pty.output.pipeTo(new WritableStream({
   write(bytes) {
     const text = decoder.decode(bytes, { stream: true })
     output += text
     if (text.includes('\x1B]11;?'))
-      void pty.write('\x1B]11;rgb:0d0d/0f0f/1212\x1B\\')
+      void pty.write('\x1B]11;rgb:1e1e/2020/2c2c\x1B\\')
     if (text.includes('\x1B]10;?'))
-      void pty.write('\x1B]10;rgb:e6e6/eded/f3f3\x1B\\')
+      void pty.write('\x1B]10;rgb:f2f2/f4f4/f8f8\x1B\\')
     if (/\x1B\[0?c/.test(text))
       void pty.write('\x1B[?62;22c')
     if (text.includes('\x1B[6n'))
       void pty.write('\x1B[1;1R')
-    if (!readyAt && output.includes(READY_OSC))
-      readyAt = performance.now()
+    if (!promptReadyAt && output.includes(READY_OSC))
+      promptReadyAt = performance.now()
+    if (!pluginsReadyAt && output.includes(PLUGINS_OSC))
+      pluginsReadyAt = performance.now()
   },
 })).catch(() => {})
 
 const deadline = Date.now() + Number(options['timeout-ms'])
-while (!readyAt && Date.now() < deadline)
+while ((!promptReadyAt || !pluginsReadyAt) && Date.now() < deadline)
   await new Promise(resolve => setTimeout(resolve, 20))
 
-if (!readyAt) {
-  log(`timeout waiting for zshireki-ready after ${options['timeout-ms']} ms; tail: ${JSON.stringify(output.slice(-400))}`)
+if (!promptReadyAt || !pluginsReadyAt) {
+  log(
+    `timeout waiting for prompt(${Boolean(promptReadyAt)}) and plugins(${Boolean(pluginsReadyAt)}) after ${options['timeout-ms']} ms; tail: ${JSON.stringify(output.slice(-400))}`,
+  )
   await vm.stop()
   process.exit(1)
 }
 
-await new Promise(resolve => setTimeout(resolve, 150))
+await new Promise(resolve => setTimeout(resolve, 120))
 
 const fmt = (img: TracedImage) => `${img.order.length} chunks, ${(img.readBytes / 2 ** 20).toFixed(2)} MiB`
-log(`ready in ${((readyAt - t0) / 1000).toFixed(2)} s; distro ${fmt(distro)}, data ${fmt(data)}`)
+log(
+  `prompt ready in ${((promptReadyAt - t0) / 1000).toFixed(2)} s, plugins ready in ${((pluginsReadyAt - t0) / 1000).toFixed(2)} s; distro ${fmt(distro)}, data ${fmt(data)}`,
+)
 
 const trace = (img: TracedImage) => ({ boot: img.order, reads: img.reads })
 process.stdout.write(`${JSON.stringify({ data: trace(data), distro: trace(distro) })}\n`)

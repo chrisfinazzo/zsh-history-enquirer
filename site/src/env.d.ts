@@ -13,6 +13,7 @@ interface ZshirekiDemoHandle {
   send: (data: string) => void
   type: (text: string, delayMs?: number) => Promise<void>
   runChip: (id: string) => Promise<void>
+  setTheme: (scheme: 'dark' | 'light') => void
 }
 
 interface Window {

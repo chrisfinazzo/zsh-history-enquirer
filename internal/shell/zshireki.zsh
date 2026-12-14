@@ -1,5 +1,8 @@
 # zshireki — inline Zsh history search widget
 _zshireki_widget() {
+  local last_rc=$?
+  local has_prompt_subst=0
+  [[ -o prompt_subst ]] && has_prompt_subst=1
   emulate -L zsh
 
   if (( ! $+commands[zshireki] )); then
@@ -7,8 +10,17 @@ _zshireki_widget() {
     return
   fi
 
+  local prompt_src="$PROMPT"
+  [[ -n $PREBUFFER ]] && prompt_src="${PS2:-> }"
+
+  (( has_prompt_subst )) && setopt prompt_subst
+  local expanded_prompt
+  expanded_prompt=$(() { return $1 } $last_rc; print -rnP -- "$prompt_src" 2>/dev/null; printf '\037')
+  expanded_prompt=${expanded_prompt%$'\037'}
+  local prompt_prefix="${expanded_prompt##*$'\n'}"
+
   local output rc
-  output=$(HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"; rc=$?; printf '\037'; exit $rc)
+  output=$(HISTFILE=${HISTFILE:-} ZSHIREKI_PROMPT_SET=1 ZSHIREKI_PROMPT="$prompt_prefix" zshireki -- "$LBUFFER"; rc=$?; printf '\037'; exit $rc)
   rc=$?
   output=${output%$'\037'}
   # Strip the single record-terminating newline emitted by zshireki while preserving any content whitespace/newlines.

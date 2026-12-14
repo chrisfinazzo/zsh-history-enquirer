@@ -643,7 +643,7 @@ func TestModelLongLBufferAndResizeNeverWrapInputLine(t *testing.T) {
 	if w := ansi.StringWidth(narrowInput); w > 30 {
 		t.Fatalf("resized input line width = %d exceeds 30: %q", w, narrowInput)
 	}
-	if v := m.View(); v.Cursor == nil || v.Cursor.X < promptCellWidth || v.Cursor.X >= 30 {
+	if v := m.View(); v.Cursor == nil || v.Cursor.X < ansi.StringWidth(promptGlyph) || v.Cursor.X >= 30 {
 		t.Fatalf("resized cursor out of bounds: %+v", v.Cursor)
 	}
 }
@@ -728,4 +728,428 @@ func TestModelColoredModeRendersFocusGutterAndStyles(t *testing.T) {
 	if !strings.Contains(content, gutterFocusedText) {
 		t.Fatalf("colored mode view missing focus gutter %q:\n%s", gutterFocusedText, content)
 	}
+}
+
+func TestModelRealPromptPassthroughAndNoColorStripping(t *testing.T) {
+	t.Parallel()
+
+	jovialColor := "\x1b[38;5;141m╰─(๑˃̵ᴗ˂̵)و \x1b[0m"
+	jovialPlain := "╰─(๑˃̵ᴗ˂̵)و "
+
+	t.Run("colored Jovial 256-color prompt preserved verbatim with accurate cursor X", func(t *testing.T) {
+		t.Parallel()
+
+		opts := config.Options{
+			Query:        "git",
+			Limit:        15,
+			NoColor:      false,
+			PromptSet:    true,
+			PromptPrefix: "\x1b]133;A\x07" + jovialColor + "\x1b]133;B\x07",
+		}
+		m := newTestModel(sampleEntries(), opts)
+		m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 20})
+
+		v := m.View()
+		firstLine := strings.Split(v.Content, "\n")[0]
+		if !strings.HasPrefix(firstLine, jovialColor) {
+			t.Fatalf("first line %q does not preserve colored Jovial prompt %q", firstLine, jovialColor)
+		}
+		if strings.Contains(firstLine, "\x1b]133;") {
+			t.Fatalf("OSC 133 semantic markers leaked into prompt line: %q", firstLine)
+		}
+		if got := ansi.Strip(firstLine); got != jovialPlain+"git" {
+			t.Fatalf("stripped first line = %q, want %q", got, jovialPlain+"git")
+		}
+		wantX := ansi.StringWidth(jovialPlain) + len("git")
+		if v.Cursor == nil || v.Cursor.Y != 0 || v.Cursor.X != wantX {
+			t.Fatalf("cursor = %+v, want (%d, 0)", v.Cursor, wantX)
+		}
+	})
+
+	t.Run("NO_COLOR strips all SGR bytes from real prompt", func(t *testing.T) {
+		t.Parallel()
+
+		opts := config.Options{
+			Query:        "docker",
+			Limit:        15,
+			NoColor:      true,
+			PromptSet:    true,
+			PromptPrefix: jovialColor,
+		}
+		m := newTestModel(sampleEntries(), opts)
+		m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 20})
+
+		v := m.View()
+		if strings.Contains(v.Content, "\x1b[") {
+			t.Fatalf("NO_COLOR with colored prompt emitted ANSI SGR:\n%q", v.Content)
+		}
+		firstLine := strings.Split(v.Content, "\n")[0]
+		if firstLine != jovialPlain+"docker" {
+			t.Fatalf("first line = %q, want %q", firstLine, jovialPlain+"docker")
+		}
+	})
+
+	t.Run("explicit empty prompt does not fall back to default glyph", func(t *testing.T) {
+		t.Parallel()
+
+		opts := config.Options{
+			Query:        "echo",
+			Limit:        15,
+			NoColor:      true,
+			PromptSet:    true,
+			PromptPrefix: "",
+		}
+		m := newTestModel(sampleEntries(), opts)
+		m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 20})
+
+		v := m.View()
+		firstLine := strings.Split(v.Content, "\n")[0]
+		if firstLine != "echo" {
+			t.Fatalf("empty prompt first line = %q, want %q", firstLine, "echo")
+		}
+		if v.Cursor == nil || v.Cursor.X != 4 || v.Cursor.Y != 0 {
+			t.Fatalf("empty prompt cursor = %+v, want (4, 0)", v.Cursor)
+		}
+	})
+
+	t.Run("long user prompt clamps cleanly on narrow terminal", func(t *testing.T) {
+		t.Parallel()
+
+		opts := config.Options{
+			Query:        "git",
+			Limit:        15,
+			NoColor:      false,
+			PromptSet:    true,
+			PromptPrefix: "\x1b[36mzshireki\x1b[39m ~/very/long/workspace/path ❯ ",
+		}
+		m := newTestModel(sampleEntries(), opts)
+		m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 16, Height: 14})
+
+		v := m.View()
+		firstLine := strings.Split(v.Content, "\n")[0]
+		if w := ansi.StringWidth(firstLine); w > 16 {
+			t.Fatalf("narrow prompt line width = %d exceeds 16: %q", w, firstLine)
+		}
+		if v.Cursor == nil || v.Cursor.X >= 16 {
+			t.Fatalf("narrow prompt cursor out of bounds: %+v", v.Cursor)
+		}
+	})
+}
+
+func TestModelMultilineLBufferPreservedEditAndBackspaceJoin(t *testing.T) {
+	t.Parallel()
+
+	entries := []history.Entry{
+		{Command: "curl -s https://api.example.com | jq '.items'"},
+		{Command: "echo other"},
+	}
+
+	t.Run("2-line LBUFFER preserves multiline layout, cursor Y, active editing, and backspace join", func(t *testing.T) {
+		t.Parallel()
+
+		prompt := "zshireki ~/workspace ❯ "
+		opts := config.Options{
+			Query:        "curl\n  jq",
+			Limit:        15,
+			NoColor:      true,
+			PromptSet:    true,
+			PromptPrefix: prompt,
+		}
+		m := newTestModel(entries, opts)
+		m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 20})
+
+		v := m.View()
+		lines := strings.Split(v.Content, "\n")
+		if lines[0] != prompt+"curl" {
+			t.Fatalf("row 0 = %q, want %q", lines[0], prompt+"curl")
+		}
+		if lines[1] != "  jq" {
+			t.Fatalf("row 1 = %q, want %q (active line without extra prompt)", lines[1], "  jq")
+		}
+		// Hardware cursor sits on row 1, col 4 (end of "  jq").
+		if v.Cursor == nil || v.Cursor.Y != 1 || v.Cursor.X != 4 {
+			t.Fatalf("multiline cursor = %+v, want (4, 1)", v.Cursor)
+		}
+		// Filter splits on whitespace & newline -> matches "curl ... jq".
+		if len(m.state.matches) != 1 || !strings.Contains(m.state.matches[0].Command, "curl") {
+			t.Fatalf("multiline filter matches = %+v, want curl+jq entry", m.state.matches)
+		}
+
+		// Edit active line and verify multiline cancel preserves both lines.
+		mEdited := typeRunes(t, m, " .")
+		mEdited, _ = updateModel(t, mEdited, tea.KeyPressMsg{Code: tea.KeyEscape})
+		if res := mEdited.Result(); res.Confirmed || res.Text != "curl\n  jq ." {
+			t.Fatalf("edited multiline cancel = %+v, want unconfirmed %q", res, "curl\n  jq .")
+		}
+
+		// Move cursor to col 0 of active line (Ctrl+A) and press Backspace to join lines.
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+
+		if len(m.state.prefixLines) != 0 {
+			t.Fatalf("prefixLines after join = %v, want empty", m.state.prefixLines)
+		}
+		if got := m.currentQuery(); got != "curl  jq" {
+			t.Fatalf("joined query = %q, want %q", got, "curl  jq")
+		}
+		if pos := m.state.input.Position(); pos != len("curl") {
+			t.Fatalf("cursor position after join = %d, want %d", pos, len("curl"))
+		}
+
+		vAfter := m.View()
+		row0 := strings.Split(vAfter.Content, "\n")[0]
+		if row0 != prompt+"curl  jq" {
+			t.Fatalf("row 0 after join = %q, want %q (prompt restored)", row0, prompt+"curl  jq")
+		}
+		wantX := ansi.StringWidth(prompt) + len("curl")
+		if vAfter.Cursor == nil || vAfter.Cursor.Y != 0 || vAfter.Cursor.X != wantX {
+			t.Fatalf("cursor after join = %+v, want (%d, 0)", vAfter.Cursor, wantX)
+		}
+	})
+
+	t.Run("3-line LBUFFER joins progressively and preserves CJK join offset", func(t *testing.T) {
+		t.Parallel()
+
+		opts := config.Options{
+			Query:        "line1\n中文前缀\n  tail",
+			Limit:        15,
+			NoColor:      true,
+			PromptSet:    true,
+			PromptPrefix: "P> ",
+		}
+		m := newTestModel(entries, opts)
+		m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 20})
+
+		v := m.View()
+		lines := strings.Split(v.Content, "\n")
+		if lines[0] != "P> line1" || lines[1] != "中文前缀" || lines[2] != "  tail" {
+			t.Fatalf("3-line input lines = %q", lines[:3])
+		}
+		if v.Cursor == nil || v.Cursor.Y != 2 || v.Cursor.X != 6 {
+			t.Fatalf("3-line cursor = %+v, want (6, 2)", v.Cursor)
+		}
+
+		// Ctrl+A + Ctrl+H joins active line onto "中文前缀", leaving 1 prefix line.
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
+		if len(m.state.prefixLines) != 1 || m.state.prefixLines[0] != "line1" {
+			t.Fatalf("prefixLines after first join = %v, want [line1]", m.state.prefixLines)
+		}
+		if got := m.state.input.Value(); got != "中文前缀  tail" {
+			t.Fatalf("active line after first join = %q, want %q", got, "中文前缀  tail")
+		}
+		if pos := m.state.input.Position(); pos != 4 {
+			t.Fatalf("CJK join rune pos = %d, want 4", pos)
+		}
+		vMid := m.View()
+		// 4 CJK runes = 8 display cells on row 1.
+		if vMid.Cursor == nil || vMid.Cursor.Y != 1 || vMid.Cursor.X != 8 {
+			t.Fatalf("CJK join cursor = %+v, want (8, 1)", vMid.Cursor)
+		}
+	})
+
+	t.Run("very tall multiline LBUFFER caps input area to half terminal height", func(t *testing.T) {
+		t.Parallel()
+
+		var b strings.Builder
+		for i := 1; i <= 18; i++ {
+			if i > 1 {
+				b.WriteByte('\n')
+			}
+			fmt.Fprintf(&b, "lbuf_%02d", i)
+		}
+		m := newTestModel(sampleEntries(), config.Options{
+			Query:        b.String(),
+			Limit:        15,
+			NoColor:      true,
+			PromptSet:    true,
+			PromptPrefix: "P> ",
+		})
+		m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+
+		v := m.View()
+		lines := strings.Split(v.Content, "\n")
+		if len(lines) > 24 {
+			t.Fatalf("rendered %d lines, exceeds terminal height 24", len(lines))
+		}
+		// maxInputRows = 24/2 = 12 -> cursor sits on row 11 (the active line lbuf_18).
+		if v.Cursor == nil || v.Cursor.Y != 11 {
+			t.Fatalf("capped tall LBUFFER cursor = %+v, want Y=11", v.Cursor)
+		}
+		if lines[11] != "lbuf_18" {
+			t.Fatalf("active line at row 11 = %q, want lbuf_18", lines[11])
+		}
+		// Candidate area (here "(no matches)") must still appear immediately below.
+		if !strings.Contains(lines[12], noMatchesText) {
+			t.Fatalf("row 12 = %q, want candidate/no-matches row visible below capped input", lines[12])
+		}
+	})
+}
+
+func TestModelDefaultLimitCapsCandidateAreaTo15RowsOnLargeTerminal(t *testing.T) {
+	t.Parallel()
+
+	entries := make([]history.Entry, 50)
+	for i := range entries {
+		entries[i] = history.Entry{Command: fmt.Sprintf("echo item-%02d", i)}
+	}
+
+	m := newTestModel(entries, config.Options{Limit: config.DefaultLimit, NoColor: true})
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	lines := strings.Split(m.View().Content, "\n")
+	// 1 input row + 15 candidate rows + 1 footer row = 17 total lines (NOT 28!).
+	if len(lines) != 17 {
+		t.Fatalf("30x100 default limit rendered %d lines, want 17 (1 input + 15 candidate rows + 1 footer)\n%s",
+			len(lines), m.View().Content)
+	}
+	if !strings.Contains(lines[len(lines)-1], "1/50") {
+		t.Fatalf("last line %q missing footer counter 1/50", lines[len(lines)-1])
+	}
+	if !strings.Contains(lines[15], "item-14") || strings.Contains(m.View().Content, "item-15") {
+		t.Fatalf("candidate rows did not cap cleanly at 15 rows:\n%s", m.View().Content)
+	}
+}
+
+func TestModelMixedLongAndMultilineScrollingTailPeekAndFullConfirm(t *testing.T) {
+	t.Parallel()
+
+	makeMultiline := func(tag string, n int) string {
+		var b strings.Builder
+		for i := 1; i <= n; i++ {
+			if i > 1 {
+				b.WriteByte('\n')
+			}
+			fmt.Fprintf(&b, "echo %s_L%02d", tag, i)
+		}
+		return b.String()
+	}
+
+	longSingle := "echo LONG220_START_" + strings.Repeat("abcdefghij_", 20) + "LONG220_END" // >240 chars -> 3 wrapped rows at width 100
+	cmd2Line := makeMultiline("TWO", 2)
+	cmd20Line := makeMultiline("TWENTY", 20)
+	cmd5Line := makeMultiline("FIVE", 5)
+	cmd10Line := makeMultiline("TEN", 10)
+	cmd15Line := makeMultiline("FIFTEEN", 15)
+	cmdTail := "echo FINAL_SHORT_ITEM"
+
+	entries := []history.Entry{
+		{Command: cmd2Line},   // 0: 2 rows
+		{Command: cmd20Line},  // 1: 20 rows (clamped to 15 focused, peeked at 13 when idx 0 focused)
+		{Command: longSingle}, // 2: 240+ chars (~3 wrapped rows)
+		{Command: cmd5Line},   // 3: 5 rows
+		{Command: cmd10Line},  // 4: 10 rows
+		{Command: cmd15Line},  // 5: 15 rows
+		{Command: cmdTail},    // 6: 1 row
+	}
+
+	m := newTestModel(entries, config.Options{Limit: config.DefaultLimit, NoColor: true})
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	assertFrameBounds := func(step string, cur Model) []string {
+		t.Helper()
+		lines := strings.Split(cur.View().Content, "\n")
+		// 1 input + at most 15 candidate rows + 1 footer = at most 17 lines.
+		if len(lines) > 17 {
+			t.Fatalf("%s: rendered %d lines (> 17 for 15-row candidate cap)\n%s", step, len(lines), cur.View().Content)
+		}
+		for i, line := range lines {
+			if w := ansi.StringWidth(line); w > 100 {
+				t.Fatalf("%s: line %d width %d > 100: %q", step, i, w, line)
+			}
+		}
+		return lines
+	}
+
+	// 1. Initial frame: item 0 (2 rows, focused) + Tail Peek of item 1 (13 rows ending with "… (+7 lines)") = 15 candidate rows.
+	lines := assertFrameBounds("initial", m)
+	if len(lines) != 17 {
+		t.Fatalf("initial frame expected 17 lines (2 focused + 13 peeked + input + footer), got %d:\n%s",
+			len(lines), m.View().Content)
+	}
+	if !strings.HasPrefix(lines[1], gutterFocusedText+"echo TWO_L01") ||
+		!strings.HasPrefix(lines[2], gutterFocusedText+"echo TWO_L02") {
+		t.Fatalf("focused 2-line item missing on rows 1..2:\n%s", m.View().Content)
+	}
+	if !strings.HasPrefix(lines[3], gutterUnfocusedText+"echo TWENTY_L01") {
+		t.Fatalf("tail peek of 20-line item missing on row 3:\n%s", m.View().Content)
+	}
+	if !strings.HasPrefix(lines[15], gutterUnfocusedText) || !strings.Contains(lines[15], "… (+7 lines)") {
+		t.Fatalf("tail peek row 15 missing unfocused '… (+7 lines)': %q", lines[15])
+	}
+
+	// 2. Step Down onto the 20-line item: fills all 15 candidate rows with focus gutter + truncation suffix,
+	//    and pressing Enter confirms the COMPLETE untruncated 20-line command.
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if m.state.vp.Cursor != 1 {
+		t.Fatalf("after Down #1 cursor = %d, want 1", m.state.vp.Cursor)
+	}
+	lines = assertFrameBounds("focus 20-line", m)
+	if len(lines) != 17 {
+		t.Fatalf("20-line focused expected 17 lines, got %d:\n%s", len(lines), m.View().Content)
+	}
+	for r := 1; r <= 15; r++ {
+		if !strings.HasPrefix(lines[r], gutterFocusedText) {
+			t.Fatalf("20-line focused row %d missing focus gutter: %q", r, lines[r])
+		}
+	}
+	if !strings.Contains(lines[15], "… (+5 lines)") {
+		t.Fatalf("20-line focused row 15 missing truncation suffix '… (+5 lines)': %q", lines[15])
+	}
+
+	// Fork a copy and confirm with Enter -> full 20 lines intact.
+	mConfirm, _ := updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if res := mConfirm.Result(); !res.Confirmed || res.Text != cmd20Line {
+		t.Fatalf("Enter on truncated 20-line item = confirmed:%v len:%d, want confirmed:true len:%d",
+			res.Confirmed, len(res.Text), len(cmd20Line))
+	}
+
+	// 3. Continue pressing Down across 220+ char wrapped line, 5-line, 10-line, 15-line, and tail item — zero stalls.
+	for want := 2; want < len(entries); want++ {
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+		if m.state.vp.Cursor != want {
+			t.Fatalf("Down step to %d stalled at %d", want, m.state.vp.Cursor)
+		}
+		assertFrameBounds(fmt.Sprintf("down-%d", want), m)
+	}
+	// Verify wrapped 220+ char command is intact on Up traversal.
+	for want := len(entries) - 2; want >= 0; want-- {
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+		if m.state.vp.Cursor != want {
+			t.Fatalf("Up step to %d stalled at %d", want, m.state.vp.Cursor)
+		}
+		curLines := assertFrameBounds(fmt.Sprintf("up-%d", want), m)
+		if want == 2 {
+			joined := strings.Join(curLines, "")
+			if !strings.Contains(joined, "LONG220_START_") || !strings.Contains(joined, "LONG220_END") {
+				t.Fatalf("220+ char command clipped instead of wrapping:\n%s", m.View().Content)
+			}
+		}
+	}
+
+	// 4. PageDown from initial state (item 0 + peeked item 1) lands directly on item 1 (never skips peeked entry).
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyPgDown})
+	if m.state.vp.Cursor != 1 {
+		t.Fatalf("PageDown from peeked state landed on %d, want 1", m.state.vp.Cursor)
+	}
+	assertFrameBounds("pgdown-1", m)
+
+	// End jumps to final item, Home jumps back to 0.
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEnd})
+	if m.state.vp.Cursor != len(entries)-1 {
+		t.Fatalf("End landed on %d, want %d", m.state.vp.Cursor, len(entries)-1)
+	}
+	assertFrameBounds("end", m)
+
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+	if m.state.vp.Cursor >= len(entries)-1 {
+		t.Fatalf("PageUp from End failed to move up: cursor=%d", m.state.vp.Cursor)
+	}
+	assertFrameBounds("pgup", m)
+
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyHome})
+	if m.state.vp.Cursor != 0 || m.state.vp.Offset != 0 {
+		t.Fatalf("Home landed on cursor=%d offset=%d, want 0, 0", m.state.vp.Cursor, m.state.vp.Offset)
+	}
+	assertFrameBounds("home", m)
 }

@@ -1,5 +1,17 @@
 services:
-  api:
-    image: ghcr.io/example/api:2.4.1
+  api-gateway:
+    image: ghcr.io/example/api-gateway:2.8.4
+    ports:
+      - "8443:8443"
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: info
   worker:
-    image: ghcr.io/example/worker:2.4.1
+    image: ghcr.io/example/worker:2.8.4
+    environment:
+      APP_ENV: production
+      QUEUE_CONCURRENCY: "16"
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: billing

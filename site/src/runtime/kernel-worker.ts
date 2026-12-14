@@ -5,9 +5,9 @@ import { createKernel } from 'unkernel/web'
 import { decodeChunk, openImageDisks } from './disk'
 
 /**
- * Dedicated Web Worker running unkernel 0.2.0 with 4-CPU SMP (2 CPUs on mobile)
+ * Dedicated Web Worker running unkernel 0.3.0 with 4-CPU SMP (2 CPUs on mobile)
  * and custom chunked + boot-bundled Alpine/kwdata disks.
- * Source: unkernel@0.2.0-261124-c08e977 dist/web.d.mts.
+ * Source: unkernel@0.3.0-261211-8c60aa6 dist/web.d.mts.
  */
 const scope = self as unknown as DedicatedWorkerGlobalScope
 

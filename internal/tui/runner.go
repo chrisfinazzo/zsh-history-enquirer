@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
+	"strconv"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -51,6 +53,15 @@ func (r *programRunner) Run(ctx context.Context, entries []history.Entry, opts c
 		}
 	}()
 
+	termWidth, termHeight := resolveTermSize(sess)
+	upRows := initialCursorUpRows(opts, termWidth, termHeight)
+	if upRows > 0 && sess.Out != nil {
+		// Move up from ZLE's active cursor line to row 0 of multiline $LBUFFER
+		// so Bubble Tea anchors inline over the full multiline buffer without
+		// touching any lines above (such as multiline prompt headers).
+		fmt.Fprintf(sess.Out, "\x1b[%dA\r", upRows)
+	}
+
 	model := NewModel(entries, opts, r.matcher, r.hl)
 	progOpts := []tea.ProgramOption{
 		tea.WithInput(sess.In),
@@ -65,11 +76,20 @@ func (r *programRunner) Run(ctx context.Context, entries []history.Entry, opts c
 	finalModel, err := program.Run()
 	if err != nil {
 		// On abnormal termination (e.g. SIGTERM), Bubble Tea skips the quitting
-		// frame; issue a fallback erase-below so no widget lines remain behind.
+		// frame; issue a fallback erase-below so no widget lines remain behind,
+		// then restore the cursor to ZLE's original row.
 		if sess.Out != nil {
 			fmt.Fprint(sess.Out, fallbackEraseSeq)
+			if upRows > 0 {
+				fmt.Fprintf(sess.Out, "\x1b[%dB", upRows)
+			}
 		}
 		return Result{}, fmt.Errorf("run tui: %w", err)
+	}
+
+	// Restore physical cursor down to the row ZLE expects before zle .redisplay.
+	if upRows > 0 && sess.Out != nil {
+		fmt.Fprintf(sess.Out, "\x1b[%dB", upRows)
 	}
 
 	final, ok := finalModel.(Model)
@@ -77,4 +97,27 @@ func (r *programRunner) Run(ctx context.Context, entries []history.Entry, opts c
 		return Result{}, fmt.Errorf("unexpected tea model type %T", finalModel)
 	}
 	return final.Result(), nil
+}
+
+func resolveTermSize(sess *tty.Session) (width, height int) {
+	if sess != nil {
+		if sess.Size != nil {
+			if w, h, ok := sess.Size(); ok && w > 0 && h > 0 {
+				return w, h
+			}
+		}
+		if w, h, ok := tty.WindowSize(sess.Out); ok && w > 0 && h > 0 {
+			return w, h
+		}
+	}
+
+	width = defaultTermWidth
+	height = defaultTermHeight
+	if c, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && c > 0 {
+		width = c
+	}
+	if l, err := strconv.Atoi(os.Getenv("LINES")); err == nil && l > 0 {
+		height = l
+	}
+	return width, height
 }

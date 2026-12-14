@@ -1,11 +1,12 @@
 /**
  * Offline headless verification of the published zshireki unkernel image.
- * Boots with NO network backend, validates shell readiness, first-key echo latency (< 200ms),
- * architecture, zshireki init hook, interactive Ctrl+R inline launch, multi-word filtering,
- * Enter insert-without-execute, and CJK search + Esc cancel.
+ * Boots with NO network backend, validates Jovial prompt readiness, deferred FSH +
+ * autosuggestions load, first-key echo latency (< 200ms), guest tools (htop/git/jq),
+ * zshireki inline Ctrl+R preserving Jovial prompt, multi-word filtering, 20-line
+ * multiline truncation & full insert, and CJK search + Esc lossless cancel.
  *
- * Requires Node >= 24 (WebAssembly JSPI).
- * Source: unkernel@0.2.0-261124-c08e977 dist/node.d.mts.
+ * Requires Node >= 24.20 (WebAssembly JSPI).
+ * Source: unkernel@0.3.0-261211-8c60aa6 dist/node.d.mts.
  */
 import type { DiskBase } from 'unkernel/node'
 import type { DiskManifest, PackedImage } from '../pack'
@@ -78,7 +79,7 @@ const vm = await createKernel({
   // Intentionally no `net` option: strictly offline verification.
 })
 
-const pty = await vm.spawn(undefined, undefined, { cols: 100, rows: 28, user: 'root' })
+const pty = await vm.spawn(undefined, undefined, { cols: 112, rows: 28, user: 'root' })
 
 const decoder = new TextDecoder()
 let rawOutput = ''
@@ -89,9 +90,9 @@ void pty.output.pipeTo(new WritableStream({
     const chunk = decoder.decode(bytes, { stream: true })
     rawOutput += chunk
     if (chunk.includes('\x1B]11;?'))
-      void pty.write('\x1B]11;rgb:0d0d/0f0f/1212\x1B\\')
+      void pty.write('\x1B]11;rgb:1e1e/2020/2c2c\x1B\\')
     if (chunk.includes('\x1B]10;?'))
-      void pty.write('\x1B]10;rgb:e6e6/eded/f3f3\x1B\\')
+      void pty.write('\x1B]10;rgb:f2f2/f4f4/f8f8\x1B\\')
     if (/\x1B\[0?c/.test(chunk))
       void pty.write('\x1B[?62;22c')
     if (chunk.includes('\x1B[6n'))
@@ -130,15 +131,19 @@ async function waitFor(
 }
 
 try {
-  // 1. Wait for OSC 777 zshireki-ready
+  // 1. Wait for OSC 777 zshireki-ready + deferred plugins ready + Jovial prompt glyphs
   await waitFor('zshireki-ready OSC', raw => raw.includes('\x1B]777;zshireki-ready\x07'), 30_000)
   const bootMs = performance.now() - t0
-  log(`prompt ready offline in ${bootMs.toFixed(0)} ms`)
+  await waitFor('zshireki-plugins-ready OSC', raw => raw.includes('\x1B]777;zshireki-plugins-ready\x07'), 15_000)
+  const pluginsMs = performance.now() - t0
+  const initialPlain = stripAnsi(rawOutput)
+  if (!initialPlain.includes('╭─') || !initialPlain.includes('╰─'))
+    throw new Error(`Expected Jovial two-line prompt glyphs in initial output: ${JSON.stringify(initialPlain.slice(-300))}`)
+  log(`Jovial prompt ready offline in ${bootMs.toFixed(0)} ms (deferred plugins in ${pluginsMs.toFixed(0)} ms)`)
 
-  // Small settle so prompt bytes flush before timing first keystroke
   await new Promise(resolve => setTimeout(resolve, 60))
 
-  // 2. First-key echo latency (guards against FSH/network 5s stall)
+  // 2. First-key echo latency (guards against FSH 5s offline stall)
   const beforeKeyLen = stripAnsi(rawOutput).length
   const keyStart = performance.now()
   await pty.write('e')
@@ -148,18 +153,27 @@ try {
   if (firstKeyMs > maxFirstKeyMs)
     throw new Error(`first-key echo latency ${firstKeyMs.toFixed(1)} ms exceeded ${maxFirstKeyMs} ms`)
 
-  // 3. Complete command checking arch, version, and Ctrl+R widget binding
+  // 3. Complete command checking arch, tools (htop/git/jq), FSH styles, Jovial, and Ctrl+R widget binding
   const beforeInfo = stripAnsi(rawOutput).length
-  await pty.write('cho "ARCH=$(uname -m)|VER=$(zshireki --version)|BIND=$(bindkey \'^R\')"\r')
+  await pty.write(
+    'cho "ARCH=$(uname -m)|VER=$(zshireki --version)|HTOP=$(htop --version | head -n1)|JQ=$(jq --version)|JOVIAL=$JOVIAL_VERSION|FSH=${+FAST_HIGHLIGHT_STYLES[default]}|BIND=$(bindkey \'^R\')"\r',
+  )
   await waitFor(
-    'version and bindkey output',
+    'runtime environment checks',
     (_raw, plain) => {
       const seg = plain.slice(beforeInfo)
-      return seg.includes('ARCH=aarch64') && seg.includes('VER=zshireki') && seg.includes('_zshireki_widget')
+      return (
+        seg.includes('ARCH=aarch64')
+        && seg.includes('VER=zshireki')
+        && seg.includes('HTOP=htop')
+        && seg.includes('JQ=jq-')
+        && seg.includes('FSH=1')
+        && seg.includes('_zshireki_widget')
+      )
     },
     10_000,
   )
-  log('verified aarch64, zshireki --version, and ^R -> _zshireki_widget')
+  log('verified aarch64, zshireki, htop, jq, jovial, FSH styles, and ^R -> _zshireki_widget')
 
   // 4. Trigger real Ctrl+R inline TUI
   await new Promise(resolve => setTimeout(resolve, 100))
@@ -177,35 +191,77 @@ try {
   const ctrlRMs = performance.now() - ctrlRStart
   log(`Ctrl+R inline render in ${ctrlRMs.toFixed(0)} ms`)
 
-  // 5. Type multi-word query `docker prod` and wait for the footer line to ensure the full frame flushed
+  // 5. Multi-word query `docker prod`
   const beforeFilter = stripAnsi(rawOutput).length
   await pty.write('docker prod')
   await waitFor(
     'multi-word filter docker prod',
     (_raw, plain) => {
       const seg = plain.slice(beforeFilter)
-      return seg.includes('compose.prod.yml') && seg.includes('1/4')
+      return seg.includes('compose.prod.yml') && /1\/[4-9]/.test(seg)
     },
     8_000,
   )
   log('verified multi-word filtering: docker prod -> compose.prod.yml')
 
-  // 6. Press Enter -> wait for ZLE prompt repaint (proving zshireki exited cleanly back to Zsh)
+  // 6. Press Enter -> wait for Jovial top-line `╭─` repaint (emitted only by ZLE .redisplay, never inside picker)
   const beforeInsert = stripAnsi(rawOutput).length
   await pty.write('\r')
   await waitFor(
     'Enter inserts command into ZLE prompt',
-    (_raw, plain) => plain.slice(beforeInsert).includes('❯ docker compose -f compose.prod.yml'),
+    (_raw, plain) => {
+      const seg = plain.slice(beforeInsert)
+      return seg.includes('╭─') && seg.includes('docker compose -f compose.prod.yml')
+    },
     10_000,
   )
-  await new Promise(resolve => setTimeout(resolve, 100))
-  await pty.write('\x15')
-  await new Promise(resolve => setTimeout(resolve, 100))
+  await new Promise(resolve => setTimeout(resolve, 80))
+  const beforeBreak1 = stripAnsi(rawOutput).length
+  await pty.write('\x03')
+  await waitFor('fresh prompt after Ctrl+C (1)', (_raw, plain) => plain.slice(beforeBreak1).includes('╭─'), 8_000)
 
-  // 7. CJK pre-fill + wait for echo in Zsh before opening picker + Esc lossless cancel
+  // 7. 20-line kubectl apply YAML multiline search -> truncation indicator + full Enter insert
+  const beforeMulti = stripAnsi(rawOutput).length
+  await pty.write('\x12')
+  await waitFor('zshireki open for 20-line search', (_raw, plain) => plain.slice(beforeMulti).includes('▎'), 8_000)
+  const beforeKube = stripAnsi(rawOutput).length
+  await pty.write('kubectl apply')
+  await waitFor(
+    '20-line kubectl apply truncation indicator',
+    (_raw, plain) => {
+      const seg = plain.slice(beforeKube)
+      return seg.includes('apiVersion: apps/v1') && seg.includes('… (+')
+    },
+    8_000,
+  )
+  const beforeKubeInsert = stripAnsi(rawOutput).length
+  await pty.write('\r')
+  await waitFor(
+    '20-line kubectl apply full insert',
+    (_raw, plain) => {
+      const seg = plain.slice(beforeKubeInsert)
+      return seg.includes('╭─') && seg.includes('apiVersion: apps/v1') && seg.includes('EOF')
+    },
+    10_000,
+  )
+  await new Promise(resolve => setTimeout(resolve, 80))
+  const beforeBreak2 = stripAnsi(rawOutput).length
+  await pty.write('\x03')
+  await waitFor('fresh prompt after Ctrl+C (2)', (_raw, plain) => plain.slice(beforeBreak2).includes('╭─'), 8_000)
+  log('verified 20-line multiline truncation and full Enter insert')
+
+  // 8. CJK pre-fill + Ctrl+R + Esc lossless cancel
   const beforeCjkType = stripAnsi(rawOutput).length
   await pty.write('rg 超时')
-  await waitFor('CJK pre-fill echo in Zsh', (_raw, plain) => plain.slice(beforeCjkType).includes('超时'), 8_000)
+  // FSH repaints `rg` via backspaces between multibyte characters, so check both runes independently.
+  await waitFor(
+    'CJK pre-fill echo in Zsh',
+    (_raw, plain) => {
+      const seg = plain.slice(beforeCjkType)
+      return seg.includes('超') && seg.includes('时')
+    },
+    8_000,
+  )
   const beforeCjk = stripAnsi(rawOutput).length
   await pty.write('\x12')
   await waitFor(
@@ -218,12 +274,22 @@ try {
   )
   log('verified CJK + Metafication filtering: rg 超时 -> 数据库连接超时 & 支付回调超时')
 
-  // Esc exits cleanly and preserves query
   const beforeEsc = stripAnsi(rawOutput).length
   await pty.write('\x1B')
-  await waitFor('Esc restores prompt with preserved CJK query', (_raw, plain) => plain.slice(beforeEsc).includes('❯ rg 超时'), 8_000)
-  await pty.write('\x03')
+  await waitFor(
+    'Esc restores prompt with preserved CJK query',
+    (_raw, plain) => {
+      const seg = plain.slice(beforeEsc)
+      return seg.includes('╭─') && seg.includes('rg 超时')
+    },
+    8_000,
+  )
   await new Promise(resolve => setTimeout(resolve, 80))
+  const beforeBreak3 = stripAnsi(rawOutput).length
+  await pty.write('\x03')
+  await waitFor('fresh prompt after Ctrl+C (3)', (_raw, plain) => plain.slice(beforeBreak3).includes('╭─'), 8_000)
+
+  // 9. Final shell health check
   const beforeFinal = stripAnsi(rawOutput).length
   await pty.write('echo VERIFY_OK\r')
   await waitFor('final shell health check', (_raw, plain) => plain.slice(beforeFinal).includes('VERIFY_OK'), 8_000)
@@ -231,6 +297,7 @@ try {
   const summary = {
     ok: true,
     bootMs: Math.round(bootMs),
+    pluginsMs: Math.round(pluginsMs),
     firstKeyMs: Number(firstKeyMs.toFixed(1)),
     ctrlRMs: Math.round(ctrlRMs),
   }

@@ -229,7 +229,10 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 	})
 
 	// Wait until the initial Zsh prompt line has rendered and stabilized.
-	readyNeedle := promptReadyNeedle(opts.Prompt)
+	readyNeedle := opts.PromptReadyNeedle
+	if readyNeedle == "" {
+		readyNeedle = promptReadyNeedle(opts.Prompt)
+	}
 	s.WaitFor("initial zsh prompt", 8*time.Second, func(scr Screen) bool {
 		return scr.Contains(readyNeedle)
 	})

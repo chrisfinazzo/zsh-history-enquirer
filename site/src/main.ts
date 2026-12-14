@@ -1,10 +1,15 @@
 import '@fontsource-variable/jetbrains-mono'
 import '@xterm/xterm/css/xterm.css'
-import './styles/main.css'
+import './styles/fonts.css'
+import './styles/page.css'
+import './styles/terminal-theme.css'
 
 import type { LinuxBootSnapshot, LinuxMachine } from './runtime/kernel'
 import type { TerminalState } from './terminal/terminal'
-import { QUICK_TRY_DEMOS } from './demos'
+import type { ColorScheme } from './terminal/themes'
+import { PRESET_DEMOS } from './demos'
+import { loadGitHubStars } from './github'
+import { attachTerminalResize } from './resize'
 import { subscribeDownloads } from './runtime/downloads'
 import {
   isMachineAlive,
@@ -15,12 +20,20 @@ import {
   useLinux,
 } from './runtime/kernel'
 import { INTERCEPTED_CTRL_KEYS, InteractiveTerminal, loadTerminalFonts } from './terminal/terminal'
-import { restoreColorScheme, subscribeColorScheme, toggleColorScheme } from './theme'
+import { applyColorScheme, getColorScheme, restoreColorScheme, subscribeColorScheme, toggleColorScheme } from './theme'
 
 const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 
 const terminalWindow = byId<HTMLElement>('terminal-window')
-const terminalMount = byId<HTMLElement>('terminal-mount')
+const terminalTabsEl = byId<HTMLElement>('terminal-tabs')
+const terminalPanelsEl = byId<HTMLElement>('terminal-panels')
+const terminalBodyEl = terminalWindow.querySelector<HTMLElement>('.terminal-body')!
+const newTabBtn = byId<HTMLButtonElement>('new-terminal')
+const resetBtn = byId<HTMLButtonElement>('terminal-reset')
+const fullscreenBtn = byId<HTMLButtonElement>('fullscreen')
+const vmBadge = byId<HTMLElement>('vm-badge')
+const statusLine = byId<HTMLElement>('terminal-status')
+const dimsBadge = byId<HTMLElement>('terminal-dims')
 const bootOverlay = byId<HTMLElement>('boot-overlay')
 const bootHeading = byId<HTMLElement>('boot-heading')
 const bootStages = byId<HTMLElement>('boot-stages')
@@ -30,38 +43,229 @@ const bootBytes = byId<HTMLElement>('boot-bytes')
 const bootError = byId<HTMLElement>('boot-error')
 const bootUnsupported = byId<HTMLElement>('boot-unsupported')
 const bootRetry = byId<HTMLButtonElement>('boot-retry')
-const vmBadge = byId<HTMLElement>('vm-badge')
-const dimsBadge = byId<HTMLElement>('terminal-dims')
-const resetBtn = byId<HTMLButtonElement>('terminal-reset')
-const chipsRow = byId<HTMLElement>('quick-try-chips')
+const demosGrid = byId<HTMLElement>('demos-grid')
 
 const BOOT_STAGE_KEYS: ReadonlyArray<keyof LinuxBootSnapshot> = ['kernel', 'disk', 'boot', 'shell']
 const DEFAULT_BOOT_HEADING = 'Loading offline Linux image…'
 const DEFAULT_BOOT_STAGE_DETAIL = 'aarch64 VM'
+const READY_STATUS_TEXT = 'Ready · Press Ctrl+R to search 57 preloaded commands, or click a preset below'
 
-const initialTheme = restoreColorScheme()
+interface TabEntry {
+  id: number
+  term: InteractiveTerminal
+  panel: HTMLDivElement
+  item: HTMLDivElement
+  button: HTMLButtonElement
+  closeBtn: HTMLButtonElement
+}
+
+const tabs = new Map<number, TabEntry>()
+let activeTabId: number | undefined
+let nextTabId = 1
+let activeDemoAbort: AbortController | undefined
+let activeDemoId: string | undefined
+let currentMachine: LinuxMachine | undefined
+let bootFatalError: { message: string, unsupported: boolean } | undefined
+
+restoreColorScheme()
+void loadGitHubStars()
 void prefetchLinux()
 
-let activeChipAbort: AbortController | undefined
-let currentMachine: LinuxMachine | undefined
+function activeTab(): TabEntry | undefined {
+  return activeTabId === undefined ? undefined : tabs.get(activeTabId)
+}
 
-const terminal = new InteractiveTerminal(
-  terminalMount,
-  initialTheme,
-  (state, error) => {
-    if (state === 'error')
-      currentMachine = undefined
-    terminalWindow.dataset.terminalState = state
-    document.documentElement.dataset.terminalState = state
-    updateControls(state, error)
+function syncTabCloseButtons(): void {
+  const onlyOne = tabs.size <= 1
+  for (const entry of tabs.values())
+    entry.closeBtn.hidden = onlyOne
+}
+
+function keepActiveTabVisible(): void {
+  const item = activeTab()?.item
+  if (!item)
+    return
+  const parentRect = terminalTabsEl.getBoundingClientRect()
+  const itemRect = item.getBoundingClientRect()
+  if (itemRect.left < parentRect.left)
+    terminalTabsEl.scrollLeft -= parentRect.left - itemRect.left
+  else if (itemRect.right > parentRect.right)
+    terminalTabsEl.scrollLeft += itemRect.right - parentRect.right
+}
+
+function selectTab(id: number, focus = true): void {
+  const target = tabs.get(id)
+  if (!target)
+    return
+  cancelActiveDemo()
+  activeTabId = id
+  for (const [key, entry] of tabs) {
+    const selected = key === id
+    entry.button.setAttribute('aria-selected', String(selected))
+    entry.button.tabIndex = selected ? 0 : -1
+    entry.item.toggleAttribute('data-selected', selected)
+    entry.panel.hidden = !selected
+  }
+  keepActiveTabVisible()
+  target.term.resize()
+  if (focus && target.term.state === 'ready')
+    target.term.focus()
+  syncUiFromActiveTab()
+}
+
+function createTab(label = '~/workspace'): TabEntry {
+  const id = nextTabId++
+  const panel = document.createElement('div')
+  panel.className = 'terminal-panel'
+  panel.id = `terminal-panel-${id}`
+  panel.hidden = true
+  panel.setAttribute('role', 'tabpanel')
+  panel.setAttribute('aria-labelledby', `terminal-tab-${id}`)
+
+  const item = document.createElement('div')
+  item.className = 'terminal-tab-item'
+  item.dataset.state = 'booting'
+
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'terminal-tab'
+  button.id = `terminal-tab-${id}`
+  button.setAttribute('role', 'tab')
+  button.setAttribute('aria-controls', panel.id)
+  button.setAttribute('aria-selected', 'false')
+  button.tabIndex = -1
+  button.title = `Zsh session ${id} (${label})`
+
+  const dot = document.createElement('span')
+  dot.className = 'terminal-tab-dot'
+  dot.setAttribute('aria-hidden', 'true')
+  const titleSpan = document.createElement('span')
+  titleSpan.textContent = `${id} ${label}`
+  button.append(dot, titleSpan)
+
+  button.addEventListener('click', () => selectTab(id))
+  button.addEventListener('keydown', (event) => {
+    const ids = [...tabs.keys()]
+    const idx = ids.indexOf(id)
+    let nextId: number | undefined
+    if (event.key === 'ArrowRight')
+      nextId = ids[(idx + 1) % ids.length]
+    else if (event.key === 'ArrowLeft')
+      nextId = ids[(idx - 1 + ids.length) % ids.length]
+    else if (event.key === 'Home')
+      nextId = ids[0]
+    else if (event.key === 'End')
+      nextId = ids.at(-1)
+    if (nextId !== undefined) {
+      event.preventDefault()
+      selectTab(nextId, false)
+      tabs.get(nextId)?.button.focus()
+    }
+  })
+
+  const closeBtn = document.createElement('button')
+  closeBtn.type = 'button'
+  closeBtn.className = 'terminal-tab-close'
+  closeBtn.setAttribute('aria-label', `Close terminal ${id}`)
+  closeBtn.title = `Close terminal ${id}`
+  closeBtn.textContent = '×'
+  closeBtn.addEventListener('click', () => closeTab(id))
+
+  item.append(button, closeBtn)
+  terminalTabsEl.append(item)
+  terminalPanelsEl.append(panel)
+
+  const term = new InteractiveTerminal(
+    panel,
+    getColorScheme(),
+    (state, error) => {
+      item.dataset.state = state
+      if (state === 'error') {
+        currentMachine = undefined
+        bootFatalError = { message: error || 'Linux VM session stopped unexpectedly.', unsupported: false }
+      }
+      if (activeTabId === id)
+        syncUiFromActiveTab()
+    },
+    () => {
+      cancelActiveDemo()
+    },
+  )
+
+  term.term.onResize(({ cols, rows }) => {
+    if (activeTabId === id)
+      dimsBadge.textContent = `${cols} × ${rows}`
+  })
+
+  const entry: TabEntry = { id, term, panel, item, button, closeBtn }
+  tabs.set(id, entry)
+  syncTabCloseButtons()
+  return entry
+}
+
+function closeTab(id: number): void {
+  if (tabs.size <= 1)
+    return
+  const entry = tabs.get(id)
+  if (!entry)
+    return
+  const ids = [...tabs.keys()]
+  const idx = ids.indexOf(id)
+  tabs.delete(id)
+  entry.item.remove()
+  entry.panel.remove()
+  void entry.term.dispose()
+  syncTabCloseButtons()
+  if (activeTabId === id) {
+    const next = ids[idx + 1] ?? ids[idx - 1]
+    if (next !== undefined)
+      selectTab(next)
+  }
+}
+
+const resizeHandle = attachTerminalResize({
+  element: terminalWindow,
+  container: terminalWindow.parentElement!,
+  getMinimumHeight() {
+    const row = activeTab()?.panel.querySelector('.xterm-rows > div')?.getBoundingClientRect().height || 16
+    const chrome = terminalWindow.getBoundingClientRect().height - terminalPanelsEl.getBoundingClientRect().height
+    return Math.max(280, Math.round(chrome + row * 12 + 2))
   },
-  () => {
-    cancelActiveChip()
+  onResize() {
+    const tab = activeTab()
+    if (tab) {
+      tab.term.resize()
+      dimsBadge.textContent = `${tab.term.cols} × ${tab.term.rows}`
+    }
   },
-)
+})
+
+new ResizeObserver(() => {
+  const tab = activeTab()
+  if (tab) {
+    tab.term.resize()
+    dimsBadge.textContent = `${tab.term.cols} × ${tab.term.rows}`
+  }
+}).observe(terminalBodyEl)
+
+function refreshOpenTerminalsForTheme(scheme: ColorScheme): void {
+  cancelActiveDemo()
+  for (const entry of tabs.values())
+    entry.term.setTheme(scheme)
+
+  if (currentMachine && isMachineAlive(currentMachine)) {
+    const machine = currentMachine
+    for (const entry of tabs.values()) {
+      void entry.term.attach(machine, {
+        reportBootStage: false,
+        focusOnReady: entry.id === activeTabId,
+      })
+    }
+  }
+}
 
 subscribeColorScheme((scheme) => {
-  terminal.setTheme(scheme)
+  refreshOpenTerminalsForTheme(scheme)
 })
 
 byId<HTMLButtonElement>('theme-toggle').addEventListener('click', () => {
@@ -70,12 +274,13 @@ byId<HTMLButtonElement>('theme-toggle').addEventListener('click', () => {
 
 // Clicking any non-interactive region inside the terminal window returns focus to xterm.
 terminalWindow.addEventListener('click', (event) => {
-  if (terminal.state !== 'ready')
+  const tab = activeTab()
+  if (!tab || tab.term.state !== 'ready')
     return
   const target = event.target
   if (target instanceof Element && target.closest('button, a, input, textarea, select'))
     return
-  terminal.focus()
+  tab.term.focus()
 })
 
 function isEditableElement(el: Element | null): boolean {
@@ -98,82 +303,171 @@ window.addEventListener(
     if (!seq)
       return
 
+    const tab = activeTab()
     const active = document.activeElement
-    if (terminalMount.contains(active)) {
-      // Block the browser default early; xterm's custom key handler forwards `seq` once.
+    if (tab && tab.panel.contains(active)) {
       event.preventDefault()
       return
     }
 
     if (terminalWindow.contains(active)) {
-      if (terminal.state !== 'error')
+      if (tab?.term.state !== 'error')
         event.preventDefault()
-      if (key === 'r' && terminal.state === 'ready') {
+      if (key === 'r' && tab?.term.state === 'ready') {
         event.stopPropagation()
-        cancelActiveChip()
-        terminal.focus()
-        terminal.send(seq)
+        cancelActiveDemo()
+        tab.term.focus()
+        tab.term.send(seq)
       }
       return
     }
 
-    if (key === 'r' && terminal.state === 'ready' && !isEditableElement(active)) {
+    if (key === 'r' && tab?.term.state === 'ready' && !isEditableElement(active)) {
       event.preventDefault()
       event.stopPropagation()
-      cancelActiveChip()
-      terminal.focus()
-      terminal.send(seq)
+      cancelActiveDemo()
+      tab.term.focus()
+      tab.term.send(seq)
     }
   },
   { capture: true },
 )
 
-function cancelActiveChip(): void {
-  if (activeChipAbort) {
-    activeChipAbort.abort()
-    activeChipAbort = undefined
-    for (const btn of chipsRow.querySelectorAll<HTMLButtonElement>('.chip'))
-      btn.classList.remove('is-running')
+function cancelActiveDemo(): void {
+  if (activeDemoAbort) {
+    activeDemoAbort.abort()
+    activeDemoAbort = undefined
   }
+  activeDemoId = undefined
+  for (const btn of demosGrid.querySelectorAll<HTMLButtonElement>('.demo-card'))
+    btn.classList.remove('is-running')
+  for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]'))
+    pill.setAttribute('aria-pressed', 'false')
+  if (activeTab()?.term.state === 'ready')
+    statusLine.textContent = READY_STATUS_TEXT
 }
 
-async function runQuickTryChip(id: string): Promise<void> {
-  if (terminal.state !== 'ready')
+async function runPresetDemo(id: string): Promise<void> {
+  const tab = activeTab()
+  if (!tab || tab.term.state !== 'ready')
     return
-  const demo = QUICK_TRY_DEMOS.find(item => item.id === id)
+  const demo = PRESET_DEMOS.find(item => item.id === id)
   if (!demo)
     return
 
-  cancelActiveChip()
+  cancelActiveDemo()
   const controller = new AbortController()
-  activeChipAbort = controller
-  const button = chipsRow.querySelector<HTMLButtonElement>(`[data-chip="${id}"]`)
-  button?.classList.add('is-running')
-  terminal.focus()
+  activeDemoAbort = controller
+  activeDemoId = id
+
+  const card = demosGrid.querySelector<HTMLButtonElement>(`[data-demo="${id}"]`)
+  card?.classList.add('is-running')
+  for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]'))
+    pill.setAttribute('aria-pressed', String(pill.dataset.guideDemo === id))
+  statusLine.textContent = `Running preset: ${demo.label}…`
+  tab.term.focus()
 
   try {
-    await demo.run(terminal, controller.signal)
+    await demo.run(tab.term, controller.signal)
   }
   finally {
-    if (activeChipAbort === controller)
-      activeChipAbort = undefined
-    button?.classList.remove('is-running')
+    if (activeDemoAbort === controller) {
+      activeDemoAbort = undefined
+      activeDemoId = undefined
+      card?.classList.remove('is-running')
+      for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]'))
+        pill.setAttribute('aria-pressed', 'false')
+      if (activeTab()?.term.state === 'ready')
+        statusLine.textContent = READY_STATUS_TEXT
+    }
   }
 }
 
-// Render Quick-Try chips
-for (const demo of QUICK_TRY_DEMOS) {
-  const btn = document.createElement('button')
-  btn.type = 'button'
-  btn.className = 'chip'
-  btn.dataset.chip = demo.id
-  btn.title = demo.hint
-  btn.disabled = true
-  btn.textContent = demo.label
-  btn.addEventListener('click', () => {
-    void runQuickTryChip(demo.id)
+// Render 6 Preset Demo Cards
+for (const demo of PRESET_DEMOS) {
+  const card = document.createElement('button')
+  card.type = 'button'
+  card.className = 'demo-card'
+  card.dataset.demo = demo.id
+  card.disabled = true
+
+  const head = document.createElement('span')
+  head.className = 'demo-card-head'
+  const name = document.createElement('span')
+  name.className = 'demo-name'
+  name.textContent = demo.label
+  const ret = document.createElement('span')
+  ret.className = 'demo-return'
+  ret.setAttribute('aria-hidden', 'true')
+  ret.textContent = '↵'
+  head.append(name, ret)
+
+  const detail = document.createElement('span')
+  detail.className = 'demo-detail'
+  detail.textContent = demo.detail
+
+  const tag = document.createElement('span')
+  tag.className = 'demo-tag'
+  tag.textContent = demo.tag
+
+  card.append(head, detail, tag)
+  card.addEventListener('click', () => {
+    terminalWindow.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    void runPresetDemo(demo.id)
   })
-  chipsRow.append(btn)
+  demosGrid.append(card)
+}
+
+// Wire Hero 4 Interactive Feature Guide Pills
+for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]')) {
+  pill.disabled = true
+  pill.addEventListener('click', () => {
+    const id = pill.dataset.guideDemo
+    if (!id)
+      return
+    terminalWindow.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    void runPresetDemo(id)
+  })
+}
+
+// Wire Mobile Virtual Key Bar
+const MOBILE_KEY_MAP: Readonly<Record<string, string>> = {
+  'ctrl-r': '\x12',
+  'escape': '\x1B',
+  'tab': '\t',
+  'up': '\x1B[A',
+  'down': '\x1B[B',
+  'ctrl-c': '\x03',
+}
+
+for (const keyBtn of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
+  keyBtn.disabled = true
+  keyBtn.addEventListener('click', () => {
+    const tab = activeTab()
+    const seq = MOBILE_KEY_MAP[keyBtn.dataset.key ?? '']
+    if (!tab || tab.term.state !== 'ready' || !seq)
+      return
+    cancelActiveDemo()
+    tab.term.send(seq)
+  })
+}
+
+// Fullscreen toggle
+if (!document.fullscreenEnabled) {
+  fullscreenBtn.hidden = true
+}
+else {
+  fullscreenBtn.addEventListener('click', () => {
+    const req = document.fullscreenElement ? document.exitFullscreen() : terminalWindow.requestFullscreen()
+    void req.catch(() => {})
+  })
+  document.addEventListener('fullscreenchange', () => {
+    const isFs = document.fullscreenElement === terminalWindow
+    fullscreenBtn.setAttribute('aria-label', isFs ? 'Exit fullscreen' : 'Enter fullscreen')
+    fullscreenBtn.title = isFs ? 'Exit fullscreen' : 'Fullscreen'
+    activeTab()?.term.resize()
+    resizeHandle.refresh()
+  })
 }
 
 function resetBootIndicators(): void {
@@ -196,22 +490,39 @@ function resetBootIndicators(): void {
   }
 }
 
-function updateControls(state: TerminalState, error?: string, unsupported = false): void {
+function syncUiFromActiveTab(): void {
+  const tab = activeTab()
+  const state: TerminalState = bootFatalError ? 'error' : (tab?.term.state ?? 'booting')
   const ready = state === 'ready'
-  for (const btn of chipsRow.querySelectorAll<HTMLButtonElement>('.chip'))
-    btn.disabled = !ready
-  resetBtn.disabled = !ready
-  dimsBadge.textContent = `${terminal.cols}×${terminal.rows}`
 
-  if (ready) {
+  terminalWindow.dataset.terminalState = state
+  document.documentElement.dataset.terminalState = state
+
+  for (const btn of demosGrid.querySelectorAll<HTMLButtonElement>('.demo-card'))
+    btn.disabled = !ready
+  for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]'))
+    pill.disabled = !ready
+  for (const keyBtn of document.querySelectorAll<HTMLButtonElement>('[data-key]'))
+    keyBtn.disabled = !ready
+  newTabBtn.disabled = !ready
+  resetBtn.disabled = !ready
+
+  if (tab)
+    dimsBadge.textContent = `${tab.term.cols} × ${tab.term.rows}`
+
+  if (ready && tab) {
     bootOverlay.hidden = true
-    vmBadge.textContent = `${terminal.cpus} ${terminal.cpus === 1 ? 'CPU' : 'CPUs'} · Alpine aarch64`
+    vmBadge.textContent = `${tab.term.cpus} ${tab.term.cpus === 1 ? 'CPU' : 'CPUs'} · Alpine aarch64 · Jovial`
     vmBadge.dataset.state = 'ready'
+    if (!activeDemoId)
+      statusLine.textContent = READY_STATUS_TEXT
   }
   else if (state === 'error') {
+    const unsupported = Boolean(bootFatalError?.unsupported)
+    const message = bootFatalError?.message || tab?.term.errorMessage || 'Unknown error while starting the in-browser Linux VM.'
     bootOverlay.hidden = false
     bootError.hidden = false
-    bootError.textContent = error || 'Unknown error while starting the in-browser Linux VM.'
+    bootError.textContent = message
     if (unsupported) {
       bootHeading.textContent = 'Live demo requires WebAssembly JSPI'
       bootStages.hidden = true
@@ -219,6 +530,7 @@ function updateControls(state: TerminalState, error?: string, unsupported = fals
       bootUnsupported.hidden = false
       bootRetry.hidden = true
       vmBadge.textContent = 'Unsupported browser'
+      statusLine.textContent = 'WebAssembly JSPI unavailable in this browser'
     }
     else {
       bootHeading.textContent = 'Could not start Linux session'
@@ -227,6 +539,7 @@ function updateControls(state: TerminalState, error?: string, unsupported = fals
       bootUnsupported.hidden = true
       bootRetry.hidden = false
       vmBadge.textContent = 'Unavailable'
+      statusLine.textContent = 'Session interrupted · click Try again'
     }
     vmBadge.dataset.state = 'error'
   }
@@ -237,9 +550,9 @@ function updateControls(state: TerminalState, error?: string, unsupported = fals
     bootUnsupported.hidden = true
     bootError.hidden = true
     bootRetry.hidden = true
-    resetBootIndicators()
-    vmBadge.textContent = 'Booting Linux…'
+    vmBadge.textContent = currentMachine ? 'Starting Zsh…' : 'Booting Linux…'
     vmBadge.dataset.state = 'booting'
+    statusLine.textContent = currentMachine ? 'Opening fresh Zsh + Jovial session…' : 'Starting offline Alpine Linux VM…'
   }
 }
 
@@ -278,7 +591,7 @@ function renderBootSnapshot(snapshot: LinuxBootSnapshot): void {
     bootProgress.value = 1
 
   if (snapshot.shell.state === 'active')
-    bootHeading.textContent = 'Starting Zsh & zshireki…'
+    bootHeading.textContent = 'Starting Zsh, Jovial & zshireki…'
   else if (snapshot.boot.state === 'active')
     bootHeading.textContent = 'Booting Alpine Linux kernel…'
   else if (snapshot.kernel.state === 'active' || snapshot.disk.state === 'active')
@@ -299,35 +612,60 @@ subscribeDownloads((summary) => {
   }
 })
 
-terminal.term.onResize(({ cols, rows }) => {
-  dimsBadge.textContent = `${cols}×${rows}`
-})
-
 async function startSession(): Promise<void> {
-  cancelActiveChip()
-  if (!isMachineAlive(currentMachine))
+  cancelActiveDemo()
+  bootFatalError = undefined
+  if (!isMachineAlive(currentMachine)) {
     resetBootStages()
-  updateControls('booting')
+    resetBootIndicators()
+  }
+
+  // Dispose any stale tabs on full reboot and start clean with Tab 1
+  if (!isMachineAlive(currentMachine) && tabs.size > 0) {
+    const stale = [...tabs.values()]
+    tabs.clear()
+    activeTabId = undefined
+    nextTabId = 1
+    terminalTabsEl.replaceChildren()
+    terminalPanelsEl.replaceChildren()
+    await Promise.all(stale.map(entry => entry.term.dispose()))
+  }
+
+  let primary = activeTab()
+  if (!primary) {
+    primary = createTab('~/workspace')
+    selectTab(primary.id, false)
+  }
+  syncUiFromActiveTab()
+
   try {
     const [, machine] = await Promise.all([loadTerminalFonts(), useLinux()])
     currentMachine = machine
-    terminal.ensureOpen()
-    await terminal.attach(machine)
+    primary.term.ensureOpen()
+    await primary.term.attach(machine, { reportBootStage: true, focusOnReady: true })
   }
   catch (error) {
     currentMachine = undefined
     const unsupported = error instanceof UnsupportedBrowserError
     const message = error instanceof Error ? error.message : String(error)
-    terminalWindow.dataset.terminalState = 'error'
-    document.documentElement.dataset.terminalState = 'error'
-    updateControls('error', message, unsupported)
+    bootFatalError = { message, unsupported }
+    syncUiFromActiveTab()
   }
 }
 
+newTabBtn.addEventListener('click', () => {
+  if (!currentMachine || !isMachineAlive(currentMachine))
+    return
+  const entry = createTab('~/workspace')
+  selectTab(entry.id, false)
+  void entry.term.attach(currentMachine, { reportBootStage: false, focusOnReady: true })
+})
+
 resetBtn.addEventListener('click', () => {
-  cancelActiveChip()
-  if (currentMachine && isMachineAlive(currentMachine))
-    void terminal.attach(currentMachine)
+  cancelActiveDemo()
+  const tab = activeTab()
+  if (tab && currentMachine && isMachineAlive(currentMachine))
+    void tab.term.attach(currentMachine, { reportBootStage: false, focusOnReady: true })
   else
     void startSession()
 })
@@ -421,22 +759,23 @@ for (const copyBtn of document.querySelectorAll<HTMLButtonElement>('[data-copy]'
 // Read-only & playback handle used by E2E verification and deterministic demo recording.
 window.__ZSHIREKI_DEMO__ = {
   get state() {
-    return terminal.state
+    return bootFatalError ? 'error' : (activeTab()?.term.state ?? 'booting')
   },
   get cpus() {
-    return terminal.cpus
+    return activeTab()?.term.cpus ?? 1
   },
   get cols() {
-    return terminal.cols
+    return activeTab()?.term.cols ?? 0
   },
   get rows() {
-    return terminal.rows
+    return activeTab()?.term.rows ?? 0
   },
-  screenText: () => terminal.screenText(),
-  bufferText: () => terminal.bufferText(),
-  send: (data: string) => terminal.send(data),
-  type: (text: string, delayMs?: number) => terminal.type(text, delayMs),
-  runChip: (id: string) => runQuickTryChip(id),
+  screenText: () => activeTab()?.term.screenText() ?? '',
+  bufferText: () => activeTab()?.term.bufferText() ?? '',
+  send: (data: string) => activeTab()?.term.send(data),
+  type: (text: string, delayMs?: number) => activeTab()?.term.type(text, delayMs) ?? Promise.resolve(),
+  runChip: (id: string) => runPresetDemo(id),
+  setTheme: (scheme: ColorScheme) => applyColorScheme(scheme, false),
 }
 
 void startSession()

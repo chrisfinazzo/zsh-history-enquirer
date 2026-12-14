@@ -240,7 +240,7 @@ func TestS02_Huge40LineTruncatedDisplayFullInsert(t *testing.T) {
 	// the tail (HUGE_LINE_40) at the bottom row.
 	s.SendKey(harness.KeyEnter)
 	s.WaitFor("40-line command filled into ZLE", defaultTimeout, func(sc harness.Screen) bool {
-		return !sc.Contains(pickerPromptGlyph) && sc.Contains("HUGE_LINE_40")
+		return !isPickerOpen(sc) && sc.Contains("HUGE_LINE_40")
 	})
 	s.WaitQuiescent(80*time.Millisecond, 1500*time.Millisecond)
 

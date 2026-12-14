@@ -5,10 +5,11 @@
   "type": "module",
   "description": "Interactive online demo and documentation site for zshireki",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
+    "dev": "bun scripts/prepare-fonts.ts && vite --host 127.0.0.1",
+    "build": "bun scripts/prepare-fonts.ts && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "check": "tsc --noEmit",
+    "prepare:fonts": "bun scripts/prepare-fonts.ts",
     "build:image": "bun image/build.ts",
     "verify:image": "bun image/verify.ts",
     "record:demo": "bun scripts/record-demo.ts"
@@ -17,7 +18,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
-    "unkernel": "0.2.0-261124-c08e977"
+    "unkernel": "0.3.0-261211-8c60aa6"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

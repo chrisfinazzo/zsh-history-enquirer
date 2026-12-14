@@ -4,8 +4,11 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
 
-# Content-addressed build outputs and disk chunks are immutable.
+# Content-addressed build outputs, fonts, and disk chunks are immutable.
 /assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/*
   Cache-Control: public, max-age=31536000, immutable
 
 /linux/chunks/*

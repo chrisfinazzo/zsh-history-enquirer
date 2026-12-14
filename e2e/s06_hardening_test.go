@@ -93,7 +93,7 @@ func TestS06_LongLBufferSingleLineAndShrinkSIGWINCH(t *testing.T) {
 			pRow, scr.FocusedRow(), scr.Dump())
 	}
 	curRow, curCol := scr.CursorPos()
-	if curRow != pRow || curCol < 2 || curCol >= scr.Cols() {
+	if curRow != pRow || curCol < len(defaultPromptPrefix) || curCol >= scr.Cols() {
 		t.Fatalf("unexpected cursor pos (%d,%d) on promptRow=%d width=%d:\n%s",
 			curRow, curCol, pRow, scr.Cols(), scr.Dump())
 	}
@@ -106,14 +106,14 @@ func TestS06_LongLBufferSingleLineAndShrinkSIGWINCH(t *testing.T) {
 	})
 	pRow = pickerPromptRow(t, scr)
 	curRow, curCol = scr.CursorPos()
-	if curRow != pRow || curCol < 2 || curCol >= 36 {
+	if curRow != pRow || curCol < len(defaultPromptPrefix) || curCol >= 36 {
 		t.Fatalf("unexpected cursor pos (%d,%d) after shrink to 36 cols (promptRow=%d):\n%s",
 			curRow, curCol, pRow, scr.Dump())
 	}
 
 	s.SendKey(harness.KeyEsc)
 	s.WaitFor("picker closed after long LBUFFER shrink", defaultTimeout, func(sc harness.Screen) bool {
-		return !sc.Contains(pickerPromptGlyph) && sc.Contains(defaultPromptNeedle) && sc.Contains("END99")
+		return !isPickerOpen(sc) && sc.Contains(defaultPromptNeedle) && sc.Contains("END99")
 	})
 	after := s.WaitQuiescent(80*time.Millisecond, 1500*time.Millisecond)
 
@@ -151,13 +151,20 @@ func TestS06_MultilineAndTabLBufferLosslessEscCancel(t *testing.T) {
 
 	scr := openPicker(t, s)
 	pRow := pickerPromptRow(t, scr)
-	if !scr.RowContains(pRow+1, "(no matches)") {
-		t.Fatalf("expected single-line picker prompt with (no matches) on row %d:\n%s", pRow+1, scr.Dump())
+	// Multiline $LBUFFER (4 lines) is preserved across pRow..pRow+3; (no matches) sits immediately below at pRow+4.
+	if !scr.RowContains(pRow, defaultPromptPrefix+"if true; then") ||
+		!scr.RowContains(pRow+1, `echo "KEEP_TAB_NL_1"`) ||
+		!scr.RowContains(pRow+2, `echo "KEEP_TAB_NL_2"`) ||
+		scr.Row(pRow+3) != "fi" {
+		t.Fatalf("expected 4-line multiline $LBUFFER preserved across rows %d..%d:\n%s", pRow, pRow+3, scr.Dump())
+	}
+	if !scr.RowContains(pRow+4, "(no matches)") {
+		t.Fatalf("expected (no matches) immediately below 4-line picker input on row %d:\n%s", pRow+4, scr.Dump())
 	}
 
 	s.SendKey(harness.KeyEsc)
 	s.WaitFor("multiline+tab LBUFFER restored after Esc", defaultTimeout, func(sc harness.Screen) bool {
-		return !sc.Contains(pickerPromptGlyph) && sc.Contains("KEEP_TAB_NL_2") && sc.Contains("fi")
+		return !isPickerOpen(sc) && sc.Contains("KEEP_TAB_NL_2") && sc.Contains("fi")
 	})
 	after := s.WaitQuiescent(80*time.Millisecond, 1500*time.Millisecond)
 
@@ -239,7 +246,7 @@ func TestS06_ExplicitMissingHistoryFileVsDefaultMissing(t *testing.T) {
 
 		s.SendKey(harness.KeyCtrlR)
 		scr := s.WaitQuiescent(250*time.Millisecond, 1500*time.Millisecond)
-		if scr.Contains(pickerPromptGlyph) {
+		if isPickerOpen(scr) {
 			t.Fatalf("picker unexpectedly opened despite explicit missing -f file:\n%s", scr.Dump())
 		}
 
@@ -486,7 +493,7 @@ func TestS06_ZeroMatchTabAndMidLineCtrlGPreserveRBuffer(t *testing.T) {
 	openPicker(t, s)
 	s.Type("draft")
 	s.WaitFor("typed draft query", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ git commit draft")
+		return sc.Contains(defaultPromptPrefix + "git commit draft")
 	})
 	s.SendKey(harness.KeyCtrlG)
 	waitPickerClosed(t, s)
@@ -611,55 +618,57 @@ func TestS06_CJKHardwareCursorColumnOffset(t *testing.T) {
 		HistoryFixture: "unicode-metafied.zsh_history",
 	})
 
+	const promptWidth = len(defaultPromptPrefix) // "ZPROMPT> " occupies display columns 0..8.
+
 	scr := openPicker(t, s)
 	pRow := pickerPromptRow(t, scr)
-	// Prompt "❯ " occupies display columns 0..1, so empty input cursor starts at col 2.
+	// Preserved shell prompt "ZPROMPT> " occupies display columns 0..8, so empty input cursor starts at col 9.
 	curRow, curCol := scr.CursorPos()
-	if curRow != pRow || curCol != 2 {
-		t.Fatalf("expected empty-input cursor at (%d, 2), got (%d, %d)\n%s", pRow, curRow, curCol, scr.Dump())
+	if curRow != pRow || curCol != promptWidth {
+		t.Fatalf("expected empty-input cursor at (%d, %d), got (%d, %d)\n%s", pRow, promptWidth, curRow, curCol, scr.Dump())
 	}
 
-	// Type 3 double-width CJK runes ("新加坡" = 6 cells) -> hardware cursor at col 2 + 6 = 8.
+	// Type 3 double-width CJK runes ("新加坡" = 6 cells) -> hardware cursor at col promptWidth + 6.
 	s.Type("新加坡")
-	scr = s.WaitFor("CJK query cursor at col 8", defaultTimeout, func(sc harness.Screen) bool {
+	scr = s.WaitFor("CJK query cursor at promptWidth+6", defaultTimeout, func(sc harness.Screen) bool {
 		r := findPickerPromptRow(sc)
 		cr, cc := sc.CursorPos()
-		return r >= 0 && sc.RowContains(r, "❯ 新加坡") && cr == r && cc == 8
+		return r >= 0 && sc.RowContains(r, defaultPromptPrefix+"新加坡") && cr == r && cc == promptWidth+6
 	})
 	if !strings.Contains(scr.FocusedText(), "部署服务到新加坡集群") {
 		t.Fatalf("expected CJK candidate focused, got %q\n%s", scr.FocusedText(), scr.Dump())
 	}
 
-	// Left by 1 CJK rune -> hardware cursor moves left by 2 display cells (8 -> 6).
+	// Left by 1 CJK rune -> hardware cursor moves left by 2 display cells (promptWidth+6 -> promptWidth+4).
 	s.SendKey(harness.KeyLeft)
-	s.WaitFor("CJK left cursor at col 6", defaultTimeout, func(sc harness.Screen) bool {
+	s.WaitFor("CJK left cursor at promptWidth+4", defaultTimeout, func(sc harness.Screen) bool {
 		r := findPickerPromptRow(sc)
 		cr, cc := sc.CursorPos()
-		return r >= 0 && cr == r && cc == 6
+		return r >= 0 && cr == r && cc == promptWidth+4
 	})
 
-	// Insert ASCII 'a' between "加" and "坡" -> "新加a坡", cursor at 2 + 2 + 2 + 1 = 7.
+	// Insert ASCII 'a' between "加" and "坡" -> "新加a坡", cursor at promptWidth + 2 + 2 + 1 = promptWidth+5.
 	s.Type("a")
-	s.WaitFor("mixed CJK+ASCII cursor at col 7", defaultTimeout, func(sc harness.Screen) bool {
+	s.WaitFor("mixed CJK+ASCII cursor at promptWidth+5", defaultTimeout, func(sc harness.Screen) bool {
 		r := findPickerPromptRow(sc)
 		cr, cc := sc.CursorPos()
-		return r >= 0 && sc.RowContains(r, "❯ 新加a坡") && cr == r && cc == 7
+		return r >= 0 && sc.RowContains(r, defaultPromptPrefix+"新加a坡") && cr == r && cc == promptWidth+5
 	})
 
-	// Ctrl+E moves to end of "新加a坡" (7 cells) -> col 2 + 7 = 9.
+	// Ctrl+E moves to end of "新加a坡" (7 cells) -> col promptWidth + 7.
 	s.SendKey(harness.KeyCtrlE)
-	s.WaitFor("CJK Ctrl+E cursor at col 9", defaultTimeout, func(sc harness.Screen) bool {
+	s.WaitFor("CJK Ctrl+E cursor at promptWidth+7", defaultTimeout, func(sc harness.Screen) bool {
 		r := findPickerPromptRow(sc)
 		cr, cc := sc.CursorPos()
-		return r >= 0 && cr == r && cc == 9
+		return r >= 0 && cr == r && cc == promptWidth+7
 	})
 
-	// Ctrl+A moves back to column 2.
+	// Ctrl+A moves back to column promptWidth.
 	s.SendKey(harness.KeyCtrlA)
-	s.WaitFor("CJK Ctrl+A cursor at col 2", defaultTimeout, func(sc harness.Screen) bool {
+	s.WaitFor("CJK Ctrl+A cursor at promptWidth", defaultTimeout, func(sc harness.Screen) bool {
 		r := findPickerPromptRow(sc)
 		cr, cc := sc.CursorPos()
-		return r >= 0 && cr == r && cc == 2
+		return r >= 0 && cr == r && cc == promptWidth
 	})
 
 	s.SendKey(harness.KeyEsc)

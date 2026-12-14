@@ -44,7 +44,7 @@ func TestS05_ViModeInsertAndCommandKeymaps(t *testing.T) {
 	openPicker(t, s)
 	s.Type("fix")
 	s.WaitFor("viins query fix", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ git commit fix")
+		return sc.Contains(defaultPromptPrefix + "git commit fix")
 	})
 	s.SendKey(harness.KeyEsc)
 	waitPickerClosed(t, s)
@@ -116,7 +116,7 @@ func TestS05_InitZshPluginAndMissingBinaryFallback(t *testing.T) {
 		scr := s.WaitFor("native zsh bck-i-search fallback", defaultTimeout, func(sc harness.Screen) bool {
 			return sc.Contains("bck-i-search:")
 		})
-		if scr.Contains(pickerPromptGlyph) {
+		if isPickerOpen(scr) {
 			t.Fatalf("expected native bck-i-search fallback, not zshireki picker:\n%s", scr.Dump())
 		}
 

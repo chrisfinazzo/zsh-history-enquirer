@@ -40,12 +40,12 @@ func promptStyle(colorEnabled bool) lipgloss.Style {
 	return lipgloss.NewStyle()
 }
 
-func newTextInput(initialQuery string, width int, colorEnabled bool) textinput.Model {
+func newTextInput(initialLine, prompt string, width int) textinput.Model {
 	ti := textinput.New()
 	// Use the terminal's real hardware cursor so CJK/IME candidate popups
 	// track the insertion point and zero periodic blink redraws occur.
 	ti.SetVirtualCursor(false)
-	ti.Prompt = promptGlyph
+	ti.Prompt = prompt
 	ti.ShowSuggestions = false
 
 	km := textinput.DefaultKeyMap()
@@ -60,19 +60,20 @@ func newTextInput(initialQuery string, width int, colorEnabled bool) textinput.M
 	km.PrevSuggestion = key.NewBinding(key.WithDisabled())
 	ti.KeyMap = km
 
-	pStyle := promptStyle(colorEnabled)
+	// Leave Prompt style empty so pre-styled shell prompts (preserving the
+	// user's exact ANSI SGR colors) and NO_COLOR prompts render verbatim.
 	styles := textinput.Styles{
 		Focused: textinput.StyleState{
 			Text:        lipgloss.NewStyle(),
 			Placeholder: lipgloss.NewStyle(),
 			Suggestion:  lipgloss.NewStyle(),
-			Prompt:      pStyle,
+			Prompt:      lipgloss.NewStyle(),
 		},
 		Blurred: textinput.StyleState{
 			Text:        lipgloss.NewStyle(),
 			Placeholder: lipgloss.NewStyle(),
 			Suggestion:  lipgloss.NewStyle(),
-			Prompt:      pStyle,
+			Prompt:      lipgloss.NewStyle(),
 		},
 		Cursor: textinput.CursorStyle{
 			Color: nil,
@@ -85,25 +86,14 @@ func newTextInput(initialQuery string, width int, colorEnabled bool) textinput.M
 	// Set width before SetValue/CursorEnd so textinput's internal handleOverflow
 	// computes horizontal scroll bounds immediately for long initial queries.
 	ti.SetWidth(width)
-	if initialQuery != "" {
-		ti.SetValue(initialQuery)
+	if initialLine != "" {
+		ti.SetValue(initialLine)
 		ti.CursorEnd()
 	}
 	// Focus after SetVirtualCursor(false) so virtualCursor stays hidden and emits no blink cmd.
 	ti.Focus()
 
 	return ti
-}
-
-// resizeTextInput updates width and forces bubbles/v2/textinput to recompute its
-// horizontal scroll window (offset/offsetRight), which SetWidth alone skips.
-func resizeTextInput(ti *textinput.Model, width int) {
-	val := ti.Value()
-	pos := ti.Position()
-	ti.Reset()
-	ti.SetWidth(width)
-	ti.SetValue(val)
-	ti.SetCursor(pos)
 }
 
 func isStrictEscape(msg tea.KeyPressMsg) bool {

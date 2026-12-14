@@ -24,8 +24,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       unkernel:
-        specifier: 0.2.0-261124-c08e977
-        version: 0.2.0-261124-c08e977
+        specifier: 0.3.0-261211-8c60aa6
+        version: 0.3.0-261211-8c60aa6
     devDependencies:
       '@types/bun':
         specifier: ^1.4.4
@@ -699,9 +699,9 @@ packages:
     resolution: {integrity: sha512-lRfVq8fE8gz6QMBuDM6a+LO3IAzTi05H6gCVaUpir2E1Rwpo4ZUog45KpNXKC/Mn3Yb9UDuHumeFTo9iV/D9FQ==}
     engines: {node: '>=18'}
 
-  unkernel@0.2.0-261124-c08e977:
-    resolution: {integrity: sha512-sStZVD0/VmnGkJlAxL6j4EMNfqoioC1ful4Uua8IxFEeEoiYWm+sPebC3f2XpwIh7xBVHjB+jip/jen9Z9onNQ==}
-    engines: {node: '>=24'}
+  unkernel@0.3.0-261211-8c60aa6:
+    resolution: {integrity: sha512-jT9F0JIsmmdXmi2217tgIWDaE5HtquEUkrlj8mhFLBdKhTqlXebkZUqVgoavG6YUThvKMOQB9dnZreEOrpn+8g==}
+    engines: {node: '>=24.20'}
     hasBin: true
 
   vite@8.4.2:
@@ -1386,7 +1386,7 @@ snapshots:
 
   unicorn-magic@0.1.0: {}
 
-  unkernel@0.2.0-261124-c08e977: {}
+  unkernel@0.3.0-261211-8c60aa6: {}
 
   vite@8.4.2(@types/node@26.6.12):
     dependencies:

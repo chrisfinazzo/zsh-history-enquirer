@@ -35,14 +35,19 @@ initial query string.
 The ZLE widget always invokes:
 
 ```zsh
-HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"
+HISTFILE=${HISTFILE:-} ZSHIREKI_PROMPT_SET=1 ZSHIREKI_PROMPT="$prompt_prefix" zshireki -- "$LBUFFER"
 ```
 
 Passing `HISTFILE=${HISTFILE:-}` as a per-command environment assignment ensures
 non-exported Zsh `HISTFILE` parameters (common in Oh My Zsh, XDG, and custom
 `ZDOTDIR` setups) are inherited by `zshireki` without mutating the shell's
-export table. Because `$LBUFFER` follows `--`, query text is guaranteed immune
-to flag or subcommand interpretation when `$LBUFFER` is:
+export table. Passing `ZSHIREKI_PROMPT_SET=1` and `ZSHIREKI_PROMPT="$prompt_prefix"`
+forwards the expanded final line of the user's active prompt (`$PROMPT`, or
+`${PS2:-> }` when `$PREBUFFER` is non-empty, evaluated under the caller's
+`prompt_subst` setting and last exit status) so inline takeover preserves single-
+and multiline prompts (including ANSI SGR colors) seamlessly. Because `$LBUFFER`
+follows `--`, query text is guaranteed immune to flag or subcommand
+interpretation when `$LBUFFER` is:
 
 - `--help`, `-h`, `--version`, `-v`, `--no-color`
 - `-la`, `-f /tmp/x`, `--limit 5`
@@ -55,7 +60,7 @@ to flag or subcommand interpretation when `$LBUFFER` is:
 | Short | Long | Default | Description |
 | --- | --- | --- | --- |
 | `-f` | `--history-file <path>` | `$HISTFILE` or `~/.zsh_history` | Path to Zsh history file (non-empty; fails with exit `2` if explicitly set and missing) |
-| `-n` | `--limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Maximum visible candidates (also bounded by terminal height `H_list`) |
+| `-n` | `--limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Maximum visible candidate rows (also bounded by available terminal rows `H_list`) |
 | `-v` | `--version` | — | Print version metadata to `stdout` and exit `0` |
 | `-h` | `--help` | — | Print CLI usage to `stdout` and exit `0` |
 | — | `--no-color` | `false` | Disable all ANSI SGR styling (0 SGR bytes) |
@@ -66,7 +71,9 @@ to flag or subcommand interpretation when `$LBUFFER` is:
 | Variable | Effect |
 | --- | --- |
 | `HISTFILE` | Default history file path when `--history-file` is omitted (fallback `~/.zsh_history`) |
-| `ZSHIREKI_LIMIT` | Default maximum visible candidates when `-n` / `--limit` is omitted (positive integer; invalid values exit `2`) |
+| `ZSHIREKI_LIMIT` | Default maximum visible candidate rows when `-n` / `--limit` is omitted (positive integer; invalid values exit `2`) |
+| `ZSHIREKI_PROMPT_SET` | Internal widget flag (`1`) indicating `ZSHIREKI_PROMPT` carries the shell's expanded prompt prefix (when unset, standalone CLI falls back to `"❯ "`) |
+| `ZSHIREKI_PROMPT` | Expanded final line of the active shell prompt (`$PROMPT` or `$PS2`) forwarded by `_zshireki_widget` (stripped of SGR when `NO_COLOR` / `--no-color` is active) |
 | `NO_COLOR` | When set and non-empty, disables all ANSI SGR output (equivalent to `--no-color`) |
 | `ZSHIREKI_DEBUG` | When set to `1`, enables diagnostic logging (history path, entry count, load duration, exit code) to `stderr` (equivalent to `--debug`) |
 
@@ -120,10 +127,12 @@ register it with `zle -N _zshireki_widget`, and satisfy all invariants below:
 2. **Graceful missing-binary fallback**: if `zshireki` is not found in `PATH`
    at invocation time (`(( $+commands[zshireki] ))` is false), delegate to
    `zle .history-incremental-search-backward`.
-3. **Interactive execution & `HISTFILE` passthrough**: run
-   `HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"` without redirecting
-   `/dev/tty` away from the terminal so non-exported `HISTFILE` values are
-   forwarded safely.
+3. **Prompt capture & `HISTFILE` passthrough**: record the caller's exit status
+   and `prompt_subst` option *before* `emulate -L zsh`, select `$PROMPT` (or
+   `${PS2:-> }` when `$PREBUFFER` is non-empty), expand it with `print -rnP`,
+   extract its final line into `prompt_prefix`, and run
+   `HISTFILE=${HISTFILE:-} ZSHIREKI_PROMPT_SET=1 ZSHIREKI_PROMPT="$prompt_prefix" zshireki -- "$LBUFFER"`
+   without redirecting `/dev/tty` away from the terminal.
 4. **Bracketed paste restoration**: if `$zle_bracketed_paste[1]` is set, emit
    it back to the terminal (`print -rn -- "${zle_bracketed_paste[1]}" > /dev/tty`)
    after `zshireki` exits so Zsh bracketed paste mode remains synchronized
@@ -135,13 +144,27 @@ register it with `zle -N _zshireki_widget`, and satisfy all invariants below:
 
 ```zsh
 _zshireki_widget() {
+  local last_rc=$?
+  local has_prompt_subst=0
+  [[ -o prompt_subst ]] && has_prompt_subst=1
+  emulate -L zsh
+
   if (( ! $+commands[zshireki] )); then
     zle .history-incremental-search-backward
     return
   fi
 
+  local prompt_src="$PROMPT"
+  [[ -n $PREBUFFER ]] && prompt_src="${PS2:-> }"
+
+  (( has_prompt_subst )) && setopt prompt_subst
+  local expanded_prompt
+  expanded_prompt=$(() { return $1 } $last_rc; print -rnP -- "$prompt_src" 2>/dev/null; printf '\037')
+  expanded_prompt=${expanded_prompt%$'\037'}
+  local prompt_prefix="${expanded_prompt##*$'\n'}"
+
   local output rc
-  output=$(HISTFILE=${HISTFILE:-} zshireki -- "$LBUFFER"; rc=$?; printf '\037'; exit $rc)
+  output=$(HISTFILE=${HISTFILE:-} ZSHIREKI_PROMPT_SET=1 ZSHIREKI_PROMPT="$prompt_prefix" zshireki -- "$LBUFFER"; rc=$?; printf '\037'; exit $rc)
   rc=$?
   output=${output%$'\037'}
   output=${output%$'\n'}

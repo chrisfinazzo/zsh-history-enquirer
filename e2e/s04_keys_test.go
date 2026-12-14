@@ -36,7 +36,7 @@ func TestS04_MidLineCursorAndRBufferProtection(t *testing.T) {
 	openPicker(t, s)
 	s.Type("fix")
 	s.WaitFor("typed fix query", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ git commit fix")
+		return sc.Contains(defaultPromptPrefix + "git commit fix")
 	})
 	s.SendKey(harness.KeyEsc)
 	waitPickerClosed(t, s)
@@ -194,7 +194,7 @@ func TestS04_NavigationKeysAndTabConfirm(t *testing.T) {
 	// Typing "_20" after Home must append at end of "PAGE_ITEM", NOT prepend before it.
 	s.Type("_20")
 	s.WaitFor("query appended at end after Home", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ PAGE_ITEM_20") && sc.Contains("1/1 · 38")
+		return sc.Contains(defaultPromptPrefix+"PAGE_ITEM_20") && sc.Contains("1/1 · 38")
 	})
 
 	// Clear and confirm via Tab -> fills BUFFER without executing.
@@ -230,14 +230,14 @@ func TestS04_InlineQueryEditingAndEmptyCtrlD(t *testing.T) {
 	// Ctrl+D on empty input MUST be a no-op (never cancels picker or exits Zsh).
 	s.SendKey(harness.KeyCtrlD)
 	scr := s.WaitQuiescent(150*time.Millisecond, 1000*time.Millisecond)
-	if !scr.Contains(pickerPromptGlyph) || s.Exited() {
+	if !isPickerOpen(scr) || findPickerPromptRow(scr) < 0 || s.Exited() {
 		t.Fatalf("Ctrl+D on empty input unexpectedly closed picker or exited Zsh:\n%s", scr.Dump())
 	}
 
 	// Build and edit query exercising every inline editing keybinding.
 	s.Type("one two three")
 	s.WaitFor("initial query", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ one two three")
+		return sc.Contains(defaultPromptPrefix + "one two three")
 	})
 
 	// Ctrl+A -> insert 'X' at start -> Delete removes 'o' -> "Xne two three".
@@ -245,14 +245,14 @@ func TestS04_InlineQueryEditingAndEmptyCtrlD(t *testing.T) {
 	s.Type("X")
 	s.SendKey(harness.KeyDelete)
 	s.WaitFor("after Ctrl+A + X + Delete", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ Xne two three")
+		return sc.Contains(defaultPromptPrefix + "Xne two three")
 	})
 
 	// Ctrl+E -> Backspace removes trailing 'e' -> "Xne two thre".
 	s.SendKey(harness.KeyCtrlE)
 	s.SendKey(harness.KeyBackspace)
 	s.WaitFor("after Ctrl+E + Backspace", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ Xne two thre")
+		return sc.Contains(defaultPromptPrefix + "Xne two thre")
 	})
 
 	// Left x2 -> cursor on 'r' -> Ctrl+D deletes 'r' -> "Xne two the".
@@ -260,7 +260,7 @@ func TestS04_InlineQueryEditingAndEmptyCtrlD(t *testing.T) {
 	s.SendKey(harness.KeyLeft)
 	s.SendKey(harness.KeyCtrlD)
 	s.WaitFor("after Left x2 + Ctrl+D", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ Xne two the")
+		return sc.Contains(defaultPromptPrefix + "Xne two the")
 	})
 
 	// Right -> Ctrl+B (back onto 'e') -> Ctrl+K kills to end -> "Xne two th".
@@ -271,41 +271,41 @@ func TestS04_InlineQueryEditingAndEmptyCtrlD(t *testing.T) {
 	s.SendKey(harness.KeyCtrlB)
 	s.SendKey(harness.KeyCtrlK)
 	s.WaitFor("after Ctrl+B/Ctrl+F/Ctrl+K", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ Xne two t") && !sc.Contains("❯ Xne two th")
+		return sc.Contains(defaultPromptPrefix+"Xne two t") && !sc.Contains(defaultPromptPrefix+"Xne two th")
 	})
 
 	// Ctrl+W deletes word "t" -> "Xne two ".
 	s.SendKey(harness.KeyCtrlW)
 	s.WaitFor("after Ctrl+W", defaultTimeout, func(sc harness.Screen) bool {
 		r := findPickerPromptRow(sc)
-		return r >= 0 && sc.Row(r) == "❯ Xne two"
+		return r >= 0 && sc.Row(r) == defaultPromptPrefix+"Xne two"
 	})
 
 	// Alt+Backspace deletes "two " -> "Xne ".
 	s.SendKey(harness.KeyAltBackspace)
 	s.WaitFor("after Alt+Backspace", defaultTimeout, func(sc harness.Screen) bool {
 		r := findPickerPromptRow(sc)
-		return r >= 0 && sc.Row(r) == "❯ Xne"
+		return r >= 0 && sc.Row(r) == defaultPromptPrefix+"Xne"
 	})
 
 	// Type "alpha beta", test Alt+Left / Alt+Right word motion + Ctrl+U kill-to-start.
 	s.Type("alpha beta")
 	s.WaitFor("after typing alpha beta", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ Xne alpha beta")
+		return sc.Contains(defaultPromptPrefix + "Xne alpha beta")
 	})
 	s.SendKey(harness.KeyAltLeft)  // before "beta"
 	s.SendKey(harness.KeyAltRight) // after "beta"
 	s.SendKey(harness.KeyAltLeft)  // before "beta"
 	s.Type("MID_")
 	s.WaitFor("after Alt+Left/Right + MID_", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ Xne alpha MID_beta")
+		return sc.Contains(defaultPromptPrefix + "Xne alpha MID_beta")
 	})
 
 	// Ctrl+U deletes everything before cursor ("Xne alpha MID_"), leaving "beta".
 	s.SendKey(harness.KeyCtrlU)
 	s.WaitFor("after Ctrl+U leaving beta", defaultTimeout, func(sc harness.Screen) bool {
 		r := findPickerPromptRow(sc)
-		return r >= 0 && sc.Row(r) == "❯ beta"
+		return r >= 0 && sc.Row(r) == defaultPromptPrefix+"beta"
 	})
 
 	s.SendKey(harness.KeyEsc)
@@ -327,7 +327,7 @@ func TestS04_FunctionKeysAndUnboundAltIgnored(t *testing.T) {
 	openPicker(t, s)
 	s.Type("docker")
 	s.WaitFor("docker query", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ docker") && sc.Contains("1/3 · 38")
+		return sc.Contains(defaultPromptPrefix+"docker") && sc.Contains("1/3 · 38")
 	})
 
 	for _, k := range []harness.Key{
@@ -341,11 +341,11 @@ func TestS04_FunctionKeysAndUnboundAltIgnored(t *testing.T) {
 	}
 
 	scr := s.WaitQuiescent(180*time.Millisecond, 1500*time.Millisecond)
-	if !scr.Contains(pickerPromptGlyph) || scr.FocusedRow() < 0 {
+	if !isPickerOpen(scr) || scr.FocusedRow() < 0 {
 		t.Fatalf("function key or unbound Alt+X unexpectedly cancelled picker:\n%s", scr.Dump())
 	}
 	pRow := pickerPromptRow(t, scr)
-	if got := scr.Row(pRow); got != "❯ docker" {
+	if got := scr.Row(pRow); got != defaultPromptPrefix+"docker" {
 		t.Fatalf("function key or unbound Alt+X injected garbage into prompt: got %q\n%s", got, scr.Dump())
 	}
 
@@ -369,7 +369,7 @@ func TestS04_BracketedPasteSanitizationAndZshRestoration(t *testing.T) {
 	openPicker(t, s)
 	s.SendBracketedPaste("docker compose")
 	s.WaitFor("normal bracketed paste", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ docker compose") && sc.Contains("1/3 · 38")
+		return sc.Contains(defaultPromptPrefix+"docker compose") && sc.Contains("1/3 · 38")
 	})
 
 	// 2) Bracketed paste containing ETX (\x03), CR, LF, and TAB:
@@ -377,7 +377,7 @@ func TestS04_BracketedPasteSanitizationAndZshRestoration(t *testing.T) {
 	s.SendKey(harness.KeyCtrlU)
 	s.SendBracketedPaste("git\x03\r\nstatus")
 	s.WaitFor("sanitized bracketed paste", defaultTimeout, func(sc harness.Screen) bool {
-		return sc.Contains("❯ git status") && strings.Contains(sc.FocusedText(), "git status --short")
+		return sc.Contains(defaultPromptPrefix+"git status") && strings.Contains(sc.FocusedText(), "git status --short")
 	})
 
 	// Exit picker and clear Zsh buffer.

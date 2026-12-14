@@ -1,0 +1,37 @@
+{
+  "plugins": [
+    {
+      "name": "jovial",
+      "repository": "zthxxx/jovial",
+      "revision": "bad7c6fb8e184d3c04c3ed6e8e929edcda843c92",
+      "sha256": "2ea905553b4ab3154d30cf46683a5bcbd67b27e8f403228545e8e6d661fd0156",
+      "keepFiles": [
+        "jovial.zsh-theme",
+        "jovial.plugin.zsh",
+        "LICENSE"
+      ]
+    },
+    {
+      "name": "fast-syntax-highlighting",
+      "repository": "zdharma-continuum/fast-syntax-highlighting",
+      "revision": "4672ad5dd9ad68a7effc1476d65afb7c584ce2b3",
+      "sha256": "b3cc42c674cb7fc84c225b8a36eb9c45a9f965348e235e7b3bc97c74e58c5299",
+      "stripPaths": [
+        ".github",
+        "docs",
+        "images",
+        "tests"
+      ]
+    },
+    {
+      "name": "zsh-autosuggestions",
+      "repository": "zsh-users/zsh-autosuggestions",
+      "revision": "85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5",
+      "sha256": "20665e469e720e674964a66854d5534b9af78cdfd438512746ecd1ade8e819ce",
+      "keepFiles": [
+        "zsh-autosuggestions.zsh",
+        "LICENSE"
+      ]
+    }
+  ]
+}

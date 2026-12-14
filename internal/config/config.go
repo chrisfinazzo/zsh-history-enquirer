@@ -1,7 +1,7 @@
 package config
 
 const (
-	// DefaultLimit is the default maximum number of visible candidates.
+	// DefaultLimit is the default maximum number of visible candidate rows.
 	DefaultLimit = 15
 
 	// ExitConfirm signals that a candidate command was confirmed.
@@ -28,11 +28,13 @@ const (
 
 // Options holds resolved runtime configuration parsed from CLI flags and environment.
 type Options struct {
-	Action              Action
 	Query               string
 	HistoryFile         string
-	HistoryFileExplicit bool
+	PromptPrefix        string
+	Action              Action
 	Limit               int
+	HistoryFileExplicit bool
 	NoColor             bool
 	Debug               bool
+	PromptSet           bool
 }
