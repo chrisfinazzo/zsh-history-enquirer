@@ -1,0 +1,4 @@
+2026-12-14T03:11:02Z level=info service=billing msg="connection pool warmed" active=12
+2026-12-14T03:12:41Z level=error service=billing msg="数据库连接超时" db=pg-primary-sg01 timeout_ms=3000
+2026-12-14T03:13:09Z level=warn service=billing msg="retrying transaction" attempt=2
+2026-12-14T03:14:22Z level=error service=worker msg="数据库连接超时" db=pg-replica-sg02 timeout_ms=3000
