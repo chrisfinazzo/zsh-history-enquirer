@@ -29,12 +29,12 @@ export function applyColorScheme(scheme: ColorScheme, persist = false): void {
   toggle?.setAttribute('aria-label', `Switch to ${next} theme`)
   toggle?.setAttribute('title', `Switch to ${next} theme and refresh Jovial prompt colors`)
   if (label)
-    label.textContent = next === 'light' ? 'Light theme' : 'Dark theme'
+    label.textContent = next === 'light' ? 'Light' : 'Dark'
 
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (meta) {
     const pageBg = getComputedStyle(document.documentElement).getPropertyValue('--page-bg').trim()
-    meta.content = pageBg || (scheme === 'light' ? '#eaedf2' : '#05070a')
+    meta.content = pageBg || (scheme === 'light' ? '#f4f5f7' : '#090b0f')
   }
 
   for (const listener of listeners)

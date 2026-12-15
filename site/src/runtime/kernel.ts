@@ -13,7 +13,7 @@ export const KERNEL_DOWNLOAD = 'unkernel.wasm'
 const GUEST_MEMORY_MIB = 512
 const SMP_CPUS = 4
 const SMP_CPUS_MOBILE = 2
-const REST_AFTER_BOOT_MS = 4000
+const REST_AFTER_BOOT_MS = 800
 
 export class UnsupportedBrowserError extends Error {
   readonly problems: readonly string[]

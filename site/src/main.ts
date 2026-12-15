@@ -8,7 +8,6 @@ import type { LinuxBootSnapshot, LinuxMachine } from './runtime/kernel'
 import type { TerminalState } from './terminal/terminal'
 import type { ColorScheme } from './terminal/themes'
 import { PRESET_DEMOS } from './demos'
-import { loadGitHubStars } from './github'
 import { attachTerminalResize } from './resize'
 import { subscribeDownloads } from './runtime/downloads'
 import {
@@ -42,12 +41,12 @@ const bootBytes = byId<HTMLElement>('boot-bytes')
 const bootError = byId<HTMLElement>('boot-error')
 const bootUnsupported = byId<HTMLElement>('boot-unsupported')
 const bootRetry = byId<HTMLButtonElement>('boot-retry')
-const demosGrid = byId<HTMLElement>('demos-grid')
+const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-preset-demo]')]
 
 const BOOT_STAGE_KEYS: ReadonlyArray<keyof LinuxBootSnapshot> = ['kernel', 'disk', 'boot', 'shell']
 const DEFAULT_BOOT_HEADING = 'Loading offline Linux image…'
 const DEFAULT_BOOT_STAGE_DETAIL = 'aarch64 VM'
-const READY_STATUS_TEXT = 'Ready · Press Ctrl+R to search 57 preloaded commands, or click a preset below'
+const READY_STATUS_TEXT = 'Ready · Press Ctrl+R to search 57 preloaded commands, or pick a preset above'
 
 interface TabEntry {
   id: number
@@ -67,7 +66,6 @@ let currentMachine: LinuxMachine | undefined
 let bootFatalError: { message: string, unsupported: boolean } | undefined
 
 restoreColorScheme()
-void loadGitHubStars()
 void prefetchLinux()
 
 function activeTab(): TabEntry | undefined {
@@ -253,6 +251,7 @@ function refreshOpenTerminalsForTheme(scheme: ColorScheme): void {
 
 subscribeColorScheme((scheme) => {
   refreshOpenTerminalsForTheme(scheme)
+  syncLightboxImageForTheme()
 })
 
 byId<HTMLButtonElement>('theme-toggle').addEventListener('click', () => {
@@ -320,16 +319,21 @@ window.addEventListener(
   { capture: true },
 )
 
+function setActivePresetUi(id: string | undefined): void {
+  for (const btn of presetButtons) {
+    const active = id !== undefined && btn.dataset.presetDemo === id
+    btn.classList.toggle('is-running', active)
+    btn.setAttribute('aria-pressed', String(active))
+  }
+}
+
 function cancelActiveDemo(): void {
   if (activeDemoAbort) {
     activeDemoAbort.abort()
     activeDemoAbort = undefined
   }
   activeDemoId = undefined
-  for (const btn of demosGrid.querySelectorAll<HTMLButtonElement>('.demo-card'))
-    btn.classList.remove('is-running')
-  for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]'))
-    pill.setAttribute('aria-pressed', 'false')
+  setActivePresetUi(undefined)
   if (activeTab()?.term.state === 'ready')
     statusLine.textContent = READY_STATUS_TEXT
 }
@@ -347,11 +351,8 @@ async function runPresetDemo(id: string): Promise<void> {
   activeDemoAbort = controller
   activeDemoId = id
 
-  const card = demosGrid.querySelector<HTMLButtonElement>(`[data-demo="${id}"]`)
-  card?.classList.add('is-running')
-  for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]'))
-    pill.setAttribute('aria-pressed', String(pill.dataset.guideDemo === id))
-  statusLine.textContent = `Running preset: ${demo.label}…`
+  setActivePresetUi(id)
+  statusLine.textContent = `Running preset ${demo.index}: ${demo.label}…`
   tab.term.focus()
 
   try {
@@ -361,55 +362,18 @@ async function runPresetDemo(id: string): Promise<void> {
     if (activeDemoAbort === controller) {
       activeDemoAbort = undefined
       activeDemoId = undefined
-      card?.classList.remove('is-running')
-      for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]'))
-        pill.setAttribute('aria-pressed', 'false')
+      setActivePresetUi(undefined)
       if (activeTab()?.term.state === 'ready')
         statusLine.textContent = READY_STATUS_TEXT
     }
   }
 }
 
-// Render 6 Preset Demo Cards
-for (const demo of PRESET_DEMOS) {
-  const card = document.createElement('button')
-  card.type = 'button'
-  card.className = 'demo-card'
-  card.dataset.demo = demo.id
-  card.disabled = true
-
-  const head = document.createElement('span')
-  head.className = 'demo-card-head'
-  const name = document.createElement('span')
-  name.className = 'demo-name'
-  name.textContent = demo.label
-  const ret = document.createElement('span')
-  ret.className = 'demo-return'
-  ret.setAttribute('aria-hidden', 'true')
-  ret.textContent = '↵'
-  head.append(name, ret)
-
-  const detail = document.createElement('span')
-  detail.className = 'demo-detail'
-  detail.textContent = demo.detail
-
-  const tag = document.createElement('span')
-  tag.className = 'demo-tag'
-  tag.textContent = demo.tag
-
-  card.append(head, detail, tag)
-  card.addEventListener('click', () => {
-    terminalWindow.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    void runPresetDemo(demo.id)
-  })
-  demosGrid.append(card)
-}
-
-// Wire Hero 4 Interactive Feature Guide Pills
-for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]')) {
-  pill.disabled = true
-  pill.addEventListener('click', () => {
-    const id = pill.dataset.guideDemo
+// Wire the single interactive preset dock right above the terminal
+for (const btn of presetButtons) {
+  btn.disabled = true
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.presetDemo
     if (!id)
       return
     terminalWindow.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -485,10 +449,8 @@ function syncUiFromActiveTab(): void {
   terminalWindow.dataset.terminalState = state
   document.documentElement.dataset.terminalState = state
 
-  for (const btn of demosGrid.querySelectorAll<HTMLButtonElement>('.demo-card'))
+  for (const btn of presetButtons)
     btn.disabled = !ready
-  for (const pill of document.querySelectorAll<HTMLButtonElement>('[data-guide-demo]'))
-    pill.disabled = !ready
   for (const keyBtn of document.querySelectorAll<HTMLButtonElement>('[data-key]'))
     keyBtn.disabled = !ready
   newTabBtn.disabled = !ready
@@ -661,45 +623,128 @@ bootRetry.addEventListener('click', () => {
   void startSession()
 })
 
-// Install tabs with click and roving-tabindex ArrowLeft / ArrowRight / Home / End keyboard support.
-const installTabs = [...document.querySelectorAll<HTMLButtonElement>('[data-install-tab]')]
-const installPanels = [...document.querySelectorAll<HTMLElement>('[data-install-panel]')]
-
-function activateInstallTab(target: string | undefined, moveFocus = false): void {
-  if (!target)
-    return
-  for (const item of installTabs) {
-    const selected = item.dataset.installTab === target
-    item.setAttribute('aria-selected', String(selected))
-    item.classList.toggle('is-active', selected)
-    item.tabIndex = selected ? 0 : -1
-    if (selected && moveFocus)
-      item.focus()
+// Mobile (<640px) per-scenario 3-tab comparison switcher
+for (const scenario of document.querySelectorAll<HTMLElement>('[data-compare-scenario]')) {
+  const toolTabs = [...scenario.querySelectorAll<HTMLButtonElement>('[data-compare-tab]')]
+  for (const tabBtn of toolTabs) {
+    tabBtn.addEventListener('click', () => {
+      const tool = tabBtn.dataset.compareTab
+      if (!tool)
+        return
+      scenario.dataset.activeTool = tool
+      for (const item of toolTabs) {
+        const selected = item === tabBtn
+        item.classList.toggle('is-active', selected)
+        item.setAttribute('aria-selected', String(selected))
+      }
+    })
   }
-  for (const panel of installPanels)
-    panel.hidden = panel.dataset.installPanel !== target
 }
 
-installTabs.forEach((tab, index) => {
-  tab.addEventListener('click', () => {
-    activateInstallTab(tab.dataset.installTab)
-  })
-  tab.addEventListener('keydown', (event) => {
-    let nextIndex: number | undefined
-    if (event.key === 'ArrowRight')
-      nextIndex = (index + 1) % installTabs.length
-    else if (event.key === 'ArrowLeft')
-      nextIndex = (index - 1 + installTabs.length) % installTabs.length
-    else if (event.key === 'Home')
-      nextIndex = 0
-    else if (event.key === 'End')
-      nextIndex = installTabs.length - 1
-    if (nextIndex === undefined)
-      return
-    event.preventDefault()
-    activateInstallTab(installTabs[nextIndex].dataset.installTab, true)
+// Native <dialog> lightbox for 2x comparison screenshots
+const lightbox = byId<HTMLDialogElement>('shot-lightbox')
+const lightboxScenario = byId<HTMLElement>('lightbox-scenario')
+const lightboxTitle = byId<HTMLElement>('lightbox-title')
+const lightboxDesc = byId<HTMLElement>('lightbox-desc')
+const lightboxCounter = byId<HTMLElement>('lightbox-counter')
+const lightboxImg = byId<HTMLImageElement>('lightbox-img')
+const lightboxPrev = byId<HTMLButtonElement>('lightbox-prev')
+const lightboxNext = byId<HTMLButtonElement>('lightbox-next')
+const lightboxClose = byId<HTMLButtonElement>('lightbox-close')
+const shotTriggers = [...document.querySelectorAll<HTMLButtonElement>('.shot-trigger')]
+
+let lightboxIndex = 0
+
+function renderLightbox(index: number): void {
+  if (shotTriggers.length === 0)
+    return
+  lightboxIndex = (index + shotTriggers.length) % shotTriggers.length
+  const trigger = shotTriggers[lightboxIndex]
+  const theme = getColorScheme()
+  const src = theme === 'light' ? (trigger.dataset.shotLight ?? '') : (trigger.dataset.shotDark ?? '')
+  const scenario = trigger.dataset.shotScenario ?? ''
+  const tool = trigger.dataset.shotTool ?? ''
+  const desc = trigger.dataset.shotDesc ?? ''
+
+  lightboxScenario.textContent = scenario
+  lightboxTitle.textContent = tool
+  lightboxDesc.textContent = desc
+  lightboxCounter.textContent = `${lightboxIndex + 1} / ${shotTriggers.length}`
+  lightboxImg.src = src
+  lightboxImg.alt = `${tool} — ${scenario} (${theme} mode)`
+}
+
+function syncLightboxImageForTheme(): void {
+  if (lightbox.open)
+    renderLightbox(lightboxIndex)
+}
+
+shotTriggers.forEach((trigger, index) => {
+  trigger.addEventListener('click', () => {
+    renderLightbox(index)
+    lightbox.showModal()
   })
 })
+
+lightboxPrev.addEventListener('click', () => renderLightbox(lightboxIndex - 1))
+lightboxNext.addEventListener('click', () => renderLightbox(lightboxIndex + 1))
+lightboxClose.addEventListener('click', () => lightbox.close())
+
+lightbox.addEventListener('click', (event) => {
+  if (event.target === lightbox)
+    lightbox.close()
+})
+
+lightbox.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    renderLightbox(lightboxIndex - 1)
+  }
+  else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    renderLightbox(lightboxIndex + 1)
+  }
+})
+
+// Accessible roving-tabindex tab groups for both Install binary and Zero-fork ~/.zshrc cards
+for (const group of document.querySelectorAll<HTMLElement>('[data-tab-group]')) {
+  const groupTabs = [...group.querySelectorAll<HTMLButtonElement>('[data-tab-target]')]
+  const groupPanels = [...group.querySelectorAll<HTMLElement>('[data-tab-panel]')]
+
+  const activate = (target: string | undefined, moveFocus = false): void => {
+    if (!target)
+      return
+    for (const item of groupTabs) {
+      const selected = item.dataset.tabTarget === target
+      item.setAttribute('aria-selected', String(selected))
+      item.classList.toggle('is-active', selected)
+      item.tabIndex = selected ? 0 : -1
+      if (selected && moveFocus)
+        item.focus()
+    }
+    for (const panel of groupPanels)
+      panel.hidden = panel.dataset.tabPanel !== target
+  }
+
+  groupTabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => activate(tab.dataset.tabTarget))
+    tab.addEventListener('keydown', (event) => {
+      let nextIndex: number | undefined
+      if (event.key === 'ArrowRight')
+        nextIndex = (index + 1) % groupTabs.length
+      else if (event.key === 'ArrowLeft')
+        nextIndex = (index - 1 + groupTabs.length) % groupTabs.length
+      else if (event.key === 'Home')
+        nextIndex = 0
+      else if (event.key === 'End')
+        nextIndex = groupTabs.length - 1
+      if (nextIndex === undefined)
+        return
+      event.preventDefault()
+      activate(groupTabs[nextIndex].dataset.tabTarget, true)
+    })
+  })
+}
 
 function selectElementText(el: Element | null): boolean {
   if (!el)

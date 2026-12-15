@@ -229,36 +229,33 @@ try {
   await Bun.sleep(240)
   log('step 2b passed: insert-without-execute and inline edit')
 
-  // 3. 20-line Kubernetes YAML + 15-line / 5-line scrolling in 15-row window + full Enter insert
+  // 3. 28-line YAML auto-expand + intra-item PageDown scrolling + full Enter insert
   await sendRaw(page, '\x12')
   await waitForScreen(page, 'zshireki open for multiline scroll', text => text.includes('▎'))
-  await typeHuman(page, 'production gateway', 45)
+  await typeHuman(page, 'cat compose.prod.yml', 45)
   await waitForScreen(
     page,
-    '20-line kubectl apply YAML with truncation indicator',
-    text => text.includes('apiVersion: apps/v1') && text.includes('… (+'),
+    '28-line compose.prod.yml YAML auto-expanded with scroll indicator',
+    text => text.includes('cat <<\'YAML\' > compose.prod.yml') && text.includes('L1-16/28'),
   )
   await page.screenshot({ path: join(shotsDir, '02-multiline-20.png') })
   await Bun.sleep(680)
 
-  // Scroll down to 15-line rollout script, then back to 20-line YAML and insert intact
-  await sendRaw(page, '\x1B[B')
-  await waitForScreen(page, '15-line rollout script focused', text => text.includes('for svc in gateway billing worker search'))
+  // Intra-item PageDown scrolls smoothly to the bottom of the 28-line YAML (`YAML` + `↑ (+`), then inserts all 28 lines intact
+  await sendRaw(page, '\x1B[6~')
+  await waitForScreen(page, 'intra-item PageDown reached bottom of 28-line YAML', text => text.includes('↑ (+') && text.includes('redis:7.4-alpine'))
   await Bun.sleep(560)
-  await sendRaw(page, '\x1B[A')
-  await waitForScreen(page, 'back on 20-line YAML', text => text.includes('apiVersion: apps/v1') && text.includes('… (+'))
-  await Bun.sleep(360)
 
   await sendRaw(page, '\r')
   await waitForScreen(
     page,
-    '20-line YAML inserted into Zsh prompt',
-    text => !text.includes('^R/↓ next') && text.includes('apiVersion: apps/v1') && text.includes('EOF'),
+    '28-line YAML inserted into Zsh prompt',
+    text => !text.includes('^R/↓ next') && text.includes('redis:7.4-alpine') && text.includes('YAML'),
   )
   await Bun.sleep(680)
   await sendRaw(page, '\x03')
   await Bun.sleep(280)
-  log('step 3 passed: 20-line / 15-line scroll and full 20-line Enter insert')
+  log('step 3 passed: 28-line auto-expand, intra-item PageDown scroll, and full Enter insert')
 
   // 4. Multiline input (`curl\n  jq`) + Ctrl+R + lossless Esc preserving both lines and Jovial prompt
   await typeHuman(page, 'curl', 52)

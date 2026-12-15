@@ -14,20 +14,20 @@ export function getTerminalTheme(scheme: ColorScheme): ITheme {
   const light = scheme === 'light'
 
   return {
-    background: token('--terminal-bg', light ? '#f6f5f1' : '#1e202c'),
-    foreground: token('--terminal-fg', light ? '#242938' : '#f2f4f8'),
-    cursor: token('--terminal-accent', light ? '#166d7e' : '#56d4e4'),
-    cursorAccent: token('--terminal-bg', light ? '#f6f5f1' : '#1e202c'),
-    selectionBackground: token('--terminal-selection', light ? '#cad8ea' : '#3a4058'),
+    background: token('--terminal-bg', light ? '#f8f7f3' : '#171a24'),
+    foreground: token('--terminal-fg', light ? '#222736' : '#f0f3f8'),
+    cursor: token('--terminal-accent', light ? '#0e7488' : '#56d4e4'),
+    cursorAccent: token('--terminal-bg', light ? '#f8f7f3' : '#171a24'),
+    selectionBackground: token('--terminal-selection', light ? '#cad8ea' : '#353c52'),
     ...(light
       ? {
-          black: '#242938',
+          black: '#222736',
           red: '#b93838',
           green: '#2a6f42',
           yellow: '#8f5f16',
           blue: '#265c96',
           magenta: '#9a3e5e',
-          cyan: '#166d7e',
+          cyan: '#0e7488',
           white: '#dcdbd4',
           brightBlack: '#667085',
           brightRed: '#c94141',
@@ -35,11 +35,11 @@ export function getTerminalTheme(scheme: ColorScheme): ITheme {
           brightYellow: '#9f6a12',
           brightBlue: '#2f6cad',
           brightMagenta: '#ad496d',
-          brightCyan: '#147f91',
+          brightCyan: '#118399',
           brightWhite: '#ffffff',
         }
       : {
-          black: '#161822',
+          black: '#11141c',
           red: '#f2777a',
           green: '#8bd49c',
           yellow: '#ecc47d',

@@ -42,12 +42,9 @@ if [[ "${(%):-%m}" == ("(none)"|"localhost"|"") ]]; then
 fi
 source "${ZSH_PLUGINS_DIR}/jovial/jovial.plugin.zsh"
 
-# Load pre-rendered zshireki widget init (falls back to `eval "$(zshireki init zsh)"`)
-# so boot stays fast without paging in the static Go binary before the first Ctrl+R.
+# Load pre-rendered static zshireki widget (zero subprocess forks at Zsh startup).
 if [[ -r "${XDG_CONFIG_HOME}/zshireki-init.zsh" ]]; then
   source "${XDG_CONFIG_HOME}/zshireki-init.zsh"
-elif (( $+commands[zshireki] )); then
-  eval "$(zshireki init zsh)"
 fi
 
 # Fast Syntax Highlighting offline work dir: ships prebuilt secondary_theme.zsh sourcing
@@ -70,6 +67,10 @@ typeset -g FAST_WORK_DIR="${XDG_CONFIG_HOME}/fsh"
   fi
   if [[ -t 1 ]]; then
     print -rn -- $'\e]777;zshireki-plugins-ready\a' > /dev/tty 2>/dev/null || print -rn -- $'\e]777;zshireki-plugins-ready\a'
+  fi
+  # Warm the static zshireki binary into Linux page cache asynchronously after prompt + plugins are ready.
+  if (( $+commands[zshireki] )); then
+    (setopt local_options no_monitor; /usr/local/bin/zshireki --version >/dev/null 2>&1 &!)
   fi
 }
 

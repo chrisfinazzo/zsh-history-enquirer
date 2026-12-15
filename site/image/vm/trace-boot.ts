@@ -117,11 +117,29 @@ if (!promptReadyAt || !pluginsReadyAt) {
   process.exit(1)
 }
 
+// Drive one real Ctrl+R -> Esc cycle so the static zshireki binary and preloaded
+// .zsh_history chunks are packed directly into the parallel boot bundle, eliminating
+// sequential HTTP demand-paging stalls on the user's first Ctrl+R press.
+const beforeCtrlR = output.length
+await pty.write('\x12')
+while (!output.slice(beforeCtrlR).includes('▎') && Date.now() < deadline)
+  await new Promise(resolve => setTimeout(resolve, 20))
+if (!output.slice(beforeCtrlR).includes('▎')) {
+  log(`timeout waiting for traced Ctrl+R open; tail: ${JSON.stringify(output.slice(-400))}`)
+  await vm.stop()
+  process.exit(1)
+}
+const ctrlRReadyAt = performance.now()
+const beforeEsc = output.length
+await pty.write('\x1B')
+while (!output.slice(beforeEsc).includes('╭─') && Date.now() < deadline)
+  await new Promise(resolve => setTimeout(resolve, 20))
+
 await new Promise(resolve => setTimeout(resolve, 120))
 
 const fmt = (img: TracedImage) => `${img.order.length} chunks, ${(img.readBytes / 2 ** 20).toFixed(2)} MiB`
 log(
-  `prompt ready in ${((promptReadyAt - t0) / 1000).toFixed(2)} s, plugins ready in ${((pluginsReadyAt - t0) / 1000).toFixed(2)} s; distro ${fmt(distro)}, data ${fmt(data)}`,
+  `prompt ready in ${((promptReadyAt - t0) / 1000).toFixed(2)} s, plugins ready in ${((pluginsReadyAt - t0) / 1000).toFixed(2)} s, first Ctrl+R warmed in ${((ctrlRReadyAt - pluginsReadyAt)).toFixed(0)} ms; distro ${fmt(distro)}, data ${fmt(data)}`,
 )
 
 const trace = (img: TracedImage) => ({ boot: img.order, reads: img.reads })

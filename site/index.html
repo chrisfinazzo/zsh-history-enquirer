@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#05070a" />
+    <meta name="theme-color" content="#090b0f" />
     <meta name="color-scheme" content="dark light" />
     <meta
       name="description"
-      content="zshireki — inline Ctrl+R history search for Zsh. Preserves your real prompt, scrolls 5–20 line commands in a 15-row inline window, and runs live in offline Alpine Linux with Jovial and syntax highlighting."
+      content="zshireki (zsh + 歴史 rekishi) — inline Ctrl+R history search for Zsh. Preserves your real prompt and scrollback, auto-expands multiline commands, and loads with zero subprocess forks."
     />
     <title>zshireki — Inline Ctrl+R history search for Zsh</title>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <script>
       (() => {
         let theme = 'dark'
@@ -20,45 +20,38 @@
         } catch {}
         document.documentElement.dataset.theme = theme
         const meta = document.querySelector('meta[name="theme-color"]')
-        if (meta) meta.setAttribute('content', theme === 'light' ? '#eaedf2' : '#05070a')
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f5f7' : '#090b0f')
       })()
     </script>
   </head>
   <body>
+    <a class="skip-link" href="#main-content">Skip to interactive terminal</a>
+
     <div class="shell">
       <header class="site-header" id="top">
-        <a class="brand" href="#top" aria-label="zshireki home">
-          <svg class="brand-mark" aria-hidden="true" viewBox="0 0 24 24" fill="none">
-            <rect x="2" y="3" width="3.5" height="18" rx="1.75" fill="var(--page-accent)" />
-            <path d="M9.5 6.5h11l-9.2 11h9.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        <a class="brand" href="#top" aria-label="zshireki home — zsh and rekishi (歴史)">
+          <svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32" fill="none">
+            <rect x="2.5" y="3.5" width="4.5" height="25" rx="2.25" fill="var(--page-accent)" />
+            <path
+              d="M11.5 8h16.5L14.2 24h14.3"
+              stroke="var(--brand-zsh)"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </svg>
-          <span class="brand-wordmark">zshireki</span>
-          <span class="brand-seal">zsh + 履歴</span>
+          <span class="brand-wordmark">
+            <span class="word-zsh">zsh</span><span class="word-bridge">i</span><span class="word-reki">reki</span>
+          </span>
+          <span class="brand-etym" aria-hidden="true">
+            <span class="etym-zsh">zsh</span>
+            <ruby class="etym-kanji">歴史<rp>(</rp><rt>reki</rt><rp>)</rp></ruby>
+          </span>
         </a>
 
         <nav class="page-nav" aria-label="Primary navigation">
-          <a class="nav-link nav-install" href="#install">Install</a>
-          <a
-            id="github-link"
-            class="github-link"
-            href="https://github.com/zthxxx/zshireki"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="zshireki on GitHub"
-          >
-            <!-- GitHub mark: primer/octicons icons/mark-github-24.svg (MIT) -->
-            <svg class="github-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-              <path
-                d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"
-              />
-            </svg>
-            <span class="github-star-badge">
-              <svg aria-hidden="true" viewBox="0 0 20 20">
-                <path d="m10 2 2.45 4.96 5.47.8-3.96 3.86.94 5.46L10 14.5l-4.9 2.58.94-5.46L2.08 7.76l5.47-.8Z" />
-              </svg>
-              <span id="github-star-count">Star</span>
-            </span>
-          </a>
+          <a class="nav-link" href="#compare">Compare</a>
+          <a class="nav-link" href="#install">Install</a>
           <button
             id="theme-toggle"
             class="theme-toggle"
@@ -73,310 +66,892 @@
             <svg class="theme-icon theme-icon-dark" aria-hidden="true" viewBox="0 0 24 24">
               <path d="M20.6 13.2A8.8 8.8 0 0 1 10.8 3.4 8.8 8.8 0 1 0 20.6 13.2Z" />
             </svg>
-            <span id="theme-toggle-label">Light theme</span>
+            <span id="theme-toggle-label">Light</span>
           </button>
+          <a
+            id="github-link"
+            class="github-icon-btn"
+            href="https://github.com/zthxxx/zshireki"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="zshireki on GitHub"
+            title="zshireki on GitHub"
+          >
+            <!-- GitHub mark: primer/octicons icons/mark-github-24.svg (MIT) -->
+            <svg class="github-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+              <path
+                d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"
+              />
+            </svg>
+          </a>
         </nav>
       </header>
 
-      <main>
-        <section class="intro" aria-labelledby="page-title">
-          <div class="intro-top">
-            <div class="intro-copy">
+      <main id="main-content">
+        <section class="hero" aria-labelledby="page-title">
+          <div class="hero-head">
+            <div class="hero-copy">
               <h1 id="page-title">Inline Ctrl+R history search for Zsh.</h1>
-              <p class="intro-sub">
-                Deduplicated multi-word matches rendered right beneath your prompt — zero alt-screen, smooth 15-row scrolling across 5–20 line commands, running live inside offline Alpine Linux with Jovial &amp; syntax highlighting.
+              <p class="hero-lead">
+                Deduplicated multi-word matches rendered right beneath your real prompt — zero alt-screen, auto-expanding multiline scroll, and zero-fork startup, running live in offline Alpine Linux.
               </p>
             </div>
-            <div class="shortcut-badge" aria-label="Keyboard shortcut hint">
-              <span>Press</span>
-              <kbd>Ctrl</kbd>
-              <span>+</span>
-              <kbd>R</kbd>
-              <span>to search</span>
+            <div class="hero-actions">
+              <a class="cta-primary" href="#install">Install zshireki</a>
+              <span class="hero-cue" aria-label="Press Ctrl+R inside the terminal to search">
+                <kbd>Ctrl</kbd><span>+</span><kbd>R</kbd>
+                <span>in terminal</span>
+              </span>
             </div>
           </div>
 
-          <div class="feature-guides" role="group" aria-label="Interactive feature highlights">
-            <button class="feature-guide" type="button" data-guide-demo="inline" aria-pressed="false" title="Open inline Ctrl+R directly beneath Jovial’s two-line prompt">
-              Preserves your prompt
+          <div id="preset-dock" class="preset-dock" role="group" aria-label="Interactive terminal presets">
+            <button
+              class="preset-btn"
+              type="button"
+              data-preset-demo="inline"
+              aria-pressed="false"
+              disabled
+              title="Open inline Ctrl+R directly beneath Jovial’s two-line prompt with zero alt-screen"
+            >
+              <span class="preset-idx">01</span>
+              <span class="preset-label">Inline Ctrl+R</span>
             </button>
-            <button class="feature-guide" type="button" data-guide-demo="multiword" aria-pressed="false" title="Filter unordered multi-word history inside a 15-row inline viewport">
-              15-row inline view
+            <button
+              class="preset-btn"
+              type="button"
+              data-preset-demo="multiword"
+              aria-pressed="false"
+              disabled
+              title="Type reversed terms (`prod docker`) for unordered AND matching and step with ^R"
+            >
+              <span class="preset-idx">02</span>
+              <span class="preset-label">Multi-word AND</span>
             </button>
-            <button class="feature-guide" type="button" data-guide-demo="multiline-scroll" aria-pressed="false" title="Scroll smoothly across 5-, 10-, 15-, and 20-line commands and insert intact">
-              5–20 line scroll
+            <button
+              class="preset-btn"
+              type="button"
+              data-preset-demo="long-wrap"
+              aria-pressed="false"
+              disabled
+              title="Wrap 250+ char commands with continuous ▎ focus bar, ╭│╰ rails, and hanging indent"
+            >
+              <span class="preset-idx">03</span>
+              <span class="preset-label">250+ char wrap</span>
             </button>
-            <button class="feature-guide" type="button" data-guide-demo="htop-jovial" aria-pressed="false" title="Launch real htop inside Alpine Linux with Jovial and Fast Syntax Highlighting">
-              Try htop &amp; Jovial
+            <button
+              class="preset-btn"
+              type="button"
+              data-preset-demo="multiline-scroll"
+              aria-pressed="false"
+              disabled
+              title="Auto-expand up to floor(2/3 * H) on a 28-line YAML block, scroll inside with PageDown, and insert intact"
+            >
+              <span class="preset-idx">04</span>
+              <span class="preset-label">Auto-expand &amp; scroll</span>
+            </button>
+            <button
+              class="preset-btn"
+              type="button"
+              data-preset-demo="multiline-esc"
+              aria-pressed="false"
+              disabled
+              title="Type a 2-line loop draft, open Ctrl+R, then Esc restores both lines and prompt intact"
+            >
+              <span class="preset-idx">05</span>
+              <span class="preset-label">Lossless Esc</span>
             </button>
           </div>
-        </section>
 
-        <section
-          id="terminal-window"
-          class="workspace"
-          data-terminal-state="booting"
-          aria-label="Live Alpine Linux Zsh terminal with zshireki"
-        >
-          <div class="terminal-bar">
-            <div class="terminal-navigation">
-              <div id="terminal-tabs" class="terminal-tabs" role="tablist" aria-label="Terminal sessions"></div>
-              <button
-                id="new-terminal"
-                class="terminal-add-tab"
-                type="button"
-                disabled
-                aria-label="New terminal tab"
-                title="Open a new Zsh session in ~/workspace"
-              >
-                +
-              </button>
-            </div>
-
-            <div class="terminal-actions">
-              <span id="vm-badge" class="vm-badge" data-state="booting">Booting Linux…</span>
-              <button id="terminal-reset" class="terminal-action-btn" type="button" disabled title="Restart the active Zsh session">
-                Reset
-              </button>
-              <button
-                id="fullscreen"
-                class="terminal-action-btn terminal-icon-btn"
-                type="button"
-                aria-label="Enter fullscreen"
-                title="Fullscreen"
-              >
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5" />
-                </svg>
-              </button>
-            </div>
-          </div>
-
-          <div class="terminal-body">
-            <div id="terminal-panels" class="terminal-panels"></div>
-
-            <div id="boot-overlay" class="boot-overlay" role="status" aria-live="polite">
-              <div class="boot-card">
-                <div class="boot-heading-row">
-                  <span class="boot-chevron" aria-hidden="true">❯</span>
-                  <h2 id="boot-heading" class="boot-heading">Loading offline Linux image…</h2>
+          <div class="terminal-stage">
+            <section
+              id="terminal-window"
+              class="workspace"
+              data-terminal-state="booting"
+              aria-label="Live Alpine Linux Zsh terminal with zshireki"
+            >
+              <div class="terminal-bar">
+                <div class="terminal-navigation">
+                  <div id="terminal-tabs" class="terminal-tabs" role="tablist" aria-label="Terminal sessions"></div>
+                  <button
+                    id="new-terminal"
+                    class="terminal-add-tab"
+                    type="button"
+                    disabled
+                    aria-label="New terminal tab"
+                    title="Open a new Zsh session in ~/workspace"
+                  >
+                    +
+                  </button>
                 </div>
-                <ol id="boot-stages" class="boot-stages">
-                  <li data-stage="kernel" data-state="waiting">
-                    <span class="stage-mark" aria-hidden="true">○</span>
-                    <span>Linux kernel</span>
-                    <span class="stage-detail">WebAssembly</span>
-                  </li>
-                  <li data-stage="disk" data-state="waiting">
-                    <span class="stage-mark" aria-hidden="true">○</span>
-                    <span>Boot bundle</span>
-                    <span class="stage-detail">Alpine + Zsh</span>
-                  </li>
-                  <li data-stage="boot" data-state="waiting">
-                    <span class="stage-mark" aria-hidden="true">○</span>
-                    <span>Kernel init</span>
-                    <span class="stage-detail">aarch64 VM</span>
-                  </li>
-                  <li data-stage="shell" data-state="waiting">
-                    <span class="stage-mark" aria-hidden="true">○</span>
-                    <span>Zsh + Jovial + zshireki</span>
-                    <span class="stage-detail">57 entries</span>
-                  </li>
-                </ol>
-                <div id="boot-progress-row" class="boot-progress-row">
-                  <progress id="boot-progress" class="boot-progress" max="1" value="0" aria-label="Download progress"></progress>
-                  <span id="boot-bytes" class="boot-bytes"></span>
+
+                <div class="terminal-actions">
+                  <span id="vm-badge" class="vm-badge" data-state="booting">Booting Linux…</span>
+                  <button id="terminal-reset" class="terminal-action-btn" type="button" disabled title="Restart the active Zsh session">
+                    Reset
+                  </button>
+                  <button
+                    id="fullscreen"
+                    class="terminal-action-btn terminal-icon-btn"
+                    type="button"
+                    aria-label="Enter fullscreen"
+                    title="Fullscreen"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5" />
+                    </svg>
+                  </button>
                 </div>
-                <p id="boot-error" class="boot-error" hidden></p>
-                <div id="boot-unsupported" class="boot-unsupported" hidden>
-                  <p class="boot-unsupported-note">
-                    In-browser Linux requires WebAssembly JSPI:
-                    <strong>Chrome / Edge 137+</strong>, <strong>Firefox 153+</strong>, or <strong>Safari 27+</strong>.
-                  </p>
-                  <div class="boot-actions">
-                    <a class="boot-action boot-action-primary" href="#install">Install locally</a>
-                    <a
-                      class="boot-action"
-                      href="https://github.com/zthxxx/zshireki/blob/main/docs/assets/demo.mp4"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Watch demo.mp4
-                    </a>
+              </div>
+
+              <div class="terminal-body">
+                <div id="terminal-panels" class="terminal-panels"></div>
+
+                <div id="boot-overlay" class="boot-overlay" role="status" aria-live="polite">
+                  <div class="boot-card">
+                    <div class="boot-heading-row">
+                      <span class="boot-chevron" aria-hidden="true">❯</span>
+                      <h2 id="boot-heading" class="boot-heading">Loading offline Linux image…</h2>
+                    </div>
+                    <ol id="boot-stages" class="boot-stages">
+                      <li data-stage="kernel" data-state="waiting">
+                        <span class="stage-mark" aria-hidden="true">○</span>
+                        <span>Linux kernel</span>
+                        <span class="stage-detail">WebAssembly</span>
+                      </li>
+                      <li data-stage="disk" data-state="waiting">
+                        <span class="stage-mark" aria-hidden="true">○</span>
+                        <span>Boot bundle</span>
+                        <span class="stage-detail">Alpine + Zsh</span>
+                      </li>
+                      <li data-stage="boot" data-state="waiting">
+                        <span class="stage-mark" aria-hidden="true">○</span>
+                        <span>Kernel init</span>
+                        <span class="stage-detail">aarch64 VM</span>
+                      </li>
+                      <li data-stage="shell" data-state="waiting">
+                        <span class="stage-mark" aria-hidden="true">○</span>
+                        <span>Zsh + Jovial + zshireki</span>
+                        <span class="stage-detail">57 entries</span>
+                      </li>
+                    </ol>
+                    <div id="boot-progress-row" class="boot-progress-row">
+                      <progress id="boot-progress" class="boot-progress" max="1" value="0" aria-label="Download progress"></progress>
+                      <span id="boot-bytes" class="boot-bytes"></span>
+                    </div>
+                    <p id="boot-error" class="boot-error" hidden></p>
+                    <div id="boot-unsupported" class="boot-unsupported" hidden>
+                      <p class="boot-unsupported-note">
+                        In-browser Linux requires WebAssembly JSPI:
+                        <strong>Chrome / Edge 137+</strong>, <strong>Firefox 153+</strong>, or <strong>Safari 27+</strong>.
+                      </p>
+                      <div class="boot-actions">
+                        <a class="boot-action boot-action-primary" href="#install">Install locally</a>
+                        <a
+                          class="boot-action"
+                          href="https://github.com/zthxxx/zshireki/blob/main/docs/assets/demo.mp4"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Watch demo.mp4
+                        </a>
+                      </div>
+                    </div>
+                    <button id="boot-retry" class="boot-retry" type="button" hidden>Try again</button>
                   </div>
                 </div>
-                <button id="boot-retry" class="boot-retry" type="button" hidden>Try again</button>
               </div>
-            </div>
+
+              <div class="mobile-keys" aria-label="Terminal shortcuts">
+                <button type="button" data-key="ctrl-r">Ctrl+R</button>
+                <button type="button" data-key="escape">Esc</button>
+                <button type="button" data-key="tab">Tab</button>
+                <button type="button" data-key="up" aria-label="Previous match">↑</button>
+                <button type="button" data-key="down" aria-label="Next match">↓</button>
+                <button type="button" data-key="ctrl-c">Ctrl+C</button>
+              </div>
+
+              <div class="terminal-status">
+                <span id="terminal-status" role="status">Starting offline Alpine Linux VM…</span>
+                <span id="terminal-dims" aria-hidden="true"></span>
+              </div>
+            </section>
           </div>
 
-          <div class="mobile-keys" aria-label="Terminal shortcuts">
-            <button type="button" data-key="ctrl-r">Ctrl+R</button>
-            <button type="button" data-key="escape">Esc</button>
-            <button type="button" data-key="tab">Tab</button>
-            <button type="button" data-key="up" aria-label="Previous match">↑</button>
-            <button type="button" data-key="down" aria-label="Next match">↓</button>
-            <button type="button" data-key="ctrl-c">Ctrl+C</button>
-          </div>
-
-          <div class="terminal-status">
-            <span id="terminal-status" role="status">Starting offline Alpine Linux VM…</span>
-            <span id="terminal-dims" aria-hidden="true"></span>
-          </div>
-        </section>
-
-        <section class="explore" aria-labelledby="demos-heading">
-          <div class="section-header">
-            <h2 id="demos-heading">Preset demos</h2>
-            <p>Click any card to drive the active terminal — type anytime to take over, or drag the terminal edges to resize.</p>
-          </div>
-
-          <div id="demos-grid" class="demos-grid"></div>
-
-          <div class="keybind-grid" aria-label="Core keybindings">
-            <div class="keybind-item">
-              <div class="keybind-keys"><kbd>Ctrl+R</kbd><kbd>↓</kbd><kbd>Ctrl+N</kbd></div>
-              <span class="keybind-desc">Next older match</span>
-            </div>
-            <div class="keybind-item">
-              <div class="keybind-keys"><kbd>Ctrl+S</kbd><kbd>↑</kbd><kbd>Ctrl+P</kbd></div>
-              <span class="keybind-desc">Next newer match</span>
-            </div>
-            <div class="keybind-item">
-              <div class="keybind-keys"><kbd>Enter</kbd><kbd>Tab</kbd></div>
-              <span class="keybind-desc">Insert without running</span>
-            </div>
-            <div class="keybind-item">
-              <div class="keybind-keys"><kbd>Esc</kbd><kbd>Ctrl+C</kbd><kbd>Ctrl+G</kbd></div>
-              <span class="keybind-desc">Cancel &amp; keep buffer</span>
-            </div>
+          <div class="keybind-strip" aria-label="Core keybindings">
+            <span class="kb-pair"><kbd>Ctrl+R</kbd> <kbd>↓</kbd> <span>Next</span></span>
+            <span class="kb-sep" aria-hidden="true">·</span>
+            <span class="kb-pair"><kbd>Ctrl+S</kbd> <kbd>↑</kbd> <span>Prev</span></span>
+            <span class="kb-sep" aria-hidden="true">·</span>
+            <span class="kb-pair"><kbd>PgUp</kbd> <kbd>PgDn</kbd> <span>Scroll block</span></span>
+            <span class="kb-sep" aria-hidden="true">·</span>
+            <span class="kb-pair"><kbd>Enter</kbd> <kbd>Tab</kbd> <span>Insert only</span></span>
+            <span class="kb-sep" aria-hidden="true">·</span>
+            <span class="kb-pair"><kbd>Esc</kbd> <kbd>Ctrl+C</kbd> <span>Keep draft</span></span>
           </div>
         </section>
 
-        <section id="compare" class="section" aria-labelledby="compare-heading">
+        <section id="compare" class="section compare-section" aria-labelledby="compare-heading">
           <div class="section-header">
-            <h2 id="compare-heading">Built-in Ctrl+R vs fzf vs zshireki</h2>
-            <p>Built around terminal invariants instead of taking over your screen.</p>
+            <div class="section-title-group">
+              <span class="section-eyebrow">01 / Comparison</span>
+              <h2 id="compare-heading">Built-in Ctrl+R vs fzf vs zshireki</h2>
+            </div>
+            <p class="section-sub">Real terminal captures synced to your active palette — click any frame to inspect at 2×.</p>
           </div>
 
-          <div class="compare-wrap">
-            <table class="compare-table">
-              <thead>
-                <tr>
-                  <th>Behavior</th>
-                  <th>Built-in Ctrl+R</th>
-                  <th>fzf</th>
-                  <th class="col-zshireki">zshireki</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Prompt &amp; scrollback</td>
-                  <td>Replaces prompt with a single blind search line</td>
-                  <td>Draws its own pane; hides multiline prompt context above the cursor</td>
-                  <td class="col-zshireki">Preserves your real Jovial / multiline prompt and scrollback intact inline — zero alt-screen</td>
-                </tr>
-                <tr>
-                  <td>Viewport &amp; multiline</td>
-                  <td>Single truncated line</td>
-                  <td>Collapses multiline entries unless paired with a separate preview pane</td>
-                  <td class="col-zshireki">Adaptive 15-row window with full 5–20 line wrapping, continuous <code>▎</code> focus gutter, and <code>… (+N lines)</code></td>
-                </tr>
-                <tr>
-                  <td>Matching</td>
-                  <td>Strict contiguous substring in one order</td>
-                  <td>Fuzzy subsequence + token filters</td>
-                  <td class="col-zshireki">Space-separated unordered AND, case-insensitive, newest-first exact deduplication</td>
-                </tr>
-                <tr>
-                  <td>History &amp; CJK</td>
-                  <td>Native Zsh memory buffer</td>
-                  <td>Pipes <code>fc -rl</code> through shell scripts</td>
-                  <td class="col-zshireki">Reads <code>$HISTFILE</code> directly: <code>EXTENDED_HISTORY</code>, backslash continuations, and Zsh Metafication (UTF-8 / CJK)</td>
-                </tr>
-                <tr>
-                  <td>Cursor &amp; mouse copy</td>
-                  <td>Hardware cursor</td>
-                  <td>Captures mouse events by default</td>
-                  <td class="col-zshireki">Real hardware cursor for CJK/IME, zero mouse capture, zero trailing padding spaces when copying</td>
-                </tr>
-                <tr>
-                  <td>Confirm &amp; cancel</td>
-                  <td><code>Enter</code> executes immediately; <code>Ctrl+G</code> discards</td>
-                  <td><code>Enter</code> inserts; <code>Esc</code> restores buffer</td>
-                  <td class="col-zshireki"><code>Enter</code> / <code>Tab</code> inserts without executing; <code>Esc</code> / <code>Ctrl+C</code> preserves multiline <code>$LBUFFER</code> &amp; <code>$RBUFFER</code></td>
-                </tr>
-              </tbody>
-            </table>
+          <div class="compare-scenarios">
+            <!-- Scenario 01: Prompt & scrollback context -->
+            <article class="compare-scenario" data-compare-scenario="prompt" data-active-tool="zshireki">
+              <header class="scenario-head">
+                <div class="scenario-title-row">
+                  <span class="scenario-num">01</span>
+                  <h3>Prompt &amp; scrollback context</h3>
+                </div>
+                <div class="mobile-tool-tabs" role="tablist" aria-label="Compare tools for prompt context">
+                  <button type="button" role="tab" aria-selected="false" data-compare-tab="builtin">Built-in</button>
+                  <button type="button" role="tab" aria-selected="false" data-compare-tab="fzf">fzf</button>
+                  <button type="button" role="tab" aria-selected="true" class="is-active" data-compare-tab="zshireki">zshireki</button>
+                </div>
+              </header>
+
+              <div class="compare-grid">
+                <div class="compare-card" data-tool="builtin">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">Built-in Ctrl+R</span>
+                      <span class="compare-tool-meta">Single match</span>
+                    </div>
+                    <p class="compare-desc">Shows one blind <code>bck-i-search:</code> match at a time with no candidate list to scan.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="0"
+                    data-shot-scenario="01 · Prompt &amp; scrollback context"
+                    data-shot-tool="Built-in Ctrl+R"
+                    data-shot-desc="Shows one blind bck-i-search: match at a time with no candidate list to scan."
+                    data-shot-dark="images/compare/prompt-builtin-dark.png"
+                    data-shot-light="images/compare/prompt-builtin-light.png"
+                    aria-label="Inspect Built-in Ctrl+R screenshot for prompt and scrollback context"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/prompt-builtin-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="Built-in Zsh Ctrl+R showing a single bck-i-search line in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/prompt-builtin-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="Built-in Zsh Ctrl+R showing a single bck-i-search line in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+
+                <div class="compare-card" data-tool="fzf">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">fzf</span>
+                      <span class="compare-tool-meta">Own pane</span>
+                    </div>
+                    <p class="compare-desc">Replaces the viewport with its own bottom-up pane, hiding your prompt and previous output.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="1"
+                    data-shot-scenario="01 · Prompt &amp; scrollback context"
+                    data-shot-tool="fzf"
+                    data-shot-desc="Replaces the viewport with its own bottom-up pane, hiding your prompt and previous output."
+                    data-shot-dark="images/compare/prompt-fzf-dark.png"
+                    data-shot-light="images/compare/prompt-fzf-light.png"
+                    aria-label="Inspect fzf screenshot for prompt and scrollback context"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/prompt-fzf-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="fzf history pane hiding the shell prompt and git status output in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/prompt-fzf-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="fzf history pane hiding the shell prompt and git status output in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+
+                <div class="compare-card is-zshireki" data-tool="zshireki">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">zshireki</span>
+                      <span class="compare-tool-meta">Inline · zero alt-screen</span>
+                    </div>
+                    <p class="compare-desc">Opens directly beneath Jovial’s two-line prompt — <code>git status</code> scrollback stays visible above.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="2"
+                    data-shot-scenario="01 · Prompt &amp; scrollback context"
+                    data-shot-tool="zshireki"
+                    data-shot-desc="Opens directly beneath Jovial’s two-line prompt — git status scrollback stays visible above."
+                    data-shot-dark="images/compare/prompt-zshireki-dark.png"
+                    data-shot-light="images/compare/prompt-zshireki-light.png"
+                    aria-label="Inspect zshireki screenshot for prompt and scrollback context"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/prompt-zshireki-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="zshireki rendering inline beneath Jovial prompt with git status scrollback intact in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/prompt-zshireki-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="zshireki rendering inline beneath Jovial prompt with git status scrollback intact in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Scenario 02: Multiline & wrapped command boundaries -->
+            <article class="compare-scenario" data-compare-scenario="multiline" data-active-tool="zshireki">
+              <header class="scenario-head">
+                <div class="scenario-title-row">
+                  <span class="scenario-num">02</span>
+                  <h3>Multiline &amp; wrapped command boundaries</h3>
+                </div>
+                <div class="mobile-tool-tabs" role="tablist" aria-label="Compare tools for multiline and wrapped commands">
+                  <button type="button" role="tab" aria-selected="false" data-compare-tab="builtin">Built-in</button>
+                  <button type="button" role="tab" aria-selected="false" data-compare-tab="fzf">fzf</button>
+                  <button type="button" role="tab" aria-selected="true" class="is-active" data-compare-tab="zshireki">zshireki</button>
+                </div>
+              </header>
+
+              <div class="compare-grid">
+                <div class="compare-card" data-tool="builtin">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">Built-in Ctrl+R</span>
+                      <span class="compare-tool-meta">No list view</span>
+                    </div>
+                    <p class="compare-desc">Hard-wraps a single unhighlighted command straight into <code>bck-i-search:</code> with no neighbors visible.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="3"
+                    data-shot-scenario="02 · Multiline &amp; wrapped command boundaries"
+                    data-shot-tool="Built-in Ctrl+R"
+                    data-shot-desc="Hard-wraps a single unhighlighted command straight into bck-i-search: with no neighbors visible."
+                    data-shot-dark="images/compare/multiline-builtin-dark.png"
+                    data-shot-light="images/compare/multiline-builtin-light.png"
+                    aria-label="Inspect Built-in Ctrl+R screenshot for multiline and wrapped commands"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/multiline-builtin-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="Built-in Ctrl+R wrapping a long docker run command in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/multiline-builtin-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="Built-in Ctrl+R wrapping a long docker run command in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+
+                <div class="compare-card" data-tool="fzf">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">fzf</span>
+                      <span class="compare-tool-meta">Clipped at edge</span>
+                    </div>
+                    <p class="compare-desc">Truncates long <code>docker</code> and <code>ffmpeg</code> lines with <code>..</code> at the right edge instead of wrapping cleanly.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="4"
+                    data-shot-scenario="02 · Multiline &amp; wrapped command boundaries"
+                    data-shot-tool="fzf"
+                    data-shot-desc="Truncates long docker and ffmpeg lines with .. at the right edge instead of wrapping cleanly."
+                    data-shot-dark="images/compare/multiline-fzf-dark.png"
+                    data-shot-light="images/compare/multiline-fzf-light.png"
+                    aria-label="Inspect fzf screenshot for multiline and wrapped commands"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/multiline-fzf-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="fzf truncating long commands with ellipsis on the right edge in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/multiline-fzf-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="fzf truncating long commands with ellipsis on the right edge in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+
+                <div class="compare-card is-zshireki" data-tool="zshireki">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">zshireki</span>
+                      <span class="compare-tool-meta">╭│╰ rails &amp; wrap</span>
+                    </div>
+                    <p class="compare-desc">Brackets multiline blocks with <code>╭│╰</code>, hangs soft-wraps cleanly, and marks focus with a continuous <code>▎</code> bar.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="5"
+                    data-shot-scenario="02 · Multiline &amp; wrapped command boundaries"
+                    data-shot-tool="zshireki"
+                    data-shot-desc="Brackets multiline blocks with ╭│╰, hangs soft-wraps cleanly, and marks focus with a continuous ▎ bar."
+                    data-shot-dark="images/compare/multiline-zshireki-dark.png"
+                    data-shot-light="images/compare/multiline-zshireki-light.png"
+                    aria-label="Inspect zshireki screenshot for multiline and wrapped commands"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/multiline-zshireki-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="zshireki separating YAML, docker run, and ffmpeg with structural rails and hanging indents in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/multiline-zshireki-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="zshireki separating YAML, docker run, and ffmpeg with structural rails and hanging indents in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Scenario 03: Unordered multi-word search & syntax highlight -->
+            <article class="compare-scenario" data-compare-scenario="multiword" data-active-tool="zshireki">
+              <header class="scenario-head">
+                <div class="scenario-title-row">
+                  <span class="scenario-num">03</span>
+                  <h3>Unordered multi-word search &amp; syntax highlight</h3>
+                </div>
+                <div class="mobile-tool-tabs" role="tablist" aria-label="Compare tools for multi-word search">
+                  <button type="button" role="tab" aria-selected="false" data-compare-tab="builtin">Built-in</button>
+                  <button type="button" role="tab" aria-selected="false" data-compare-tab="fzf">fzf</button>
+                  <button type="button" role="tab" aria-selected="true" class="is-active" data-compare-tab="zshireki">zshireki</button>
+                </div>
+              </header>
+
+              <div class="compare-grid">
+                <div class="compare-card" data-tool="builtin">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">Built-in Ctrl+R</span>
+                      <span class="compare-tool-meta">Fails reversed order</span>
+                    </div>
+                    <p class="compare-desc">Strict contiguous substring only — typing <code>prod docker</code> fails with <code>failing bck-i-search</code>.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="6"
+                    data-shot-scenario="03 · Unordered multi-word search &amp; syntax highlight"
+                    data-shot-tool="Built-in Ctrl+R"
+                    data-shot-desc="Strict contiguous substring only — typing prod docker fails with failing bck-i-search."
+                    data-shot-dark="images/compare/multiword-builtin-dark.png"
+                    data-shot-light="images/compare/multiword-builtin-light.png"
+                    aria-label="Inspect Built-in Ctrl+R screenshot for multi-word search"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/multiword-builtin-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="Built-in Ctrl+R failing to match reversed query prod docker in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/multiword-builtin-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="Built-in Ctrl+R failing to match reversed query prod docker in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+
+                <div class="compare-card" data-tool="fzf">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">fzf</span>
+                      <span class="compare-tool-meta">Plain monochrome</span>
+                    </div>
+                    <p class="compare-desc">Matches unordered words but clips long flags at the edge with no shell syntax highlighting.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="7"
+                    data-shot-scenario="03 · Unordered multi-word search &amp; syntax highlight"
+                    data-shot-tool="fzf"
+                    data-shot-desc="Matches unordered words but clips long flags at the edge with no shell syntax highlighting."
+                    data-shot-dark="images/compare/multiword-fzf-dark.png"
+                    data-shot-light="images/compare/multiword-fzf-light.png"
+                    aria-label="Inspect fzf screenshot for multi-word search"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/multiword-fzf-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="fzf matching prod docker in plain monochrome with truncated lines in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/multiword-fzf-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="fzf matching prod docker in plain monochrome with truncated lines in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+
+                <div class="compare-card is-zshireki" data-tool="zshireki">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">zshireki</span>
+                      <span class="compare-tool-meta">AND + ANSI-16 syntax</span>
+                    </div>
+                    <p class="compare-desc">Matches <code>prod docker</code> in any order, underlines exact hits, and colors shell syntax cleanly.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="8"
+                    data-shot-scenario="03 · Unordered multi-word search &amp; syntax highlight"
+                    data-shot-tool="zshireki"
+                    data-shot-desc="Matches prod docker in any order, underlines exact hits, and colors shell syntax cleanly."
+                    data-shot-dark="images/compare/multiword-zshireki-dark.png"
+                    data-shot-light="images/compare/multiword-zshireki-light.png"
+                    aria-label="Inspect zshireki screenshot for multi-word search"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/multiword-zshireki-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="zshireki highlighting unordered prod docker matches with shell syntax coloring in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/multiword-zshireki-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="zshireki highlighting unordered prod docker matches with shell syntax coloring in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Scenario 04: Multiline draft & lossless cancel -->
+            <article class="compare-scenario" data-compare-scenario="cancel" data-active-tool="zshireki">
+              <header class="scenario-head">
+                <div class="scenario-title-row">
+                  <span class="scenario-num">04</span>
+                  <h3>Multiline draft &amp; lossless cancel</h3>
+                </div>
+                <div class="mobile-tool-tabs" role="tablist" aria-label="Compare tools for multiline draft and cancel">
+                  <button type="button" role="tab" aria-selected="false" data-compare-tab="builtin">Built-in</button>
+                  <button type="button" role="tab" aria-selected="false" data-compare-tab="fzf">fzf</button>
+                  <button type="button" role="tab" aria-selected="true" class="is-active" data-compare-tab="zshireki">zshireki</button>
+                </div>
+              </header>
+
+              <div class="compare-grid">
+                <div class="compare-card" data-tool="builtin">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">Built-in Ctrl+R</span>
+                      <span class="compare-tool-meta">Empty search start</span>
+                    </div>
+                    <p class="compare-desc">Starts with an empty <code>bck-i-search:</code> instead of seeding your 2-line draft; <code>Ctrl+G</code> discards.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="9"
+                    data-shot-scenario="04 · Multiline draft &amp; lossless cancel"
+                    data-shot-tool="Built-in Ctrl+R"
+                    data-shot-desc="Starts with an empty bck-i-search: instead of seeding your 2-line draft; Ctrl+G discards."
+                    data-shot-dark="images/compare/cancel-builtin-dark.png"
+                    data-shot-light="images/compare/cancel-builtin-light.png"
+                    aria-label="Inspect Built-in Ctrl+R screenshot for multiline draft and cancel"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/cancel-builtin-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="Built-in Ctrl+R opening an empty bck-i-search beneath a 2-line draft in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/cancel-builtin-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="Built-in Ctrl+R opening an empty bck-i-search beneath a 2-line draft in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+
+                <div class="compare-card" data-tool="fzf">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">fzf</span>
+                      <span class="compare-tool-meta">Flattened LF glyph</span>
+                    </div>
+                    <p class="compare-desc">Collapses your 2-line draft onto one <code>&gt;</code> line with a literal <code>LF</code> symbol and hides your prompt.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="10"
+                    data-shot-scenario="04 · Multiline draft &amp; lossless cancel"
+                    data-shot-tool="fzf"
+                    data-shot-desc="Collapses your 2-line draft onto one > line with a literal LF symbol and hides your prompt."
+                    data-shot-dark="images/compare/cancel-fzf-dark.png"
+                    data-shot-light="images/compare/cancel-fzf-light.png"
+                    aria-label="Inspect fzf screenshot for multiline draft and cancel"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/cancel-fzf-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="fzf flattening a 2-line query onto one line with an LF symbol in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/cancel-fzf-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="fzf flattening a 2-line query onto one line with an LF symbol in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+
+                <div class="compare-card is-zshireki" data-tool="zshireki">
+                  <div class="compare-card-top">
+                    <div class="compare-tool-row">
+                      <span class="compare-tool-name">zshireki</span>
+                      <span class="compare-tool-meta">Multiline $LBUFFER</span>
+                    </div>
+                    <p class="compare-desc">Keeps both draft lines live inside your real prompt, matches across lines, and <code>Esc</code> restores intact.</p>
+                  </div>
+                  <button
+                    class="shot-trigger"
+                    type="button"
+                    data-shot-index="11"
+                    data-shot-scenario="04 · Multiline draft &amp; lossless cancel"
+                    data-shot-tool="zshireki"
+                    data-shot-desc="Keeps both draft lines live inside your real prompt, matches across lines, and Esc restores intact."
+                    data-shot-dark="images/compare/cancel-zshireki-dark.png"
+                    data-shot-light="images/compare/cancel-zshireki-light.png"
+                    aria-label="Inspect zshireki screenshot for multiline draft and cancel"
+                  >
+                    <img
+                      class="compare-shot shot-dark"
+                      src="images/compare/cancel-zshireki-dark.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="zshireki keeping a 2-line loop draft live inside Jovial prompt with lossless Esc restore in dark mode"
+                    />
+                    <img
+                      class="compare-shot shot-light"
+                      src="images/compare/cancel-zshireki-light.png"
+                      width="1242"
+                      height="752"
+                      fetchpriority="low"
+                      decoding="async"
+                      alt="zshireki keeping a 2-line loop draft live inside Jovial prompt with lossless Esc restore in light mode"
+                    />
+                    <span class="shot-zoom-cue" aria-hidden="true">↗</span>
+                  </button>
+                </div>
+              </div>
+            </article>
           </div>
         </section>
 
-        <section id="install" class="section" aria-labelledby="install-heading">
+        <section id="install" class="section install-section" aria-labelledby="install-heading">
           <div class="section-header">
-            <h2 id="install-heading">Install in two lines</h2>
-            <p>Single static binary (<code>CGO_ENABLED=0</code>), zero runtime dependencies, never modifies your dotfiles automatically.</p>
+            <div class="section-title-group">
+              <span class="section-eyebrow">02 / Installation</span>
+              <h2 id="install-heading">Zero-fork setup in two steps</h2>
+            </div>
+            <p class="section-sub">Single static binary (<code>CGO_ENABLED=0</code>), zero runtime dependencies, zero subprocess forks in <code>~/.zshrc</code>.</p>
           </div>
 
           <div class="install-grid">
-            <div class="panel-card">
-              <div class="panel-tabs" role="tablist" aria-label="Package manager">
+            <!-- Step 01: Install binary -->
+            <div class="panel-card" data-tab-group="binary">
+              <div class="panel-step-bar">
+                <span class="panel-step-label">01 · Install binary</span>
+                <span class="panel-bar-meta">darwin · linux (arm64 / amd64)</span>
+              </div>
+              <div class="panel-tabs" role="tablist" aria-label="Binary installation method">
                 <button
-                  id="install-tab-brew"
+                  id="binary-tab-brew"
                   class="panel-tab is-active"
                   type="button"
                   role="tab"
                   aria-selected="true"
-                  aria-controls="install-panel-brew"
+                  aria-controls="binary-panel-brew"
                   tabindex="0"
-                  data-install-tab="brew"
+                  data-tab-target="brew"
                 >
                   Homebrew
                 </button>
                 <button
-                  id="install-tab-npm"
+                  id="binary-tab-npm"
                   class="panel-tab"
                   type="button"
                   role="tab"
                   aria-selected="false"
-                  aria-controls="install-panel-npm"
+                  aria-controls="binary-panel-npm"
                   tabindex="-1"
-                  data-install-tab="npm"
+                  data-tab-target="npm"
                 >
                   npm / pnpm
                 </button>
                 <button
-                  id="install-tab-release"
+                  id="binary-tab-release"
                   class="panel-tab"
                   type="button"
                   role="tab"
                   aria-selected="false"
-                  aria-controls="install-panel-release"
+                  aria-controls="binary-panel-release"
                   tabindex="-1"
-                  data-install-tab="release"
+                  data-tab-target="release"
                 >
                   GitHub Releases
                 </button>
+                <button
+                  id="binary-tab-go"
+                  class="panel-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="binary-panel-go"
+                  tabindex="-1"
+                  data-tab-target="go"
+                >
+                  Go
+                </button>
               </div>
 
-              <div id="install-panel-brew" class="panel-body" role="tabpanel" aria-labelledby="install-tab-brew" data-install-panel="brew">
+              <div id="binary-panel-brew" class="panel-body" role="tabpanel" aria-labelledby="binary-tab-brew" data-tab-panel="brew">
                 <div class="code-row">
                   <code>brew install zthxxx/tap/zshireki</code>
                   <button class="copy-btn" type="button" data-copy="brew install zthxxx/tap/zshireki">Copy</button>
                 </div>
-                <p class="panel-note">macOS (arm64 / amd64) and Linux via Homebrew Tap.</p>
-              </div>
-
-              <div id="install-panel-npm" class="panel-body" role="tabpanel" aria-labelledby="install-tab-npm" data-install-panel="npm" hidden>
-                <div class="code-row">
-                  <code>npm install -g zshireki</code>
-                  <button class="copy-btn" type="button" data-copy="npm install -g zshireki">Copy</button>
-                </div>
                 <p class="panel-note">
-                  Ships platform-native static binaries behind a POSIX <code>#!/bin/sh</code> shim — zero Node.js startup latency on Ctrl+R.
+                  Installs both the static <code>zshireki</code> binary and the zero-fork <code>zshireki.zsh</code> widget under <code>$HOMEBREW_PREFIX/share/zshireki/</code>.
                 </p>
               </div>
 
-              <div id="install-panel-release" class="panel-body" role="tabpanel" aria-labelledby="install-tab-release" data-install-panel="release" hidden>
+              <div id="binary-panel-npm" class="panel-body" role="tabpanel" aria-labelledby="binary-tab-npm" data-tab-panel="npm" hidden>
+                <div class="code-row is-multiline">
+                  <code>npm install -g zshireki
+# or: pnpm add -g zshireki</code>
+                  <button class="copy-btn" type="button" data-copy="npm install -g zshireki">Copy</button>
+                </div>
+                <p class="panel-note">
+                  Ships platform-native static binaries behind a POSIX <code>#!/bin/sh</code> shim — zero Node.js startup latency on <code>Ctrl+R</code>, plus bundled <code>plugin/zshireki.plugin.zsh</code>.
+                </p>
+              </div>
+
+              <div id="binary-panel-release" class="panel-body" role="tabpanel" aria-labelledby="binary-tab-release" data-tab-panel="release" hidden>
                 <div class="code-row is-multiline">
                   <code>os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/zthxxx/zshireki/releases/latest | sed 's#.*/v##') &amp;&amp; mkdir -p ~/.local/bin &amp;&amp; curl -fsSL "https://github.com/zthxxx/zshireki/releases/download/v${ver}/zshireki_${ver}_${os}_${arch}.tar.gz" | tar -xz -C ~/.local/bin zshireki</code>
@@ -387,42 +962,212 @@ ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/zthxxx/z
                   >Copy</button>
                 </div>
                 <p class="panel-note">
-                  Extracts <code>zshireki</code> into <code>~/.local/bin</code> (ensure it is on <code>$PATH</code>). Prebuilt <code>darwin</code> / <code>linux</code> (<code>arm64</code> / <code>amd64</code>) tarballs &amp; <code>checksums.txt</code> on
+                  Extracts <code>zshireki</code> into <code>~/.local/bin</code> (ensure it is on <code>$PATH</code>). Prebuilt tarballs, <code>plugin/zshireki.plugin.zsh</code>, and <code>checksums.txt</code> on
                   <a href="https://github.com/zthxxx/zshireki/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.
+                </p>
+              </div>
+
+              <div id="binary-panel-go" class="panel-body" role="tabpanel" aria-labelledby="binary-tab-go" data-tab-panel="go" hidden>
+                <div class="code-row">
+                  <code>CGO_ENABLED=0 go install -trimpath -ldflags "-s -w" github.com/zthxxx/zshireki/cmd/zshireki@latest</code>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy='CGO_ENABLED=0 go install -trimpath -ldflags "-s -w" github.com/zthxxx/zshireki/cmd/zshireki@latest'
+                  >Copy</button>
+                </div>
+                <p class="panel-note">
+                  Requires Go 1.26+. Installs directly into <code>$(go env GOPATH)/bin</code> (ensure it is on your <code>$PATH</code>).
                 </p>
               </div>
             </div>
 
-            <div class="panel-card">
-              <div class="panel-bar">
-                <span>~/.zshrc</span>
-                <span class="panel-bar-meta">emacs · viins · vicmd</span>
+            <!-- Step 02: Load in ~/.zshrc (zero-fork) -->
+            <div class="panel-card" data-tab-group="shell">
+              <div class="panel-step-bar">
+                <span class="panel-step-label">02 · Load in ~/.zshrc — zero-fork</span>
+                <span class="panel-bar-meta">0 subprocesses</span>
               </div>
-              <div class="panel-body">
+              <div class="panel-tabs" role="tablist" aria-label="Zero-fork shell loading method">
+                <button
+                  id="shell-tab-brew"
+                  class="panel-tab is-active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="shell-panel-brew"
+                  tabindex="0"
+                  data-tab-target="brew"
+                >
+                  Homebrew source
+                </button>
+                <button
+                  id="shell-tab-plugin"
+                  class="panel-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="shell-panel-plugin"
+                  tabindex="-1"
+                  data-tab-target="plugin"
+                >
+                  Plugin manager
+                </button>
+                <button
+                  id="shell-tab-npm"
+                  class="panel-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="shell-panel-npm"
+                  tabindex="-1"
+                  data-tab-target="npm"
+                >
+                  npm / pnpm source
+                </button>
+                <button
+                  id="shell-tab-cache"
+                  class="panel-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="shell-panel-cache"
+                  tabindex="-1"
+                  data-tab-target="cache"
+                >
+                  Static cache
+                </button>
+              </div>
+
+              <div id="shell-panel-brew" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-brew" data-tab-panel="brew">
                 <div class="code-row">
-                  <code>eval "$(zshireki init zsh)"</code>
-                  <button class="copy-btn" type="button" data-copy='eval "$(zshireki init zsh)"'>Copy</button>
+                  <code>source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"</code>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy='source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"'
+                  >Copy</button>
                 </div>
                 <p class="panel-note">
-                  Binds <code>Ctrl+R</code> across all keymaps alongside Jovial, Fast Syntax Highlighting, and autosuggestions — falling back to Zsh’s built-in search if absent.
+                  Place near the end of <code>~/.zshrc</code> (Intel macOS: <code>/usr/local</code>; Linuxbrew: <code>/home/linuxbrew/.linuxbrew</code>). Pure <code>source</code> — zero forks on shell startup.
                 </p>
               </div>
+
+              <div id="shell-panel-plugin" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-plugin" data-tab-panel="plugin" hidden>
+                <div class="code-row is-multiline">
+                  <code># Zinit
+zinit ice pick"plugin/zshireki.plugin.zsh"
+zinit light zthxxx/zshireki
+
+# Antigen
+antigen bundle zthxxx/zshireki --loc=plugin</code>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy='zinit ice pick"plugin/zshireki.plugin.zsh"&#10;zinit light zthxxx/zshireki'
+                  >Copy</button>
+                </div>
+                <p class="panel-note">
+                  Also works with Oh My Zsh (<code>custom/plugins/zshireki</code>) or direct <code>source /path/to/plugin/zshireki.plugin.zsh</code>.
+                </p>
+              </div>
+
+              <div id="shell-panel-npm" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-npm" data-tab-panel="npm" hidden>
+                <div class="code-row is-multiline">
+                  <code># Run once (or pnpm root -g) to link the bundled static widget:
+mkdir -p ~/.config/zshireki &amp;&amp; ln -sf "$(npm root -g)/zshireki/plugin/zshireki.plugin.zsh" ~/.config/zshireki/zshireki.zsh
+
+# Add to ~/.zshrc (zero subprocess forks at startup):
+source ~/.config/zshireki/zshireki.zsh</code>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy='mkdir -p ~/.config/zshireki &amp;&amp; ln -sf "$(npm root -g)/zshireki/plugin/zshireki.plugin.zsh" ~/.config/zshireki/zshireki.zsh&#10;# Add to ~/.zshrc:&#10;source ~/.config/zshireki/zshireki.zsh'
+                  >Copy</button>
+                </div>
+                <p class="panel-note">
+                  Symlinks the static widget from your global package so upgrades apply automatically without running Node or subshells in <code>~/.zshrc</code>.
+                </p>
+              </div>
+
+              <div id="shell-panel-cache" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-cache" data-tab-panel="cache" hidden>
+                <div class="code-row is-multiline">
+                  <code># Generate once after installing or upgrading:
+mkdir -p ~/.config/zshireki &amp;&amp; zshireki init zsh &gt; ~/.config/zshireki/init.zsh
+
+# Add to ~/.zshrc (zero subprocess forks at startup):
+source ~/.config/zshireki/init.zsh</code>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy='mkdir -p ~/.config/zshireki &amp;&amp; zshireki init zsh &gt; ~/.config/zshireki/init.zsh&#10;# Add to ~/.zshrc:&#10;source ~/.config/zshireki/init.zsh'
+                  >Copy</button>
+                </div>
+                <p class="panel-note">
+                  Ideal for GitHub Releases and <code>go install</code>. Tip: enable <code>setopt SHARE_HISTORY</code> or <code>INC_APPEND_HISTORY</code> so new commands appear immediately.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="keybind-config-strip">
+            <div class="keybind-config-copy">
+              <span class="keybind-config-title">Custom keybind</span>
+              <p>
+                Set <code>ZSHIREKI_KEYBIND</code> before sourcing (default <code>'^R'</code>; set <code>''</code> or <code>'none'</code> to disable auto-binding and call <code>bindkey</code> yourself). Optional <code>ZSHIREKI_KEYMAPS</code> limits keymaps.
+              </p>
+            </div>
+            <div class="code-row is-multiline keybind-config-code">
+              <code>ZSHIREKI_KEYBIND='^[r'
+ZSHIREKI_KEYMAPS=(emacs viins vicmd)
+source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"</code>
+              <button
+                class="copy-btn"
+                type="button"
+                data-copy="ZSHIREKI_KEYBIND='^[r'&#10;ZSHIREKI_KEYMAPS=(emacs viins vicmd)&#10;source &quot;${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh&quot;"
+              >Copy</button>
             </div>
           </div>
         </section>
       </main>
 
       <footer class="page-footer">
-        <p>zshireki — MIT License · Live Alpine Linux powered by unkernel</p>
+        <div class="footer-colophon">
+          <p class="footer-etym">
+            <strong>zshireki</strong> — <code>zsh</code> + Japanese <em>rekishi</em> (<code>歴史</code>, history): overlapping <code>sh</code>/<code>shi</code> shifted forward into <code>zshireki</code>.
+          </p>
+          <p class="footer-meta">MIT License · Live Alpine Linux powered by unkernel</p>
+        </div>
         <nav class="footer-links" aria-label="Resources">
           <a href="https://github.com/zthxxx/zshireki" target="_blank" rel="noopener noreferrer">Repository</a>
           <a href="https://github.com/zthxxx/zshireki/releases" target="_blank" rel="noopener noreferrer">Releases</a>
-          <a href="/fonts/NOTICE.txt" target="_blank" rel="noopener noreferrer">Font Notices</a>
-          <a href="/linux/LICENSE" target="_blank" rel="noopener noreferrer">VM Kernel License</a>
-          <a href="/linux/THIRD-PARTY.md" target="_blank" rel="noopener noreferrer">Third-Party Notices</a>
+          <a href="fonts/NOTICE.txt" target="_blank" rel="noopener noreferrer">Font Notices</a>
+          <a href="linux/LICENSE" target="_blank" rel="noopener noreferrer">VM Kernel License</a>
+          <a href="linux/THIRD-PARTY.md" target="_blank" rel="noopener noreferrer">Third-Party Notices</a>
         </nav>
       </footer>
     </div>
+
+    <dialog id="shot-lightbox" class="shot-lightbox" aria-labelledby="lightbox-title">
+      <div class="lightbox-frame">
+        <header class="lightbox-bar">
+          <div class="lightbox-meta">
+            <span id="lightbox-scenario" class="lightbox-scenario"></span>
+            <h3 id="lightbox-title" class="lightbox-tool"></h3>
+          </div>
+          <div class="lightbox-controls">
+            <span id="lightbox-counter" class="lightbox-counter">1 / 12</span>
+            <button id="lightbox-prev" class="lightbox-btn" type="button" aria-label="Previous screenshot" title="Previous (←)">←</button>
+            <button id="lightbox-next" class="lightbox-btn" type="button" aria-label="Next screenshot" title="Next (→)">→</button>
+            <button id="lightbox-close" class="lightbox-btn" type="button" aria-label="Close preview" title="Close (Esc)">×</button>
+          </div>
+        </header>
+        <p id="lightbox-desc" class="lightbox-desc"></p>
+        <div class="lightbox-media">
+          <img id="lightbox-img" src="" width="1242" height="752" alt="" />
+        </div>
+      </div>
+    </dialog>
 
     <noscript>
       <p class="noscript-banner">

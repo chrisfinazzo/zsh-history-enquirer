@@ -3,9 +3,9 @@ import { sleep } from './terminal/terminal'
 
 export interface PresetDemo {
   id: string
+  index: string
   label: string
   detail: string
-  tag: string
   run: (term: InteractiveTerminal, signal: AbortSignal) => Promise<void>
 }
 
@@ -33,10 +33,6 @@ function isWidgetOpen(screen: string): boolean {
   return screen.includes('▎')
 }
 
-function isHtopOpen(screen: string): boolean {
-  return screen.includes('F10Quit') || (screen.includes('PID') && screen.includes('Mem['))
-}
-
 function lastNonEmptyLine(screen: string): string {
   const lines = screen.split('\n')
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -51,21 +47,12 @@ function lastNonEmptyLine(screen: string): string {
 const JOVIAL_CLEAN_PROMPT_RE = /^╰─(?:\(๑˃̵ᴗ˂̵\)و|\(ﾉ˚Д˚\)ﾉ|─➤)$/
 
 export function isCleanPrompt(screen: string): boolean {
-  if (isWidgetOpen(screen) || isHtopOpen(screen) || screen.includes('^R/↓ next'))
+  if (isWidgetOpen(screen) || screen.includes('^R/↓ next'))
     return false
   return JOVIAL_CLEAN_PROMPT_RE.test(lastNonEmptyLine(screen))
 }
 
 async function resetPrompt(term: InteractiveTerminal, signal: AbortSignal): Promise<boolean> {
-  const screen = term.screenText()
-
-  // Exit htop cleanly if it is currently occupying the alternate screen.
-  if (isHtopOpen(screen)) {
-    term.send('q')
-    if (!await waitForScreen(term, s => !isHtopOpen(s), signal))
-      return false
-  }
-
   // Exit any open zshireki widget with Esc first.
   if (isWidgetOpen(term.screenText()) || term.screenText().includes('^R/↓ next')) {
     term.send('\x1B')
@@ -89,9 +76,9 @@ async function resetPrompt(term: InteractiveTerminal, signal: AbortSignal): Prom
 export const PRESET_DEMOS: readonly PresetDemo[] = [
   {
     id: 'inline',
+    index: '01',
     label: 'Inline Ctrl+R',
-    detail: 'Preserves Jovial’s two-line prompt and opens a 15-row preview inline underneath.',
-    tag: 'Prompt preserved',
+    detail: 'Open Ctrl+R inline directly beneath Jovial’s two-line prompt with zero alt-screen.',
     async run(term, signal) {
       if (!await resetPrompt(term, signal))
         return
@@ -101,24 +88,24 @@ export const PRESET_DEMOS: readonly PresetDemo[] = [
   },
   {
     id: 'multiword',
-    label: 'Multi-word: docker prod',
-    detail: 'Space-separated unordered AND filtering, live match highlight, and ^R stepping.',
-    tag: 'Multi-word AND',
+    index: '02',
+    label: 'Multi-word AND',
+    detail: 'Type reversed terms (`prod docker`) for unordered AND matching and step with ^R.',
     async run(term, signal) {
       if (!await resetPrompt(term, signal))
         return
       term.send('\x12')
       if (!await waitForScreen(term, isWidgetOpen, signal))
         return
-      await term.type('docker prod', 50, signal)
+      await term.type('prod docker', 50, signal)
       const filtered = await waitForScreen(
         term,
-        s => isWidgetOpen(s) && s.includes('docker prod') && s.includes('compose.prod.yml') && s.includes('logs -f'),
+        s => isWidgetOpen(s) && s.includes('prod docker') && s.includes('compose.prod.yml') && s.includes('logs -f'),
         signal,
       )
       if (!filtered)
         return
-      await sleep(360, signal)
+      await sleep(380, signal)
       if (signal.aborted)
         return
       const beforeStep = term.screenText()
@@ -132,172 +119,139 @@ export const PRESET_DEMOS: readonly PresetDemo[] = [
   },
   {
     id: 'long-wrap',
-    label: 'Long 220+ char wrap',
-    detail: 'Wraps 250-char single-line commands cleanly with a continuous left focus bar and zero trailing spaces.',
-    tag: '250+ chars',
+    index: '03',
+    label: '250+ char wrap',
+    detail: 'Wrap 250+ char commands with continuous ▎ focus bar, ╭│╰ structural rails, and hanging indent.',
     async run(term, signal) {
       if (!await resetPrompt(term, signal))
         return
       term.send('\x12')
       if (!await waitForScreen(term, isWidgetOpen, signal))
         return
-      await term.type('reconcile', 50, signal)
+      await term.type('https://api', 50, signal)
+      const matched = await waitForScreen(
+        term,
+        s => isWidgetOpen(s) && s.includes('v1/deployments') && s.includes('payments/reconcile'),
+        signal,
+      )
+      if (!matched)
+        return
+      await sleep(380, signal)
+      if (signal.aborted)
+        return
+      const beforeStep = term.screenText()
+      term.send('\x1B[B')
       await waitForScreen(
         term,
-        s => isWidgetOpen(s) && s.includes('payments/reconcile') && s.includes('X-Trace-Id'),
+        s => s !== beforeStep && isWidgetOpen(s) && s.includes('payments/reconcile') && s.includes('X-Trace-Id'),
         signal,
       )
     },
   },
   {
     id: 'multiline-scroll',
-    label: '5–20 line scroll',
-    detail: 'Smoothly scrolls 20-, 15-, 10-, and 5-line blocks inside 15 rows and inserts all 20 lines intact.',
-    tag: '5 / 10 / 15 / 20 lines',
+    index: '04',
+    label: 'Auto-expand & scroll',
+    detail: 'Auto-expand to floor(2/3 * H) on a 28-line YAML block, scroll inside with PageDown, and insert intact.',
     async run(term, signal) {
       if (!await resetPrompt(term, signal))
         return
       term.send('\x12')
       if (!await waitForScreen(term, isWidgetOpen, signal))
         return
-      await term.type('production gateway', 45, signal)
-      // 1. 20-line kubectl Deployment YAML with `… (+N lines)` truncation
-      const saw20 = await waitForScreen(
+      await term.type('compose.prod.yml', 45, signal)
+      const matched = await waitForScreen(
         term,
-        s => isWidgetOpen(s) && s.includes('apiVersion: apps/v1') && s.includes('… (+'),
+        s => isWidgetOpen(s) && s.includes('compose.prod.yml') && s.includes('logs -f'),
         signal,
       )
-      if (!saw20)
+      if (!matched)
         return
-      await sleep(650, signal)
+      await sleep(420, signal)
       if (signal.aborted)
         return
 
-      // 2. Step down to 15-line multi-service rollout check loop
+      // Step down onto the 28-line `cat <<'YAML' > compose.prod.yml` block to trigger auto-expand.
       term.send('\x1B[B')
-      const saw15 = await waitForScreen(
+      const expanded = await waitForScreen(
         term,
-        s => isWidgetOpen(s) && s.includes('for svc in gateway billing worker search'),
+        s => isWidgetOpen(s) && s.includes("cat <<'YAML'") && s.includes('services:'),
         signal,
       )
-      if (!saw15)
+      if (!expanded)
         return
-      await sleep(550, signal)
+      await sleep(680, signal)
       if (signal.aborted)
         return
 
-      // 3. Step down to 10-line SQL latency report
-      term.send('\x1B[B')
-      const saw10 = await waitForScreen(
-        term,
-        s => isWidgetOpen(s) && s.includes('gateway_request_logs') && s.includes('p95_ms'),
-        signal,
-      )
-      if (!saw10)
-        return
-      await sleep(550, signal)
-      if (signal.aborted)
-        return
+      // Scroll inside the oversized 28-line YAML block when truncated for the current viewport height.
+      if (term.screenText().includes('… (+')) {
+        term.send('\x1B[6~')
+        const scrolled = await waitForScreen(
+          term,
+          s => isWidgetOpen(s) && s.includes('redis:7.4-alpine'),
+          signal,
+        )
+        if (!scrolled)
+          return
+        await sleep(620, signal)
+        if (signal.aborted || !isWidgetOpen(term.screenText()))
+          return
+      }
 
-      // 4. Step down to 5-line curl | jq | column -t pipeline
-      term.send('\x1B[B')
-      const saw5 = await waitForScreen(
-        term,
-        s => isWidgetOpen(s) && s.includes('v1/deployments') && s.includes('column -t'),
-        signal,
-      )
-      if (!saw5)
-        return
-      await sleep(550, signal)
-      if (signal.aborted)
-        return
-
-      // 5. Return to 20-line YAML and press Enter to insert all 20 lines into ZLE
-      term.send('\x1B[A')
-      await sleep(90, signal)
-      term.send('\x1B[A')
-      await sleep(90, signal)
-      term.send('\x1B[A')
-      const backTo20 = await waitForScreen(
-        term,
-        s => isWidgetOpen(s) && s.includes('apiVersion: apps/v1') && s.includes('… (+'),
-        signal,
-      )
-      if (!backTo20 || signal.aborted)
-        return
-      await sleep(360, signal)
-      if (signal.aborted || !isWidgetOpen(term.screenText()))
-        return
+      // Insert all 28 lines intact into ZLE without executing.
       term.send('\r')
       await waitForScreen(
         term,
-        s => !isWidgetOpen(s) && s.includes('apiVersion: apps/v1') && s.includes('EOF'),
+        s => !isWidgetOpen(s) && s.includes('redis:7.4-alpine'),
         signal,
       )
     },
   },
   {
     id: 'multiline-esc',
-    label: 'Multiline prompt + Esc',
-    detail: 'Types a 2-line curl / jq buffer, opens Ctrl+R, then Esc restores both lines and Jovial intact.',
-    tag: 'Lossless Esc',
+    index: '05',
+    label: 'Lossless Esc',
+    detail: 'Type a 2-line loop draft, open Ctrl+R to filter, then Esc restores both lines and prompt intact.',
     async run(term, signal) {
       if (!await resetPrompt(term, signal))
         return
-      await term.type('curl', 55, signal)
-      if (!await waitForScreen(term, s => lastNonEmptyLine(s).includes('curl'), signal))
+      await term.type('for svc in gateway worker; do', 42, signal)
+      if (!await waitForScreen(term, s => lastNonEmptyLine(s).includes('worker; do'), signal))
         return
       // Alt+Enter (ESC + CR -> Zsh self-insert-unmeta) inserts a literal newline inside $LBUFFER.
       term.send('\x1B\r')
       await sleep(80, signal)
-      await term.type('  jq', 55, signal)
+      await term.type('  kubectl rollout', 45, signal)
       const typedTwoLines = await waitForScreen(
         term,
-        s => s.includes('curl') && lastNonEmptyLine(s).includes('jq'),
+        s => s.includes('for svc in gateway worker; do') && lastNonEmptyLine(s).includes('kubectl rollout'),
         signal,
       )
       if (!typedTwoLines)
         return
-      await sleep(220, signal)
+      await sleep(240, signal)
       if (signal.aborted)
         return
 
       term.send('\x12')
       const opened = await waitForScreen(
         term,
-        s => isWidgetOpen(s) && s.includes('v1/deployments'),
+        s => isWidgetOpen(s) && s.includes('rollout status'),
         signal,
       )
       if (!opened)
         return
-      await sleep(650, signal)
+      await sleep(680, signal)
       if (signal.aborted || !isWidgetOpen(term.screenText()))
         return
 
       term.send('\x1B')
       await waitForScreen(
         term,
-        s => !isWidgetOpen(s) && s.includes('╭─') && s.includes('curl') && lastNonEmptyLine(s).includes('jq'),
+        s => !isWidgetOpen(s) && s.includes('╭─') && s.includes('for svc in gateway worker; do') && lastNonEmptyLine(s).includes('kubectl rollout'),
         signal,
       )
-    },
-  },
-  {
-    id: 'htop-jovial',
-    label: 'Live htop & Jovial',
-    detail: 'Launch real htop in Alpine Linux with Fast Syntax Highlighting — press q anytime to exit.',
-    tag: 'Real Alpine tools',
-    async run(term, signal) {
-      if (!await resetPrompt(term, signal))
-        return
-      await term.type('htop', 65, signal)
-      if (!await waitForScreen(term, s => lastNonEmptyLine(s).includes('htop'), signal))
-        return
-      await sleep(260, signal)
-      if (signal.aborted)
-        return
-      term.send('\r')
-      await waitForScreen(term, isHtopOpen, signal)
     },
   },
 ]

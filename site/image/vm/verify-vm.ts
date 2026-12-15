@@ -153,10 +153,10 @@ try {
   if (firstKeyMs > maxFirstKeyMs)
     throw new Error(`first-key echo latency ${firstKeyMs.toFixed(1)} ms exceeded ${maxFirstKeyMs} ms`)
 
-  // 3. Complete command checking arch, tools (htop/git/jq), FSH styles, Jovial, and Ctrl+R widget binding
+  // 3. Complete command checking arch, tools (git/jq), FSH styles, Jovial, and Ctrl+R widget binding
   const beforeInfo = stripAnsi(rawOutput).length
   await pty.write(
-    'cho "ARCH=$(uname -m)|VER=$(zshireki --version)|HTOP=$(htop --version | head -n1)|JQ=$(jq --version)|JOVIAL=$JOVIAL_VERSION|FSH=${+FAST_HIGHLIGHT_STYLES[default]}|BIND=$(bindkey \'^R\')"\r',
+    'cho "ARCH=$(uname -m)|VER=$(zshireki --version)|JQ=$(jq --version)|JOVIAL=$JOVIAL_VERSION|FSH=${+FAST_HIGHLIGHT_STYLES[default]}|BIND=$(bindkey \'^R\')"\r',
   )
   await waitFor(
     'runtime environment checks',
@@ -165,7 +165,6 @@ try {
       return (
         seg.includes('ARCH=aarch64')
         && seg.includes('VER=zshireki')
-        && seg.includes('HTOP=htop')
         && seg.includes('JQ=jq-')
         && seg.includes('FSH=1')
         && seg.includes('_zshireki_widget')
@@ -173,7 +172,7 @@ try {
     },
     10_000,
   )
-  log('verified aarch64, zshireki, htop, jq, jovial, FSH styles, and ^R -> _zshireki_widget')
+  log('verified aarch64, zshireki, jq, jovial, FSH styles, and ^R -> _zshireki_widget')
 
   // 4. Trigger real Ctrl+R inline TUI
   await new Promise(resolve => setTimeout(resolve, 100))

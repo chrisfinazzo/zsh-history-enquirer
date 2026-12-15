@@ -3,40 +3,40 @@
 
 :root,
 :root[data-theme='dark'] {
-  --terminal-bg: #1e202c;
-  --terminal-fg: #f2f4f8;
-  --terminal-bar: #151721;
-  --terminal-status-bg: #181a24;
-  --terminal-hover: #2c3042;
-  --terminal-muted: #b6bfd2;
-  --terminal-faint: #848ea6;
+  --terminal-bg: #171a24;
+  --terminal-fg: #f0f3f8;
+  --terminal-bar: #11141c;
+  --terminal-status-bg: #131620;
+  --terminal-hover: #242a3a;
+  --terminal-muted: #b4bfd2;
+  --terminal-faint: #7e8aa2;
   --terminal-accent: #56d4e4;
-  --terminal-selection: #3a4058;
-  --terminal-grip: #6e7791;
-  --terminal-divider: rgb(164 182 214 / 15%);
-  --terminal-border: rgb(168 190 220 / 18%);
+  --terminal-selection: #353c52;
+  --terminal-grip: #68738d;
+  --terminal-divider: rgb(180 198 222 / 12%);
+  --terminal-border: rgb(180 198 222 / 18%);
   --terminal-top-rim: rgb(255 255 255 / 7%);
-  --terminal-shadow: 0 28px 72px rgb(0 0 0 / 64%), 0 6px 20px rgb(0 0 0 / 40%);
+  --terminal-shadow: 0 32px 84px rgb(0 0 0 / 68%), 0 8px 24px rgb(0 0 0 / 42%);
   --boot-done: #79d9a0;
   --boot-failed: #f2777a;
 }
 
 :root[data-theme='light'] {
-  --terminal-bg: #f6f5f1;
-  --terminal-fg: #242938;
-  --terminal-bar: #e6e5e0;
-  --terminal-status-bg: #ecebe6;
-  --terminal-hover: #dad9d2;
-  --terminal-muted: #4b556b;
-  --terminal-faint: #667085;
-  --terminal-accent: #166d7e;
+  --terminal-bg: #f8f7f3;
+  --terminal-fg: #222736;
+  --terminal-bar: #eae8e1;
+  --terminal-status-bg: #efede7;
+  --terminal-hover: #dedcd3;
+  --terminal-muted: #475569;
+  --terminal-faint: #64748b;
+  --terminal-accent: #0e7488;
   --terminal-selection: #cad8ea;
   --terminal-grip: #868f9f;
-  --terminal-divider: rgb(24 32 42 / 12%);
-  --terminal-border: rgb(24 32 42 / 14%);
-  --terminal-top-rim: rgb(255 255 255 / 72%);
-  --terminal-shadow: 0 24px 56px rgb(20 30 44 / 12%), 0 4px 14px rgb(20 30 44 / 7%);
-  --boot-done: #1f7448;
+  --terminal-divider: rgb(15 23 42 / 10%);
+  --terminal-border: rgb(15 23 42 / 14%);
+  --terminal-top-rim: rgb(255 255 255 / 85%);
+  --terminal-shadow: 0 24px 60px rgb(15 23 42 / 10%), 0 4px 14px rgb(15 23 42 / 5%);
+  --boot-done: #1a7446;
   --boot-failed: #be313c;
 }
 
