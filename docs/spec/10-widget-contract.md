@@ -4,20 +4,45 @@ This specification defines the boundary between Zsh (ZLE) and the `zshireki`
 binary: installation activation, CLI argument parsing, stream isolation, exit
 codes, and ZLE buffer state transitions.
 
-## Unified Shell Activation
+## Zero-Fork Shell Activation
 
-Every distribution channel uses the exact same activation line in `~/.zshrc`:
+Every distribution channel activates by sourcing a **static** Zsh script in
+`~/.zshrc` with **zero subprocess forks** at shell startup:
 
 ```zsh
-eval "$(zshireki init zsh)"
+# Homebrew (Apple Silicon: /opt/homebrew, Intel: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
+source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
+
+# Zsh plugin managers (Oh My Zsh, Zinit, Antigen) or extracted release archive
+source /path/to/zshireki/plugin/zshireki.plugin.zsh
+
+# One-time static file generation (go install, npm/pnpm, or standalone binary)
+# mkdir -p ~/.config/zshireki && zshireki init zsh > ~/.config/zshireki/init.zsh
+source ~/.config/zshireki/init.zsh
 ```
 
-For Zsh plugin managers (Oh My Zsh, Zinit, Antigen, etc.), the repository
-ships `plugin/zshireki.plugin.zsh`, which wraps the same `init zsh` evaluation
-when `zshireki` is available on `PATH`.
+`plugin/zshireki.plugin.zsh` and `internal/shell/zshireki.zsh` (emitted by
+`zshireki init zsh`) are byte-for-byte identical standalone pure Zsh scripts
+with zero `eval` calls and zero startup subprocesses. Documentation and
+installers MUST NOT recommend `eval "$(zshireki init zsh)"` in `~/.zshrc`.
 
 `zshireki` MUST NEVER automatically modify `~/.zshrc` or any other user
 configuration file during install or execution.
+
+### Custom Keybinding (`ZSHIREKI_KEYBIND`, `ZSHIREKI_KEYMAPS`)
+
+Users may configure keybinding behavior by setting shell parameters **before**
+sourcing the widget script:
+
+| Parameter | Default | Semantics |
+| --- | --- | --- |
+| `ZSHIREKI_KEYBIND` | `^R` | Key sequence bound to `_zshireki_widget` (`${ZSHIREKI_KEYBIND-^R}`). Setting `''` or `'none'` registers `zle -N _zshireki_widget` without calling `bindkey`, allowing fully manual binding. |
+| `ZSHIREKI_KEYMAPS` | `(emacs viins vicmd)` | Keymaps to bind; accepts either a Zsh array (`ZSHIREKI_KEYMAPS=(emacs viins)`) or a space-separated scalar string (`ZSHIREKI_KEYMAPS="emacs viins"`). |
+
+The registration and `bindkey` block MUST execute inside an anonymous function
+(`() { emulate -L zsh; ... }`) so helper local variables never leak into the
+user's global shell namespace and never collide with `zsh/zleparameter`
+specials such as `$keymaps`.
 
 ## CLI Syntax & Pre-`--` Subcommand Routing
 
@@ -71,6 +96,8 @@ interpretation when `$LBUFFER` is:
 
 | Variable | Effect |
 | --- | --- |
+| `ZSHIREKI_KEYBIND` | Zsh key sequence bound to `_zshireki_widget` when sourcing the widget (default `^R`; `''` or `none` disables auto-binding) |
+| `ZSHIREKI_KEYMAPS` | Zsh keymaps to bind (array or space-separated string; default `emacs viins vicmd`) |
 | `HISTFILE` | Default history file path when `--history-file` is omitted (fallback `~/.zsh_history`) |
 | `ZSHIREKI_LIMIT` | Default maximum visible candidate rows when `-n` / `--limit` is omitted (positive integer; invalid values exit `2`) |
 | `ZSHIREKI_ALT_SCREEN` | When set to `1`, renders in terminal alternate screen buffer instead of inline mode (equivalent to `--alt-screen`) |
@@ -124,22 +151,32 @@ capturing with a trailing sentinel byte and stripping only that sentinel).
 The script emitted by `zshireki init zsh` MUST define `_zshireki_widget`,
 register it with `zle -N _zshireki_widget`, and satisfy all invariants below:
 
-1. **Keymap coverage**: bind `^R` to `_zshireki_widget` in all three standard
-   Zsh interactive keymaps (`emacs`, `viins`, and `vicmd`).
+1. **Keymap coverage & custom keybinding**: bind `${ZSHIREKI_KEYBIND-^R}` to
+   `_zshireki_widget` across `${ZSHIREKI_KEYMAPS}` (defaulting to `emacs`,
+   `viins`, and `vicmd`; supporting both Zsh arrays and space-separated scalar
+   strings). When `ZSHIREKI_KEYBIND` is explicitly `''` or `'none'`, register
+   `zle -N _zshireki_widget` without calling `bindkey`. Wrap registration in an
+   anonymous `() { emulate -L zsh; ... }` function so zero locals leak.
 2. **Graceful missing-binary fallback**: if `zshireki` is not found in `PATH`
    at invocation time (`(( $+commands[zshireki] ))` is false), delegate to
    `zle .history-incremental-search-backward`.
-3. **Prompt capture & `HISTFILE` passthrough**: record the caller's exit status
-   and `prompt_subst` option *before* `emulate -L zsh`, select `$PROMPT` (or
-   `${PS2:-> }` when `$PREBUFFER` is non-empty), expand it with `print -rnP`,
-   extract its final line into `prompt_prefix`, and run
+3. **Zero-fork prompt capture & `HISTFILE` passthrough**: record the caller's
+   exit status and `prompt_subst` option *before* `emulate -L zsh`, select
+   `$PROMPT` (or `${PS2:-> }` when `$PREBUFFER` is non-empty), expand it
+   in-process without forking a subshell using
+   `print -v expanded_prompt -rnP -- "$prompt_src" 2>/dev/null` (preserving
+   trailing whitespace/newlines, `$last_rc`, and `prompt_subst`), extract its
+   final line into `prompt_prefix`, and run
    `HISTFILE=${HISTFILE:-} ZSHIREKI_PROMPT_SET=1 ZSHIREKI_PROMPT="$prompt_prefix" zshireki -- "$LBUFFER"`
    without redirecting `/dev/tty` away from the terminal.
-4. **Bracketed paste restoration**: if `$zle_bracketed_paste[1]` is set, emit
+4. **Zero `eval` & minimal forks**: the widget script MUST contain zero `eval`
+   calls and at most one command substitution (`$(...)`) — exclusively for
+   capturing `zshireki -- "$LBUFFER"`.
+5. **Bracketed paste restoration**: if `$zle_bracketed_paste[1]` is set, emit
    it back to the terminal (`print -rn -- "${zle_bracketed_paste[1]}" > /dev/tty`)
    after `zshireki` exits so Zsh bracketed paste mode remains synchronized
    with the terminal emulator.
-5. **Display redraw**: invoke `zle .redisplay` before returning so the prompt and
+6. **Display redraw**: invoke `zle .redisplay` before returning so the prompt and
    updated edit buffer render cleanly on the active row.
 
 ### Reference Widget Skeleton
@@ -159,10 +196,12 @@ _zshireki_widget() {
   local prompt_src="$PROMPT"
   [[ -n $PREBUFFER ]] && prompt_src="${PS2:-> }"
 
-  (( has_prompt_subst )) && setopt prompt_subst
   local expanded_prompt
-  expanded_prompt=$(() { return $1 } $last_rc; print -rnP -- "$prompt_src" 2>/dev/null; printf '\037')
-  expanded_prompt=${expanded_prompt%$'\037'}
+  () {
+    (( has_prompt_subst )) && setopt local_options prompt_subst
+    () { return $1 } $last_rc
+    print -v expanded_prompt -rnP -- "$prompt_src" 2>/dev/null
+  }
   local prompt_prefix="${expanded_prompt##*$'\n'}"
 
   local output rc
@@ -186,8 +225,25 @@ _zshireki_widget() {
   zle .redisplay
 }
 
-zle -N _zshireki_widget
-bindkey -M emacs '^R' _zshireki_widget
-bindkey -M viins '^R' _zshireki_widget
-bindkey -M vicmd '^R' _zshireki_widget
+() {
+  emulate -L zsh
+  zle -N _zshireki_widget
+
+  local keybind="${ZSHIREKI_KEYBIND-^R}"
+  [[ -z $keybind || $keybind == none ]] && return
+
+  local -a target_keymaps
+  if (( ! ${+ZSHIREKI_KEYMAPS} )); then
+    target_keymaps=(emacs viins vicmd)
+  elif [[ ${(t)ZSHIREKI_KEYMAPS} == *array* ]]; then
+    target_keymaps=("${ZSHIREKI_KEYMAPS[@]}")
+  else
+    target_keymaps=(${=ZSHIREKI_KEYMAPS})
+  fi
+
+  local km
+  for km in "${target_keymaps[@]}"; do
+    [[ -n $km ]] && bindkey -M "$km" -- "$keybind" _zshireki_widget
+  done
+}
 ```

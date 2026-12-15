@@ -517,15 +517,17 @@ func TestS07_LongAndMultilineFullScrollTraversal(t *testing.T) {
 		name           string
 		rows           uint16
 		cols           uint16
+		maxExpanded    int // floor(2/3 * rows)
 		minWrapLong240 int
 		minWrapLong252 int
 	}{
-		{name: "28x90", rows: 28, cols: 90, minWrapLong240: 3, minWrapLong252: 3},
-		{name: "24x60", rows: 24, cols: 60, minWrapLong240: 5, minWrapLong252: 5},
+		{name: "28x90", rows: 28, cols: 90, maxExpanded: 18, minWrapLong240: 3, minWrapLong252: 3},
+		{name: "24x60", rows: 24, cols: 60, maxExpanded: 16, minWrapLong240: 5, minWrapLong252: 5},
 	}
 
 	for _, sz := range sizes {
 		t.Run(sz.name, func(t *testing.T) {
+			ml20Hidden := 20 - sz.maxExpanded
 			entries := []expectedEntry{
 				{pos: 1, startMarker: "SCROLL_TOP_SINGLE_01", exactRows: 1},
 				{pos: 2, startMarker: "ML5_LINE_01", endMarker: "ML5_LINE_05", exactRows: 5},
@@ -539,8 +541,8 @@ func TestS07_LongAndMultilineFullScrollTraversal(t *testing.T) {
 				{
 					pos:              10,
 					startMarker:      "ML20_LINE_01",
-					exactRows:        15,
-					wantTruncSuffix:  "… (+5 lines)",
+					exactRows:        sz.maxExpanded,
+					wantTruncSuffix:  fmt.Sprintf("… (+%d lines)", ml20Hidden),
 					forbidVisibleStr: "ML20_LINE_20",
 				},
 				{pos: 11, startMarker: "SCROLL_NEAR_END_05", exactRows: 1},
@@ -556,21 +558,34 @@ func TestS07_LongAndMultilineFullScrollTraversal(t *testing.T) {
 			pickerStartOff := s.RawOffset()
 			scr := openPicker(t, s)
 
-			assertFocusedEntry := func(sc harness.Screen, want expectedEntry) {
+			// Verify structural command boundaries (╭/│/╰ for unfocused multiline, · for single-line) on initial open.
+			if !scr.Contains("╭ ") || !scr.Contains("╰ ") {
+				t.Fatalf("expected structural rail boundaries ╭/╰ on unfocused multiline candidates:\n%s", scr.Dump())
+			}
+
+			joinFocused := func(sc harness.Screen) string {
+				parts := strings.Split(sc.FocusedText(), "\n")
+				for i := 1; i < len(parts); i++ {
+					parts[i] = strings.TrimPrefix(parts[i], "  ")
+				}
+				return strings.Join(parts, "")
+			}
+
+			assertFocusedEntry := func(sc harness.Screen, want expectedEntry, maxCandBudget int) {
 				t.Helper()
 				pRow := pickerPromptRow(t, sc)
 				footerRow := findFooterRow(sc, pRow)
 				if footerRow < 0 {
 					t.Fatalf("pos %d/%d: missing footer row:\n%s", want.pos, totalEntries, sc.Dump())
 				}
-				if candRows := footerRow - (pRow + 1); candRows > 15 {
-					t.Fatalf("pos %d/%d: candidate rows %d exceeded strict 15-row budget:\n%s",
-						want.pos, totalEntries, candRows, sc.Dump())
+				if candRows := footerRow - (pRow + 1); candRows > maxCandBudget {
+					t.Fatalf("pos %d/%d: candidate rows %d exceeded budget %d:\n%s",
+						want.pos, totalEntries, candRows, maxCandBudget, sc.Dump())
 				}
 				assertRowsBelowBlank(t, sc, footerRow)
 
 				fRows := sc.FocusedRows()
-				if len(fRows) == 0 || len(fRows) > 15 {
+				if len(fRows) == 0 || len(fRows) > maxCandBudget {
 					t.Fatalf("pos %d/%d: unexpected focused row count %d (rows=%v):\n%s",
 						want.pos, totalEntries, len(fRows), fRows, sc.Dump())
 				}
@@ -589,7 +604,7 @@ func TestS07_LongAndMultilineFullScrollTraversal(t *testing.T) {
 						want.pos, totalEntries, want.minWrappedRows, len(fRows), sc.Dump())
 				}
 
-				joined := strings.ReplaceAll(sc.FocusedText(), "\n", "")
+				joined := joinFocused(sc)
 				if !strings.Contains(joined, want.startMarker) {
 					t.Fatalf("pos %d/%d: missing start marker %q in focused text %q:\n%s",
 						want.pos, totalEntries, want.startMarker, sc.FocusedText(), sc.Dump())
@@ -613,64 +628,111 @@ func TestS07_LongAndMultilineFullScrollTraversal(t *testing.T) {
 				}
 			}
 
-			// 1) Validate entry 1/12, then step Down through every single entry to 12/12.
-			assertFocusedEntry(scr, entries[0])
+			// 1) Validate entry 1/12 (starts capped at 15 rows), step Down through entry 10 (ML20 auto-expands to floor(2H/3)),
+			//    scroll inside ML20 to ML20_LINE_20, then cross into entries 11 and 12 (sticky budget stays at maxExpanded).
+			assertFocusedEntry(scr, entries[0], 15)
 			for i := 1; i < len(entries); i++ {
 				want := entries[i]
 				s.SendKey(harness.KeyDown)
 				scr = s.WaitFor(fmt.Sprintf("%s down to %d/%d", sz.name, want.pos, totalEntries), defaultTimeout, func(sc harness.Screen) bool {
 					pos, tot, ok := footerPos(sc)
-					joined := strings.ReplaceAll(sc.FocusedText(), "\n", "")
+					joined := joinFocused(sc)
 					return ok && pos == want.pos && tot == totalEntries && strings.Contains(joined, want.startMarker)
 				})
-				assertFocusedEntry(scr, want)
+				budget := 15
+				if want.pos >= 10 {
+					budget = sz.maxExpanded
+				}
+				assertFocusedEntry(scr, want, budget)
+
+				// For oversized ML20 (pos 10), verify intra-item Down scrolling reaches ML20_LINE_20 before crossing to pos 11.
+				if want.pos == 10 {
+					for step := 1; step <= ml20Hidden; step++ {
+						s.SendKey(harness.KeyDown)
+						wantTop := fmt.Sprintf("↑ (+%d lines)", step)
+						scr = s.WaitFor(fmt.Sprintf("%s ML20 intra-down %d", sz.name, step), defaultTimeout, func(sc harness.Screen) bool {
+							pos, _, ok := footerPos(sc)
+							return ok && pos == 10 && strings.Contains(sc.FocusedText(), wantTop)
+						})
+					}
+					if !strings.Contains(scr.FocusedText(), "ML20_LINE_20") {
+						t.Fatalf("ML20 intra-item scroll did not reveal ML20_LINE_20:\n%s", scr.Dump())
+					}
+				}
 			}
 
-			// 2) Step Up all the way back from 12/12 to 1/12 without stalling on tall items.
+			// 2) Step Up all the way back from 12/12 to 1/12; entering ML20 lands at its bottom (ML20_LINE_20)
+			//    and scrolls upward to ML20_LINE_01 before crossing to entry 9.
 			for i := len(entries) - 2; i >= 0; i-- {
 				want := entries[i]
+				if want.pos == 10 {
+					s.SendKey(harness.KeyUp)
+					wantBottomTop := fmt.Sprintf("↑ (+%d lines)", ml20Hidden)
+					scr = s.WaitFor(sz.name+" up into ML20 bottom", defaultTimeout, func(sc harness.Screen) bool {
+						pos, _, ok := footerPos(sc)
+						return ok && pos == 10 && strings.Contains(sc.FocusedText(), "ML20_LINE_20") && strings.Contains(sc.FocusedText(), wantBottomTop)
+					})
+					for step := ml20Hidden - 1; step >= 0; step-- {
+						s.SendKey(harness.KeyUp)
+						scr = s.WaitFor(fmt.Sprintf("%s ML20 intra-up %d", sz.name, step), defaultTimeout, func(sc harness.Screen) bool {
+							pos, _, ok := footerPos(sc)
+							if !ok || pos != 10 {
+								return false
+							}
+							if step == 0 {
+								return strings.Contains(sc.FocusedText(), "ML20_LINE_01") && !strings.Contains(sc.FocusedText(), "↑ (+")
+							}
+							return strings.Contains(sc.FocusedText(), fmt.Sprintf("↑ (+%d lines)", step))
+						})
+					}
+					assertFocusedEntry(scr, want, sz.maxExpanded)
+					continue
+				}
+
 				s.SendKey(harness.KeyUp)
 				scr = s.WaitFor(fmt.Sprintf("%s up to %d/%d", sz.name, want.pos, totalEntries), defaultTimeout, func(sc harness.Screen) bool {
 					pos, tot, ok := footerPos(sc)
-					joined := strings.ReplaceAll(sc.FocusedText(), "\n", "")
+					joined := joinFocused(sc)
 					return ok && pos == want.pos && tot == totalEntries && strings.Contains(joined, want.startMarker)
 				})
-				assertFocusedEntry(scr, want)
+				assertFocusedEntry(scr, want, sz.maxExpanded)
 			}
 
-			// 3) PageDown repeatedly from 1/12 to 12/12: every press must strictly advance.
+			// 3) PageDown repeatedly from 1/12 to 12/12 (paging through oversized ML20 internally first, then advancing).
 			curPos := 1
 			for steps := 0; curPos < totalEntries; steps++ {
-				if steps > totalEntries {
+				if steps > totalEntries+4 {
 					t.Fatalf("PageDown stalled before reaching %d/%d (stuck at %d)", totalEntries, totalEntries, curPos)
 				}
 				prev := curPos
+				prevText := s.Screen().FocusedText()
 				s.SendKey(harness.KeyPageDown)
 				scr = s.WaitFor(fmt.Sprintf("%s PageDown from %d", sz.name, prev), defaultTimeout, func(sc harness.Screen) bool {
 					pos, tot, ok := footerPos(sc)
-					return ok && tot == totalEntries && pos > prev
+					return ok && tot == totalEntries && (pos > prev || sc.FocusedText() != prevText)
 				})
 				nextPos, _, ok := footerPos(scr)
-				if !ok || nextPos <= prev {
-					t.Fatalf("PageDown failed to advance from %d (got %d):\n%s", prev, nextPos, scr.Dump())
+				if !ok || nextPos < prev {
+					t.Fatalf("PageDown regressed from %d (got %d):\n%s", prev, nextPos, scr.Dump())
 				}
 				curPos = nextPos
 			}
 
-			// 4) PageUp repeatedly from 12/12 to 1/12: every press must strictly rewind.
+			// 4) PageUp repeatedly from 12/12 to 1/12 (paging through oversized ML20 internally first, then rewinding).
 			for steps := 0; curPos > 1; steps++ {
-				if steps > totalEntries {
+				if steps > totalEntries+4 {
 					t.Fatalf("PageUp stalled before reaching 1/%d (stuck at %d)", totalEntries, curPos)
 				}
 				prev := curPos
+				prevText := s.Screen().FocusedText()
 				s.SendKey(harness.KeyPageUp)
 				scr = s.WaitFor(fmt.Sprintf("%s PageUp from %d", sz.name, prev), defaultTimeout, func(sc harness.Screen) bool {
 					pos, tot, ok := footerPos(sc)
-					return ok && tot == totalEntries && pos < prev
+					return ok && tot == totalEntries && (pos < prev || sc.FocusedText() != prevText)
 				})
 				nextPos, _, ok := footerPos(scr)
-				if !ok || nextPos >= prev {
-					t.Fatalf("PageUp failed to rewind from %d (got %d):\n%s", prev, nextPos, scr.Dump())
+				if !ok || nextPos > prev {
+					t.Fatalf("PageUp regressed from %d (got %d):\n%s", prev, nextPos, scr.Dump())
 				}
 				curPos = nextPos
 			}
@@ -707,11 +769,10 @@ func TestS07_LongAndMultilineFullScrollTraversal(t *testing.T) {
 				return ok && pos == 11
 			})
 			s.SendKey(harness.KeyUp)
-			scr = s.WaitFor(sz.name+" focus truncated 20-line command (10/12)", defaultTimeout, func(sc harness.Screen) bool {
+			scr = s.WaitFor(sz.name+" focus oversized 20-line command (10/12)", defaultTimeout, func(sc harness.Screen) bool {
 				pos, _, ok := footerPos(sc)
-				return ok && pos == 10 && strings.Contains(sc.FocusedText(), "… (+5 lines)")
+				return ok && pos == 10 && strings.Contains(sc.FocusedText(), "ML20_LINE_20")
 			})
-			assertFocusedEntry(scr, entries[9])
 
 			s.SendKey(harness.KeyEnter)
 			s.WaitFor(sz.name+" 20-line command filled into ZLE", defaultTimeout, func(sc harness.Screen) bool {
@@ -745,10 +806,10 @@ func TestS07_LongAndMultilineFullScrollTraversal(t *testing.T) {
 			s.SendKey(harness.KeyDown)
 			scr = s.WaitFor(sz.name+" focus 240-char command (3/12)", defaultTimeout, func(sc harness.Screen) bool {
 				pos, _, ok := footerPos(sc)
-				joined := strings.ReplaceAll(sc.FocusedText(), "\n", "")
+				joined := joinFocused(sc)
 				return ok && pos == 3 && strings.Contains(joined, "LONG240_START") && strings.Contains(joined, "LONG240_END_MARKER")
 			})
-			assertFocusedEntry(scr, entries[2])
+			assertFocusedEntry(scr, entries[2], 15)
 
 			s.SendKey(harness.KeyEnter)
 			s.WaitFor(sz.name+" 240-char command filled into ZLE", defaultTimeout, func(sc harness.Screen) bool {

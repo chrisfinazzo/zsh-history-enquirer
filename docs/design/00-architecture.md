@@ -21,10 +21,10 @@ zshireki/
 │   ├── highlight/                # Lazy embedded bash.xml, LRU (~512), ANSI-16, C0/C1 sanitizer
 │   ├── tty/                      # /dev/tty lifecycle (Bubble Tea OpenTTY) and IOStreams
 │   ├── tui/                      # Bubble Tea v2 model, viewport, keymap, quit guard
-│   ├── shell/                    # Zsh 'init zsh' script generator (_zshireki_widget)
+│   ├── shell/                    # Embedded zero-fork Zsh widget (_zshireki_widget, ZSHIREKI_KEYBIND/KEYMAPS)
 │   ├── app/                      # Sole Fx assembly layer (fx.NopLogger + fx.Populate)
 │   └── cli/                      # pflag ParseArgs, pre-'--' routing, fast-path dispatch, signals
-├── plugin/zshireki.plugin.zsh    # Zsh plugin manager wrapper (OMZ/Zinit/Antigen)
+├── plugin/zshireki.plugin.zsh    # Standalone zero-fork Zsh plugin (byte-identical to internal/shell/zshireki.zsh)
 ├── e2e/                          # Isolated E2E module (e2e/go.mod; NO go.work)
 ├── npm-workspace/                # Main 'zshireki' POSIX shim + platform-template/
 ├── site/                         # Unkernel Alpine aarch64 interactive landing page
@@ -79,7 +79,7 @@ internal/app (sole go.uber.org/fx owner)
 | `internal/highlight` | Lazy `sync.OnceValue` embedded Chroma v2 `bash.xml`, ~512-entry LRU cache, C0/C1 display sanitizer, ANSI-16 4-tier palette, two-pointer Token/Match merger | [30-tui-interaction.md](../spec/30-tui-interaction.md) |
 | `internal/tty` | `/dev/tty` open/close via Bubble Tea `OpenTTY` (idempotent close) and `IOStreams` | [10-widget-contract.md](../spec/10-widget-contract.md) |
 | `internal/tui` | Bubble Tea v2 model, hardware cursor, full-page viewport state machine, keybindings, paste sanitization, quit-frame guard | [30-tui-interaction.md](../spec/30-tui-interaction.md) |
-| `internal/shell` | Renders `zshireki init zsh` script (`_zshireki_widget`, `HISTFILE` passthrough, 3 keymaps, fallback, bracketed paste restore, `zle .redisplay`) | [10-widget-contract.md](../spec/10-widget-contract.md) |
+| `internal/shell` | Embeds and serves the standalone zero-fork Zsh widget (`_zshireki_widget`, in-process `print -v` prompt expansion, `HISTFILE` passthrough, `ZSHIREKI_KEYBIND` / `ZSHIREKI_KEYMAPS`, fallback, bracketed paste restore, `zle .redisplay`); unit-tested byte-for-byte against `plugin/zshireki.plugin.zsh` | [10-widget-contract.md](../spec/10-widget-contract.md) |
 | `internal/app` | Sole `go.uber.org/fx` assembly layer (`RunInteractive`, `ValidateGraph`), history loading, debug logging, and TUI orchestration | All specs |
 | `internal/cli` | `Main()`, `pflag` `ParseArgs`, pre-`--` routing, fast-path commands, `SIGTERM`/`SIGHUP` signal context, exit codes `0`/`1`/`2` | [10-widget-contract.md](../spec/10-widget-contract.md) |
 

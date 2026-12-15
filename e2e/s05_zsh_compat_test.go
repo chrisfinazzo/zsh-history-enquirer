@@ -100,6 +100,44 @@ func TestS05_InitZshPluginAndMissingBinaryFallback(t *testing.T) {
 		}
 	})
 
+	t.Run("CustomKeybindViaPlugin", func(t *testing.T) {
+		s := harness.StartSession(t, harness.SessionOptions{
+			Rows:           24,
+			Cols:           80,
+			HistoryFixture: "seed.zsh_history",
+			InitMode:       harness.InitPlugin,
+			Env:            map[string]string{"ZSHIREKI_KEYBIND": "^[r"},
+		})
+
+		// Default Ctrl+R remains untouched (native Zsh bck-i-search).
+		s.SendKey(harness.KeyCtrlR)
+		scr := s.WaitFor("untouched Ctrl+R opens native bck-i-search", defaultTimeout, func(sc harness.Screen) bool {
+			return sc.Contains("bck-i-search:")
+		})
+		if isPickerOpen(scr) {
+			t.Fatalf("Ctrl+R should not open zshireki when ZSHIREKI_KEYBIND='^[r':\n%s", scr.Dump())
+		}
+		s.SendKey(harness.KeyCtrlG)
+		s.WaitFor("native search dismissed", defaultTimeout, func(sc harness.Screen) bool {
+			return !sc.Contains("bck-i-search:")
+		})
+
+		// Custom Alt+R (\x1br) opens zshireki inline picker and confirms cleanly.
+		s.Send([]byte{0x1b, 'r'})
+		s.WaitFor("Alt+R opens zshireki picker", defaultTimeout, isPickerOpen)
+		s.Type("BASIC_RUN_OK_42")
+		s.WaitFor("custom keybind match", defaultTimeout, func(sc harness.Screen) bool {
+			return strings.Contains(sc.FocusedText(), `echo "BASIC_RUN_OK_42"`)
+		})
+		s.SendKey(harness.KeyEnter)
+		waitPickerClosed(t, s)
+
+		zle := s.DumpZLE(defaultTimeout)
+		if zle.Buffer != `echo "BASIC_RUN_OK_42"` {
+			t.Fatalf("custom keybind confirm BUFFER=%q", zle.Buffer)
+		}
+	})
+
 	t.Run("MissingBinaryFallbackToBckISearch", func(t *testing.T) {
 		// Initialize via `eval "$(zshireki init zsh)"` normally, then remove /usr/local/bin
 		// from PATH and rehash so $+commands[zshireki] becomes 0 at ^R invocation time.

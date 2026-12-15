@@ -50,8 +50,9 @@ four OS/arch binary packages:
 npm-workspace/
 ├── pnpm-workspace.yaml
 ├── zshireki/
-│   ├── package.json              # bin: { "zshireki": "bin/zshireki" }, optionalDependencies
-│   └── bin/zshireki              # Pure POSIX #!/bin/sh launcher shim (exec native binary)
+│   ├── package.json              # bin: { "zshireki": "bin/zshireki" }, files: [bin/, plugin/], optionalDependencies
+│   ├── bin/zshireki              # Pure POSIX #!/bin/sh launcher shim (exec native binary)
+│   └── plugin/zshireki.plugin.zsh # Static zero-fork Zsh widget synced from plugin/zshireki.plugin.zsh
 └── platform-template/
     └── package.json.tmpl         # Template rendered per @zshireki/<os>-<arch> at release
 ```
@@ -79,8 +80,13 @@ npm-workspace/
 - Consumes the release version and SHA-256 digests from GoReleaser's
   `checksums.txt`.
 - Renders `Formula/zshireki.rb` in `zthxxx/homebrew-tap` using `on_macos` /
-  `on_linux` and `on_arm` / `on_intel` blocks to install the prebuilt static
-  Go binary directly (`bin.install "zshireki"`).
+  `on_linux` and `on_arm` / `on_intel` blocks to install both the prebuilt
+  static Go binary (`bin.install "zshireki"`) and the zero-fork Zsh widget
+  (`pkgshare.install "plugin/zshireki.plugin.zsh" => "zshireki.zsh"`).
+- Formula `caveats` recommends `source "#{opt_pkgshare}/zshireki.zsh"` in
+  `~/.zshrc` (zero subprocess forks at startup) with optional
+  `ZSHIREKI_KEYBIND` customization, and `test do` verifies both
+  `zshireki --version` and `assert_predicate pkgshare/"zshireki.zsh", :exist?`.
 - Creates a branch and opens a pull request against `zthxxx/homebrew-tap`
   rather than pushing directly to `main`, allowing tap audit/test checks to
   validate the formula before merge.

@@ -4,7 +4,8 @@ Engineering guidelines for contributors and AI agents working in `zshireki`.
 
 ## Project Overview
 
-`zshireki` (`zsh` + Japanese *rireki* `履歴` / *reki* `歴`) is a lightweight,
+`zshireki` (`zsh` + Japanese *rekishi* `歴史`, history — sharing the overlapping
+`sh`/`shi` sound and shifting `shi` forward into `zshireki`) is a lightweight,
 inline Zsh history search widget replacing `Ctrl+R`.
 
 | Attribute | Value |
@@ -15,6 +16,25 @@ inline Zsh history search widget replacing `Ctrl+R`.
 | TUI stack | `charm.land/bubbletea/v2`, `bubbles/v2`, `lipgloss/v2`, `chroma/v2` (`bash.xml`) |
 | Distribution | Static binary (`CGO_ENABLED=0`), GitHub Releases, Homebrew tap, npm POSIX shim |
 | Live sandbox | `site/` (`unkernel` Alpine `aarch64`) -> `https://zshireki.zthxxx.me` |
+
+## Startup & Interaction Speed
+
+First-launch and every `Ctrl+R` invocation must feel instantaneous — zero
+perceptible lag at shell startup or during interactive recall:
+
+- **Compiled static Go binary only**: ship a single `CGO_ENABLED=0` native
+  executable with zero runtime interpreter dependencies.
+- **Zero JS runtime on the hot path**: Node.js, Bun, or Deno MUST NEVER sit in
+  the `zshireki` execution path. Only a lightweight POSIX `#!/bin/sh` `exec`
+  shim is permitted for npm/pnpm packaging.
+- **Zero subprocess forks in `~/.zshrc` startup**: always activate via `source`
+  of a static `.zsh` file (`plugin/zshireki.plugin.zsh`, Homebrew
+  `pkgshare/zshireki.zsh`, or a one-time `zshireki init zsh > ...` file).
+  NEVER recommend `eval "$(zshireki init zsh)"` or `$(brew --prefix)` in
+  `~/.zshrc`.
+- **Minimal forks inside `_zshireki_widget`**: expand `$PROMPT` / `$PS2`
+  in-process with `print -v` (zero subshell fork); the single `zshireki`
+  process capture is the only fork per `Ctrl+R` keypress.
 
 ## Non-Negotiable Invariants
 
@@ -33,8 +53,9 @@ inline Zsh history search widget replacing `Ctrl+R`.
    use the single-space quit view (`tea.NewView(" ")`) so exit never erases
    row `R-1`.
 5. **No automatic dotfile mutation**: Never modify `~/.zshrc` in installers,
-   npm hooks, or runtime code. Every channel activates via
-   `eval "$(zshireki init zsh)"`.
+   npm hooks, or runtime code. Every channel activates via zero-fork `source`
+   of the static Zsh widget file (with `zshireki init zsh` available for
+   one-time static file generation).
 6. **Isolated verification**: Unit tests must have zero host side effects. E2E
    tests run inside throwaway Docker containers (`debian` + `alpine`) with
    read-only mounts and never mount the host `$HOME`.

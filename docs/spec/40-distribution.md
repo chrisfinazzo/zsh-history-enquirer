@@ -26,18 +26,20 @@ Every release publishes precompiled static binaries for four primary targets:
 
 ## Installation Channels
 
-All channels deliver the identical `zshireki` CLI binary and share the single
-shell setup step:
-
-```zsh
-eval "$(zshireki init zsh)"
-```
+All channels deliver the identical `zshireki` CLI binary and activate via
+**zero-fork static `source`** in `~/.zshrc` (never `eval "$(zshireki init zsh)"`
+on every shell startup):
 
 ### 1. Homebrew
 
 - Distributed via tap repository `zthxxx/homebrew-tap` (`Formula/zshireki.rb`).
-- Installs the prebuilt Go binary directly for `darwin/{arm64,amd64}` and
-  `linux/{arm64,amd64}` (no source compilation required on user machines).
+- Installs both the prebuilt static Go binary (`bin.install "zshireki"`) and
+  the standalone zero-fork Zsh widget
+  (`pkgshare.install "plugin/zshireki.plugin.zsh" => "zshireki.zsh"`) for
+  `darwin/{arm64,amd64}` and `linux/{arm64,amd64}` (no source compilation
+  required on user machines).
+- Formula `caveats` instructs users to source `"#{opt_pkgshare}/zshireki.zsh"`
+  directly in `~/.zshrc` (with optional `ZSHIREKI_KEYBIND` customization).
 
 ### 2. npm / pnpm
 
@@ -48,24 +50,30 @@ eval "$(zshireki init zsh)"
   - `@zshireki/linux-x64`
 - Exposes a POSIX `#!/bin/sh` launcher shim that resolves the host OS/arch
   package and `exec`s the static binary directly—avoiding Node.js startup
-  latency on every `Ctrl+R` invocation.
+  latency on every `Ctrl+R` invocation—and ships the static
+  `plugin/zshireki.plugin.zsh` widget alongside it.
 
 ### 3. GitHub Releases
 
-- Direct `.tar.gz` archives per OS/arch plus `checksums.txt` on GitHub
-  Releases for manual installation or scripted provisioning.
+- Direct `.tar.gz` archives per OS/arch (bundling `zshireki` and
+  `plugin/zshireki.plugin.zsh`) plus `checksums.txt` on GitHub Releases for
+  manual installation or scripted provisioning.
 
 ### 4. Zsh Plugin Managers
 
-- Repository includes `plugin/zshireki.plugin.zsh` compatible with Oh My Zsh,
-  Zinit, Antigen, and similar managers.
-- Delegates to `eval "$(zshireki init zsh)"` when `zshireki` is installed on
-  `PATH`; does not bundle or download binaries automatically.
+- Repository includes standalone zero-fork `plugin/zshireki.plugin.zsh`
+  (byte-for-byte identical to `internal/shell/zshireki.zsh`) compatible with
+  Oh My Zsh, Zinit, Antigen, and manual `source`.
+- Registers `_zshireki_widget` directly in pure Zsh with zero `eval` or
+  subprocess calls; gracefully falls back to Zsh's native
+  `.history-incremental-search-backward` if `zshireki` is absent from `PATH`.
 
 ### 5. Build from Source
 
 - Standard Go toolchain build (`CGO_ENABLED=0 go build ./cmd/zshireki`) or
   `task build` via `Taskfile.yml`.
+- Generate the static widget file once (`zshireki init zsh > ~/.config/zshireki/init.zsh`)
+  and `source` it from `~/.zshrc`.
 
 ## Interactive Web Sandbox & Demo Media
 

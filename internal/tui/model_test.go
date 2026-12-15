@@ -409,11 +409,23 @@ func TestModelAdaptiveFooterVisibilityAndWidth(t *testing.T) {
 
 	entries := sampleEntries()
 
-	// Height <= 10 hides footer completely.
+	// Short terminal height=10 keeps 1 top row above prompt + 1 input + 7 list + 1 footer = 9 widget rows.
 	m := newTestModel(entries, config.Options{Limit: 15, NoColor: true})
 	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 10})
+	if !strings.Contains(m.View().Content, "  1/5") || !strings.Contains(m.View().Content, footerHintText) {
+		t.Fatalf("80x10 short terminal must show footer while preserving row above prompt:\n%s", m.View().Content)
+	}
+	if got := len(strings.Split(m.View().Content, "\n")); got > 9 {
+		t.Fatalf("80x10 rendered %d widget rows (> 9), failed to reserve row above prompt:\n%s", got, m.View().Content)
+	}
+
+	// Ultra-short terminal height=3 hides footer so at least 1 candidate row + 1 input row + 1 top row fit.
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 3})
 	if strings.Contains(m.View().Content, "1/5") || strings.Contains(m.View().Content, footerHintText) {
-		t.Fatalf("height=10 must hide footer:\n%s", m.View().Content)
+		t.Fatalf("height=3 must hide footer:\n%s", m.View().Content)
+	}
+	if got := len(strings.Split(m.View().Content, "\n")); got > 2 {
+		t.Fatalf("80x3 rendered %d widget rows (> 2), failed to reserve row above prompt:\n%s", got, m.View().Content)
 	}
 
 	// Height > 10 and width >= 64 shows both count and right-aligned hints.
@@ -972,16 +984,16 @@ func TestModelMultilineLBufferPreservedEditAndBackspaceJoin(t *testing.T) {
 		if len(lines) > 24 {
 			t.Fatalf("rendered %d lines, exceeds terminal height 24", len(lines))
 		}
-		// maxInputRows = 24/2 = 12 -> cursor sits on row 11 (the active line lbuf_18).
-		if v.Cursor == nil || v.Cursor.Y != 11 {
-			t.Fatalf("capped tall LBUFFER cursor = %+v, want Y=11", v.Cursor)
+		// maxWidgetRows = 24 - 1 (topReserve) = 23 -> maxInputRows = 23/2 = 11 -> cursor sits on row 10 (lbuf_18).
+		if v.Cursor == nil || v.Cursor.Y != 10 {
+			t.Fatalf("capped tall LBUFFER cursor = %+v, want Y=10", v.Cursor)
 		}
-		if lines[11] != "lbuf_18" {
-			t.Fatalf("active line at row 11 = %q, want lbuf_18", lines[11])
+		if lines[10] != "lbuf_18" {
+			t.Fatalf("active line at row 10 = %q, want lbuf_18", lines[10])
 		}
 		// Candidate area (here "(no matches)") must still appear immediately below.
-		if !strings.Contains(lines[12], noMatchesText) {
-			t.Fatalf("row 12 = %q, want candidate/no-matches row visible below capped input", lines[12])
+		if !strings.Contains(lines[11], noMatchesText) {
+			t.Fatalf("row 11 = %q, want candidate/no-matches row visible below capped input", lines[11])
 		}
 	})
 }
@@ -1046,12 +1058,11 @@ func TestModelMixedLongAndMultilineScrollingTailPeekAndFullConfirm(t *testing.T)
 	m := newTestModel(entries, config.Options{Limit: config.DefaultLimit, NoColor: true})
 	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 
-	assertFrameBounds := func(step string, cur Model) []string {
+	assertFrameBounds := func(step string, cur Model, maxTotalLines int) []string {
 		t.Helper()
 		lines := strings.Split(cur.View().Content, "\n")
-		// 1 input + at most 15 candidate rows + 1 footer = at most 17 lines.
-		if len(lines) > 17 {
-			t.Fatalf("%s: rendered %d lines (> 17 for 15-row candidate cap)\n%s", step, len(lines), cur.View().Content)
+		if len(lines) > maxTotalLines {
+			t.Fatalf("%s: rendered %d lines (> %d)\n%s", step, len(lines), maxTotalLines, cur.View().Content)
 		}
 		for i, line := range lines {
 			if w := ansi.StringWidth(line); w > 100 {
@@ -1061,8 +1072,8 @@ func TestModelMixedLongAndMultilineScrollingTailPeekAndFullConfirm(t *testing.T)
 		return lines
 	}
 
-	// 1. Initial frame: item 0 (2 rows, focused) + Tail Peek of item 1 (13 rows ending with "… (+7 lines)") = 15 candidate rows.
-	lines := assertFrameBounds("initial", m)
+	// 1. Initial frame: item 0 (2 rows, focused) + Tail Peek of item 1 (13 rows with structural rail ending in "… (+7 lines)") = 15 candidate rows.
+	lines := assertFrameBounds("initial", m, 17)
 	if len(lines) != 17 {
 		t.Fatalf("initial frame expected 17 lines (2 focused + 13 peeked + input + footer), got %d:\n%s",
 			len(lines), m.View().Content)
@@ -1071,54 +1082,54 @@ func TestModelMixedLongAndMultilineScrollingTailPeekAndFullConfirm(t *testing.T)
 		!strings.HasPrefix(lines[2], gutterFocusedText+"echo TWO_L02") {
 		t.Fatalf("focused 2-line item missing on rows 1..2:\n%s", m.View().Content)
 	}
-	if !strings.HasPrefix(lines[3], gutterUnfocusedText+"echo TWENTY_L01") {
-		t.Fatalf("tail peek of 20-line item missing on row 3:\n%s", m.View().Content)
+	if !strings.HasPrefix(lines[3], gutterRailStart+"echo TWENTY_L01") {
+		t.Fatalf("tail peek of 20-line item missing rail start on row 3:\n%s", m.View().Content)
 	}
-	if !strings.HasPrefix(lines[15], gutterUnfocusedText) || !strings.Contains(lines[15], "… (+7 lines)") {
-		t.Fatalf("tail peek row 15 missing unfocused '… (+7 lines)': %q", lines[15])
+	if !strings.HasPrefix(lines[15], gutterRailMid) || !strings.Contains(lines[15], "… (+7 lines)") {
+		t.Fatalf("tail peek row 15 missing open rail + '… (+7 lines)': %q", lines[15])
 	}
 
-	// 2. Step Down onto the 20-line item: fills all 15 candidate rows with focus gutter + truncation suffix,
-	//    and pressing Enter confirms the COMPLETE untruncated 20-line command.
+	// 2. Step Down onto the 20-line item on 100x30: auto-expands up to floor(30*2/3) = 20 rows,
+	//    showing ALL 20 lines without truncation (1 input + 20 candidate + 1 footer = 22 lines).
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.state.vp.Cursor != 1 {
 		t.Fatalf("after Down #1 cursor = %d, want 1", m.state.vp.Cursor)
 	}
-	lines = assertFrameBounds("focus 20-line", m)
-	if len(lines) != 17 {
-		t.Fatalf("20-line focused expected 17 lines, got %d:\n%s", len(lines), m.View().Content)
+	lines = assertFrameBounds("focus 20-line", m, 22)
+	if len(lines) != 22 {
+		t.Fatalf("20-line auto-expanded expected 22 lines (1 input + 20 rows + 1 footer), got %d:\n%s", len(lines), m.View().Content)
 	}
-	for r := 1; r <= 15; r++ {
+	for r := 1; r <= 20; r++ {
 		if !strings.HasPrefix(lines[r], gutterFocusedText) {
 			t.Fatalf("20-line focused row %d missing focus gutter: %q", r, lines[r])
 		}
 	}
-	if !strings.Contains(lines[15], "… (+5 lines)") {
-		t.Fatalf("20-line focused row 15 missing truncation suffix '… (+5 lines)': %q", lines[15])
+	if strings.Contains(lines[20], "… (+") || !strings.Contains(lines[20], "TWENTY_L20") {
+		t.Fatalf("20-line auto-expanded row 20 should show TWENTY_L20 untruncated: %q", lines[20])
 	}
 
 	// Fork a copy and confirm with Enter -> full 20 lines intact.
 	mConfirm, _ := updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if res := mConfirm.Result(); !res.Confirmed || res.Text != cmd20Line {
-		t.Fatalf("Enter on truncated 20-line item = confirmed:%v len:%d, want confirmed:true len:%d",
+		t.Fatalf("Enter on 20-line item = confirmed:%v len:%d, want confirmed:true len:%d",
 			res.Confirmed, len(res.Text), len(cmd20Line))
 	}
 
-	// 3. Continue pressing Down across 220+ char wrapped line, 5-line, 10-line, 15-line, and tail item — zero stalls.
+	// 3. Continue pressing Down across 220+ char wrapped line, 5-line, 10-line, 15-line, and tail item — zero stalls, sticky budget 20.
 	for want := 2; want < len(entries); want++ {
 		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 		if m.state.vp.Cursor != want {
 			t.Fatalf("Down step to %d stalled at %d", want, m.state.vp.Cursor)
 		}
-		assertFrameBounds(fmt.Sprintf("down-%d", want), m)
+		assertFrameBounds(fmt.Sprintf("down-%d", want), m, 22)
 	}
-	// Verify wrapped 220+ char command is intact on Up traversal.
+	// Verify wrapped 220+ char command is intact on Up traversal with soft-wrap hanging indent.
 	for want := len(entries) - 2; want >= 0; want-- {
 		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
 		if m.state.vp.Cursor != want {
 			t.Fatalf("Up step to %d stalled at %d", want, m.state.vp.Cursor)
 		}
-		curLines := assertFrameBounds(fmt.Sprintf("up-%d", want), m)
+		curLines := assertFrameBounds(fmt.Sprintf("up-%d", want), m, 22)
 		if want == 2 {
 			joined := strings.Join(curLines, "")
 			if !strings.Contains(joined, "LONG220_START_") || !strings.Contains(joined, "LONG220_END") {
@@ -1127,29 +1138,187 @@ func TestModelMixedLongAndMultilineScrollingTailPeekAndFullConfirm(t *testing.T)
 		}
 	}
 
-	// 4. PageDown from initial state (item 0 + peeked item 1) lands directly on item 1 (never skips peeked entry).
+	// 4. PageDown from item 0 (with sticky budget 20, items 0 + 1 don't both fit -> offset=0, end=1 -> PageDown lands on item 1).
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyPgDown})
 	if m.state.vp.Cursor != 1 {
 		t.Fatalf("PageDown from peeked state landed on %d, want 1", m.state.vp.Cursor)
 	}
-	assertFrameBounds("pgdown-1", m)
+	assertFrameBounds("pgdown-1", m, 22)
 
 	// End jumps to final item, Home jumps back to 0.
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEnd})
 	if m.state.vp.Cursor != len(entries)-1 {
 		t.Fatalf("End landed on %d, want %d", m.state.vp.Cursor, len(entries)-1)
 	}
-	assertFrameBounds("end", m)
+	assertFrameBounds("end", m, 22)
 
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyPgUp})
 	if m.state.vp.Cursor >= len(entries)-1 {
 		t.Fatalf("PageUp from End failed to move up: cursor=%d", m.state.vp.Cursor)
 	}
-	assertFrameBounds("pgup", m)
+	assertFrameBounds("pgup", m, 22)
 
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyHome})
 	if m.state.vp.Cursor != 0 || m.state.vp.Offset != 0 {
 		t.Fatalf("Home landed on cursor=%d offset=%d, want 0, 0", m.state.vp.Cursor, m.state.vp.Offset)
 	}
-	assertFrameBounds("home", m)
+	assertFrameBounds("home", m, 22)
+}
+
+func TestModelAutoExpandStickyHeightAndResizeRecompute(t *testing.T) {
+	t.Parallel()
+
+	var b strings.Builder
+	for i := 1; i <= 20; i++ {
+		if i > 1 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "echo YAML_L%02d", i)
+	}
+	entries := make([]history.Entry, 0, 30)
+	entries = append(entries, history.Entry{Command: "echo short-head"})
+	entries = append(entries, history.Entry{Command: b.String()})
+	for i := range 25 {
+		entries = append(entries, history.Entry{Command: fmt.Sprintf("echo tail-%02d", i)})
+	}
+
+	m := newTestModel(entries, config.Options{Limit: config.DefaultLimit, NoColor: true})
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// Starts at 15 candidate rows (17 lines total).
+	if got := len(strings.Split(m.View().Content, "\n")); got != 17 {
+		t.Fatalf("initial 100x30 lines = %d, want 17", got)
+	}
+
+	// Focus 20-line item -> expands to floor(30*2/3) = 20 candidate rows (22 lines total).
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if got := len(strings.Split(m.View().Content, "\n")); got != 22 {
+		t.Fatalf("expanded 20-line item lines = %d, want 22", got)
+	}
+
+	// Move to short 1-line item -> sticky height remains 20 candidate rows (shows 20 single-line items!).
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) != 22 {
+		t.Fatalf("sticky height after short item = %d lines, want 22 (20 candidates)", len(lines))
+	}
+	if !strings.Contains(lines[20], "tail-19") {
+		t.Fatalf("sticky 20-row view should show tail-19 on row 20:\n%s", m.View().Content)
+	}
+
+	// Duplicate WindowSizeMsg with unchanged (100, 30) MUST preserve sticky 20 rows.
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	if m.state.vp.ExpandedRows != 20 {
+		t.Fatalf("duplicate WindowSizeMsg reset ExpandedRows to %d, want 20", m.state.vp.ExpandedRows)
+	}
+
+	// Real terminal resize recomputes height cleanly back to base 15 rows for focused 1-line item.
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 100, Height: 28})
+	if m.state.vp.ExpandedRows != 15 {
+		t.Fatalf("after resize to 100x28 on 1-line item ExpandedRows = %d, want 15", m.state.vp.ExpandedRows)
+	}
+	if got := len(strings.Split(m.View().Content, "\n")); got != 17 {
+		t.Fatalf("after resize lines = %d, want 17", got)
+	}
+}
+
+func TestModelIntraItemScrollAndStructuralBoundaries(t *testing.T) {
+	t.Parallel()
+
+	var giant strings.Builder
+	for i := 1; i <= 30; i++ {
+		if i > 1 {
+			giant.WriteByte('\n')
+		}
+		fmt.Fprintf(&giant, "echo GIANT_L%02d", i)
+	}
+	longWrap := "docker run --name edge-gw --restart unless-stopped -p 8443:8443 -e APP_ENV=production -e OTEL_URL=http://otel:4317 ghcr.io/example/gw:2.8"
+
+	entries := []history.Entry{
+		{Command: "echo top-short"},
+		{Command: giant.String()},
+		{Command: longWrap},
+		{Command: "git status -sb"},
+	}
+
+	m := newTestModel(entries, config.Options{Limit: config.DefaultLimit, NoColor: true})
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+
+	// Focus 30-line giant item -> expands to floor(30*2/3)=20 rows, shows L1-20/30 + "… (+10 lines)".
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	view := m.View().Content
+	if !strings.Contains(view, "GIANT_L01") || !strings.Contains(view, "GIANT_L20") || !strings.Contains(view, "… (+10 lines)") {
+		t.Fatalf("initial oversized view wrong:\n%s", view)
+	}
+	if !strings.Contains(view, "L1-20/30") {
+		t.Fatalf("footer missing L1-20/30:\n%s", view)
+	}
+
+	// Down scrolls 1 line inside the giant command (L2-21/30, shows ↑ (+1 lines) and … (+9 lines)).
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if m.state.vp.Cursor != 1 || m.state.vp.ItemScroll != 1 {
+		t.Fatalf("after intra-item Down: cursor=%d scroll=%d, want (1, 1)", m.state.vp.Cursor, m.state.vp.ItemScroll)
+	}
+	view = m.View().Content
+	if !strings.Contains(view, "↑ (+1 lines)") || !strings.Contains(view, "… (+9 lines)") || !strings.Contains(view, "L2-21/30") {
+		t.Fatalf("mid-scroll indicators missing:\n%s", view)
+	}
+
+	// PageDown jumps straight to bottom (L11-30/30), no bottom truncation.
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyPgDown})
+	if m.state.vp.Cursor != 1 || m.state.vp.ItemScroll != 10 {
+		t.Fatalf("after PageDown: cursor=%d scroll=%d, want (1, 10)", m.state.vp.Cursor, m.state.vp.ItemScroll)
+	}
+	view = m.View().Content
+	if !strings.Contains(view, "↑ (+10 lines)") || !strings.Contains(view, "GIANT_L30") || strings.Contains(view, "… (+") {
+		t.Fatalf("bottom-scroll view wrong:\n%s", view)
+	}
+
+	// Next Down crosses to item 2 (wrapped long command) and shows structural rail + single-row dot on item 3!
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if m.state.vp.Cursor != 2 || m.state.vp.ItemScroll != 0 {
+		t.Fatalf("after crossing Down: cursor=%d scroll=%d, want (2, 0)", m.state.vp.Cursor, m.state.vp.ItemScroll)
+	}
+	lines := strings.Split(m.View().Content, "\n")
+	// Focused longWrap has soft-wrap hanging indent on row 2 ("▎   ...").
+	foundHang := false
+	foundSingleDot := false
+	for _, line := range lines {
+		if strings.HasPrefix(line, gutterFocusedText+hangWrapIndent) {
+			foundHang = true
+		}
+		if strings.HasPrefix(line, gutterUnfocusedText+"git status -sb") {
+			foundSingleDot = true
+		}
+	}
+	if !foundHang {
+		t.Fatalf("wrapped focused command missing 2-space hanging indent:\n%s", m.View().Content)
+	}
+	if !foundSingleDot {
+		t.Fatalf("unfocused single-line command missing '· ' boundary marker:\n%s", m.View().Content)
+	}
+
+	// Move down to item 3 so item 2 (longWrap) becomes unfocused -> renders ╭ ... / ╰   ... bracket!
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	view = m.View().Content
+	if !strings.Contains(view, gutterRailStart+"docker run") || !strings.Contains(view, gutterRailEnd+hangWrapIndent) {
+		t.Fatalf("unfocused wrapped command missing ╭/╰ rail + hanging indent:\n%s", view)
+	}
+
+	// MoveUp back to item 2, then MoveUp back into giant item 1 -> lands at its bottom (scroll=10)!
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+	if m.state.vp.Cursor != 1 || m.state.vp.ItemScroll != 10 {
+		t.Fatalf("MoveUp into giant item: cursor=%d scroll=%d, want (1, 10)", m.state.vp.Cursor, m.state.vp.ItemScroll)
+	}
+
+	// PageUp returns to top (scroll=0), next Up crosses to item 0!
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+	if m.state.vp.Cursor != 1 || m.state.vp.ItemScroll != 0 {
+		t.Fatalf("PageUp to top of giant item: cursor=%d scroll=%d, want (1, 0)", m.state.vp.Cursor, m.state.vp.ItemScroll)
+	}
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+	if m.state.vp.Cursor != 0 || m.state.vp.ItemScroll != 0 {
+		t.Fatalf("Up past top of giant item: cursor=%d scroll=%d, want (0, 0)", m.state.vp.Cursor, m.state.vp.ItemScroll)
+	}
 }

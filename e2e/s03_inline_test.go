@@ -123,16 +123,18 @@ func TestS03_DynamicResizeSIGWINCH(t *testing.T) {
 		t.Fatalf("expected full footer hint at 24x80:\n%s", scr.Dump())
 	}
 
-	// Shrink to 10x40: picker reflows cleanly and hides footer (height <= 10).
+	// Shrink to 10x40: picker reflows cleanly, keeps 1/38 count-only footer (cols < 64 omits right-hand hint),
+	// and reserves 1 row above prompt (at most 9 widget rows: 1 prompt + 7 candidates + 1 footer).
 	s.Resize(10, 40)
 	scr = s.WaitFor("resized 10x40 picker", defaultTimeout, func(sc harness.Screen) bool {
 		return sc.Rows() == 10 && sc.Cols() == 40 &&
 			findPickerPromptRow(sc) >= 0 &&
 			sc.FocusedRow() >= 0 &&
+			sc.Contains("1/38") &&
 			!sc.Contains("^R/↓")
 	})
-	if scr.Contains("/38") {
-		t.Fatalf("expected footer hidden at 10x40:\n%s", scr.Dump())
+	if scr.Row(9) != "" {
+		t.Fatalf("expected at most 9 widget rows at 10x40 (preserving 1 row above prompt):\n%s", scr.Dump())
 	}
 
 	// Expand to 28x90: picker expands cleanly and restores full footer hint.

@@ -3,9 +3,9 @@
 `zshireki` is a lightweight, inline Zsh history search widget that replaces
 `Ctrl+R` (`history-incremental-search-backward`).
 
-The name combines `zsh` with Japanese *rireki* (`履歴`, history) / *reki*
-(`歴`), bridged by the vowel `i` for clean pronunciation (`z-shi-reki`)
-without awkward consonant clusters.
+The name combines `zsh` with Japanese *rekishi* (`歴史`, history) — sharing
+the overlapping `sh`/`shi` sound and shifting `shi` forward into `zshireki`
+(`z-shi-reki`).
 
 ## Core Thesis: Preview to Cut Losses
 
@@ -24,10 +24,10 @@ user can:
 | Pillar | Behavioral Guarantee |
 | --- | --- |
 | Inline takeover | Renders on the active prompt row `R`; rows `0..R-1` stay untouched. No alt-screen (`?1049h`) and no detached popup box. |
-| Lightweight static binary | Single `CGO_ENABLED=0` static executable; < 100 ms cold startup at 100,000 history entries; zero `zsh` subprocesses or runtime interpreters. |
+| Lightweight static binary | Single `CGO_ENABLED=0` static executable; < 100 ms cold startup at 100,000 history entries; zero runtime interpreters and zero subprocess forks at `~/.zshrc` startup. |
 | Deduplicated | Exact deduplication keeping only the most recent occurrence of each command. |
 | Reverse chronological | Strictly ordered newest-first (index `0` at top), preserving temporal intuition. |
-| Full multiline & wrapped visibility | Displays explicit multiline commands and long wrapped commands cleanly with bounded truncation instead of single-line clipping. |
+| Full multiline & wrapped visibility | Displays explicit multiline commands and long wrapped commands cleanly with auto-expansion up to `floor(2/3 * H)`, intra-item scrolling, and structural command boundaries (`╭│╰` + `·` + soft-wrap hanging indent) without blank separator lines. |
 | Lossless cancel & edit-before-execute | Confirm inserts into the ZLE edit buffer without auto-executing; cancel preserves the typed query in `LBUFFER` without losing `RBUFFER`. |
 
 ## Non-Goals
@@ -35,7 +35,8 @@ user can:
 - **No background daemon or external database**: reads `$HISTFILE` directly on
   invocation with zero sync lag or schema drift.
 - **No automatic `.zshrc` mutation**: installation never edits user dotfiles;
-  every install channel shares one explicit `eval "$(zshireki init zsh)"` line.
+  every install channel activates by sourcing a static `.zsh` file with zero
+  subprocess forks at shell startup.
 - **No auto-execution**: pressing `Enter` or `Tab` always places the command
   into the ZLE buffer for review and editing first.
 - **No opaque ranking heuristics**: filtering is deterministic case-insensitive

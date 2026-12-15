@@ -23,13 +23,18 @@ const (
 	defaultTermWidth  = 80
 	defaultTermHeight = 24
 	gutterWidth       = 2
-	minFooterHeight   = 10
 	minFooterListRows = 4
 	minFooterHintCols = 64
 	minTailPeekRows   = 2
+	minHangWrapWidth  = 10
+	hangWrapIndent    = "  "
 
 	gutterFocusedText   = "▎ "
-	gutterUnfocusedText = "  "
+	gutterUnfocusedText = "· "
+	gutterRailStart     = "╭ "
+	gutterRailMid       = "│ "
+	gutterRailEnd       = "╰ "
+	gutterBlankText     = "  "
 	noMatchesText       = "(no matches)"
 	footerHintText      = "^R/↓ next · ↵ insert · Esc keep"
 )
@@ -69,6 +74,11 @@ type modelState struct {
 	height      int
 	result      Result
 	quitting    bool
+}
+
+type wrappedRow struct {
+	text       string
+	isSoftWrap bool
 }
 
 // Model implements tea.Model for the inline zshireki history search widget.
@@ -167,15 +177,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		if msg.Width <= 0 {
-			m.state.width = defaultTermWidth
-		} else {
-			m.state.width = max(1, msg.Width)
+		newW := defaultTermWidth
+		if msg.Width > 0 {
+			newW = max(1, msg.Width)
 		}
-		if msg.Height <= 0 {
-			m.state.height = defaultTermHeight
-		} else {
-			m.state.height = max(1, msg.Height)
+		newH := defaultTermHeight
+		if msg.Height > 0 {
+			newH = max(1, msg.Height)
+		}
+		changed := newW != m.state.width || newH != m.state.height
+		m.state.width = newW
+		m.state.height = newH
+		if changed {
+			m.state.vp.ResetForResize()
 		}
 		m.syncInputLayout()
 		m.reconcileViewport()
@@ -202,9 +216,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // View renders the inline prompt (single-line or multiline), bounded candidate
-// list (with tail peek for upcoming tall items), and adaptive footer. On the
-// quitting frame it returns a single-space view so Bubble Tea v2.3.0 erases
-// cleanly from the anchored top row without moving to row -1.
+// list (with sticky auto-expand, intra-item scroll, structural rail boundaries,
+// and tail peek), and adaptive footer. On the quitting frame it returns a
+// single-space view so Bubble Tea v2.3.0 erases cleanly from the anchored top
+// row without moving to row -1.
 func (m Model) View() tea.View {
 	if m.deps == nil || m.state == nil || m.state.quitting {
 		if m.deps != nil && m.deps.altScreen {
@@ -226,28 +241,42 @@ func (m Model) View() tea.View {
 
 	inputLines, cursorY := m.renderInputLines()
 	footerRows := m.footerRowCount()
-	listBudget := m.listHeightBudget(footerRows)
+	baseBudget, maxBudget := m.listHeightBudgets(footerRows)
 	contentWidth := m.contentWidth()
 	query := m.currentQuery()
+	maxRows := m.maxWidgetRows()
 
-	lines := make([]string, 0, m.state.height)
+	lines := make([]string, 0, maxRows)
 	lines = append(lines, inputLines...)
 
 	cursor := 0
+	focusedScroll := 0
+	focusedTotalRows := 0
+	listBudget := baseBudget
+
 	if len(m.state.matches) == 0 {
 		lines = append(lines, m.renderNoMatchesLine(contentWidth))
 	} else {
 		vp := m.state.vp
+		heightOf := m.heightFunc(contentWidth)
 		var offset, end int
 		cursor, offset, end = vp.Reconcile(
 			len(m.state.matches),
-			listBudget,
-			m.heightFunc(contentWidth),
+			baseBudget,
+			maxBudget,
+			heightOf,
 		)
+		listBudget = vp.ExpandedRows
+		focusedScroll = vp.ItemScroll
+		focusedTotalRows = heightOf(cursor)
 
 		remaining := listBudget
 		for idx := offset; idx < end && remaining > 0; idx++ {
-			candLines := m.renderCandidateLines(m.state.matches[idx], query, idx == cursor, contentWidth, listBudget)
+			scroll := 0
+			if idx == cursor {
+				scroll = focusedScroll
+			}
+			candLines := m.renderCandidateLines(m.state.matches[idx], query, idx == cursor, contentWidth, listBudget, scroll)
 			if len(candLines) > remaining {
 				candLines = candLines[:remaining]
 			}
@@ -255,17 +284,17 @@ func (m Model) View() tea.View {
 			remaining -= len(candLines)
 		}
 		if end < len(m.state.matches) && remaining >= minTailPeekRows {
-			peekLines := m.renderCandidateLines(m.state.matches[end], query, false, contentWidth, remaining)
+			peekLines := m.renderCandidateLines(m.state.matches[end], query, false, contentWidth, remaining, 0)
 			lines = append(lines, peekLines...)
 		}
 	}
 
 	if footerRows > 0 {
-		lines = append(lines, m.renderFooterLine(cursor))
+		lines = append(lines, m.renderFooterLine(cursor, focusedScroll, focusedTotalRows, listBudget))
 	}
 
-	if len(lines) > m.state.height {
-		lines = lines[:m.state.height]
+	if len(lines) > maxRows {
+		lines = lines[:maxRows]
 	}
 
 	v := tea.NewView(strings.Join(lines, "\n"))
@@ -390,27 +419,27 @@ func (m Model) syncInputLayoutWithValue(val string, pos int) {
 func (m Model) handleNavigationKey(msg tea.KeyPressMsg) bool {
 	keys := m.deps.keys
 	total := len(m.state.matches)
-	listBudget := m.listHeightBudget(m.footerRowCount())
+	baseBudget, maxBudget := m.listHeightBudgets(m.footerRowCount())
 	heightOf := m.heightFunc(m.contentWidth())
 
 	switch {
 	case key.Matches(msg, keys.down):
-		m.state.vp.MoveDown(total, listBudget, heightOf)
+		m.state.vp.MoveDown(total, baseBudget, maxBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.up):
-		m.state.vp.MoveUp(total, listBudget, heightOf)
+		m.state.vp.MoveUp(total, baseBudget, maxBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.pageDown):
-		m.state.vp.PageDown(total, listBudget, heightOf)
+		m.state.vp.PageDown(total, baseBudget, maxBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.pageUp):
-		m.state.vp.PageUp(total, listBudget, heightOf)
+		m.state.vp.PageUp(total, baseBudget, maxBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.home):
-		m.state.vp.Home(total, listBudget, heightOf)
+		m.state.vp.Home(total, baseBudget, maxBudget, heightOf)
 		return true
 	case key.Matches(msg, keys.end):
-		m.state.vp.End(total, listBudget, heightOf)
+		m.state.vp.End(total, baseBudget, maxBudget, heightOf)
 		return true
 	default:
 		return false
@@ -436,10 +465,11 @@ func (m Model) refilter() {
 }
 
 func (m Model) reconcileViewport() {
-	listBudget := m.listHeightBudget(m.footerRowCount())
+	baseBudget, maxBudget := m.listHeightBudgets(m.footerRowCount())
 	m.state.vp.Reconcile(
 		len(m.state.matches),
-		listBudget,
+		baseBudget,
+		maxBudget,
 		m.heightFunc(m.contentWidth()),
 	)
 }
@@ -452,25 +482,54 @@ func (m Model) cancelText() string {
 	return cur
 }
 
-func (m Model) renderedInputRowCount() int {
-	if len(m.state.prefixLines) == 0 {
-		return 1
-	}
-	maxInputRows := max(1, m.state.height/2)
-	return min(len(m.state.prefixLines)+1, maxInputRows)
-}
-
-func (m Model) footerRowCount() int {
-	avail := max(1, m.state.height-m.renderedInputRowCount())
-	if len(m.state.matches) == 0 || m.state.height <= minFooterHeight || m.deps.limit <= minFooterListRows || avail-1 <= minFooterListRows {
+// topReserveRows preserves the row immediately above line 0 of the input prompt
+// in inline mode (e.g. the upper line of a two-line theme prompt or prior shell
+// output) whenever the terminal has at least 3 rows.
+func (m Model) topReserveRows() int {
+	if m.deps.altScreen || m.state.height < 3 {
 		return 0
 	}
 	return 1
 }
 
-func (m Model) listHeightBudget(footerRows int) int {
-	avail := max(1, m.state.height-m.renderedInputRowCount())
-	return max(1, min(m.deps.limit, avail-footerRows))
+func (m Model) maxWidgetRows() int {
+	return max(1, m.state.height-m.topReserveRows())
+}
+
+func (m Model) renderedInputRowCount() int {
+	if len(m.state.prefixLines) == 0 {
+		return 1
+	}
+	maxInputRows := max(1, m.maxWidgetRows()/2)
+	return min(len(m.state.prefixLines)+1, maxInputRows)
+}
+
+func (m Model) footerRowCount() int {
+	avail := max(0, m.maxWidgetRows()-m.renderedInputRowCount())
+	if len(m.state.matches) == 0 || m.deps.limit <= minFooterListRows || avail < 2 {
+		return 0
+	}
+	return 1
+}
+
+// listHeightBudgets returns the initial candidate row budget (baseBudget) and
+// the maximum auto-expand row budget (maxBudget). For tall terminals
+// (height >= limit+2), auto-expand caps at floor(2/3 * height) bounded by the
+// remaining rows below input and above footer. For short terminals, it uses the
+// remaining rows while preserving topReserve + input + footer (when space fits).
+func (m Model) listHeightBudgets(footerRows int) (baseBudget, maxBudget int) {
+	avail := max(0, m.maxWidgetRows()-m.renderedInputRowCount())
+	maxListRows := max(1, avail-footerRows)
+	baseBudget = min(m.deps.limit, maxListRows)
+
+	var expandCap int
+	if m.state.height < m.deps.limit+2 {
+		expandCap = maxListRows
+	} else {
+		expandCap = min((m.state.height*2)/3, maxListRows)
+	}
+	maxBudget = max(baseBudget, expandCap)
+	return baseBudget, maxBudget
 }
 
 func (m Model) contentWidth() int {
@@ -492,7 +551,7 @@ func (m Model) renderInputLines() (lines []string, cursorY int) {
 		return []string{m.renderActiveInputLine()}, 0
 	}
 
-	maxInputRows := max(1, m.state.height/2)
+	maxInputRows := max(1, m.maxWidgetRows()/2)
 	visiblePrefix := min(len(m.state.prefixLines), maxInputRows-1)
 	startIdx := len(m.state.prefixLines) - visiblePrefix
 
@@ -525,9 +584,9 @@ func (m Model) renderActiveInputLine() string {
 func (m Model) renderNoMatchesLine(contentWidth int) string {
 	text := ansi.Truncate(noMatchesText, contentWidth, "…")
 	if m.deps.colorEnabled {
-		return gutterUnfocusedText + m.deps.styles.dim.Render(text)
+		return gutterBlankText + m.deps.styles.dim.Render(text)
 	}
-	return gutterUnfocusedText + text
+	return gutterBlankText + text
 }
 
 func (m Model) renderCandidateLines(
@@ -536,6 +595,7 @@ func (m Model) renderCandidateLines(
 	focused bool,
 	contentWidth int,
 	maxRows int,
+	itemScroll int,
 ) []string {
 	displayText := highlight.SanitizeDisplay(match.Command)
 
@@ -553,30 +613,76 @@ func (m Model) renderCandidateLines(
 	}
 
 	wrapped := wrapStyledLines(styled, contentWidth, m.deps.colorEnabled)
-	if len(wrapped) > maxRows {
-		hidden := len(wrapped) - maxRows
-		wrapped = wrapped[:maxRows]
-		wrapped[maxRows-1] = m.appendTruncationSuffix(wrapped[maxRows-1], hidden, contentWidth)
-	}
+	totalRows := len(wrapped)
+	maxRows = max(1, maxRows)
 
-	gutter := gutterUnfocusedText
-	if focused {
-		if m.deps.colorEnabled {
-			gutter = m.deps.styles.gutterFocus.Render(gutterFocusedText)
+	start := 0
+	if focused && totalRows > maxRows {
+		start = min(max(0, itemScroll), totalRows-maxRows)
+	}
+	end := min(totalRows, start+maxRows)
+	visible := wrapped[start:end]
+	hiddenTop := start
+	hiddenBottom := totalRows - end
+
+	body := make([]string, len(visible))
+	for i, row := range visible {
+		if row.isSoftWrap {
+			body[i] = hangWrapIndent + row.text
 		} else {
-			gutter = gutterFocusedText
+			body[i] = row.text
 		}
 	}
 
-	out := make([]string, len(wrapped))
-	for i, line := range wrapped {
+	if len(body) == 1 && hiddenTop > 0 && hiddenBottom > 0 {
+		body[0] = m.appendLineSuffix(body[0], fmt.Sprintf("↑+%d … (+%d)", hiddenTop, hiddenBottom), contentWidth)
+	} else {
+		if hiddenTop > 0 {
+			body[0] = m.appendLineSuffix(body[0], fmt.Sprintf("↑ (+%d lines)", hiddenTop), contentWidth)
+		}
+		if hiddenBottom > 0 {
+			body[len(body)-1] = m.appendLineSuffix(body[len(body)-1], fmt.Sprintf("… (+%d lines)", hiddenBottom), contentWidth)
+		}
+	}
+
+	out := make([]string, len(body))
+	for i, line := range body {
+		gutter := m.gutterForRow(focused, i, len(body), totalRows, hiddenTop, hiddenBottom)
 		out[i] = gutter + line
 	}
 	return out
 }
 
-func (m Model) appendTruncationSuffix(lastLine string, hiddenLines, contentWidth int) string {
-	suffixPlain := fmt.Sprintf("… (+%d lines)", hiddenLines)
+func (m Model) gutterForRow(
+	focused bool,
+	rowIdx, visibleCount, totalRows, hiddenTop, hiddenBottom int,
+) string {
+	if focused {
+		if m.deps.colorEnabled {
+			return m.deps.styles.gutterFocus.Render(gutterFocusedText)
+		}
+		return gutterFocusedText
+	}
+
+	var raw string
+	switch {
+	case totalRows <= 1:
+		raw = gutterUnfocusedText
+	case rowIdx == 0 && hiddenTop == 0:
+		raw = gutterRailStart
+	case rowIdx == visibleCount-1 && hiddenBottom == 0:
+		raw = gutterRailEnd
+	default:
+		raw = gutterRailMid
+	}
+
+	if m.deps.colorEnabled {
+		return m.deps.styles.dim.Render(raw)
+	}
+	return raw
+}
+
+func (m Model) appendLineSuffix(line, suffixPlain string, contentWidth int) string {
 	suffixWidth := ansi.StringWidth(suffixPlain)
 	suffixStyled := suffixPlain
 	if m.deps.colorEnabled {
@@ -588,7 +694,7 @@ func (m Model) appendTruncationSuffix(lastLine string, hiddenLines, contentWidth
 		return ansi.Truncate(suffixStyled, contentWidth, "…")
 	}
 
-	prefix := lastLine
+	prefix := line
 	if ansi.StringWidth(prefix) > avail {
 		prefix = ansi.Truncate(prefix, avail, "")
 	}
@@ -598,7 +704,7 @@ func (m Model) appendTruncationSuffix(lastLine string, hiddenLines, contentWidth
 	return prefix + suffixStyled
 }
 
-func (m Model) renderFooterLine(cursor int) string {
+func (m Model) renderFooterLine(cursor, focusedScroll, focusedTotalRows, listBudget int) string {
 	matched := len(m.state.matches)
 	total := len(m.deps.entries)
 	pos := cursor + 1
@@ -606,6 +712,11 @@ func (m Model) renderFooterLine(cursor int) string {
 	left := fmt.Sprintf("  %d/%d", pos, matched)
 	if total > matched {
 		left = fmt.Sprintf("  %d/%d · %d", pos, matched, total)
+	}
+	if focusedTotalRows > listBudget && listBudget > 0 {
+		startLine := focusedScroll + 1
+		endLine := min(focusedTotalRows, focusedScroll+listBudget)
+		left = fmt.Sprintf("%s · L%d-%d/%d", left, startLine, endLine, focusedTotalRows)
 	}
 
 	line := left
@@ -645,36 +756,54 @@ func wrappedLineCount(displayText string, contentWidth int) int {
 	return max(1, total)
 }
 
-func wrapStyledLines(styled string, contentWidth int, withANSI bool) []string {
+func wrapStyledLines(styled string, contentWidth int, withANSI bool) []wrappedRow {
 	if styled == "" {
-		return []string{""}
+		return []wrappedRow{{text: ""}}
 	}
-	var out []string
+	var out []wrappedRow
 	for logicalLine := range strings.SplitSeq(styled, "\n") {
 		out = append(out, wrapLogicalLine(logicalLine, contentWidth, withANSI)...)
 	}
 	if len(out) == 0 {
-		return []string{""}
+		return []wrappedRow{{text: ""}}
 	}
 	return out
 }
 
-func wrapLogicalLine(logicalLine string, contentWidth int, withANSI bool) []string {
+func wrapLogicalLine(logicalLine string, contentWidth int, withANSI bool) []wrappedRow {
 	if logicalLine == "" {
-		return []string{""}
+		return []wrappedRow{{text: ""}}
 	}
 
-	wrapped := applyWrapStyle(ansi.Wrap(logicalLine, contentWidth, ""), withANSI)
+	wrapWidth := contentWidth
+	useHang := contentWidth >= minHangWrapWidth && ansi.StringWidth(logicalLine) > contentWidth
+	if useHang {
+		wrapWidth = contentWidth - len(hangWrapIndent)
+	}
+
+	parts := wrapAtWidth(logicalLine, wrapWidth, withANSI)
+	rows := make([]wrappedRow, len(parts))
+	for i, part := range parts {
+		rows[i] = wrappedRow{
+			text:       part,
+			isSoftWrap: useHang && i > 0,
+		}
+	}
+	return rows
+}
+
+func wrapAtWidth(logicalLine string, width int, withANSI bool) []string {
+	wrapped := applyWrapStyle(ansi.Wrap(logicalLine, width, ""), withANSI)
 	parts := strings.Split(wrapped, "\n")
 	if len(parts) <= 1 || !isBlankVisible(parts[0], withANSI) || isBlankVisible(logicalLine, withANSI) {
 		return parts
 	}
 
 	// ansi.Wrap inserts a leading empty line when a logical line begins with
-	// indentation followed by a token wider than (contentWidth - leadingSpaces).
+	// indentation followed by a token wider than (width - leadingSpaces).
 	// Retry with Hardwrap to preserve leading indentation; if indentation alone
 	// fills the first row, strip the phantom empty line(s) from ansi.Wrap.
-	hard := applyWrapStyle(ansi.Hardwrap(logicalLine, contentWidth, true), withANSI)
+	hard := applyWrapStyle(ansi.Hardwrap(logicalLine, width, true), withANSI)
 	hardParts := strings.Split(hard, "\n")
 	if len(hardParts) > 0 && !isBlankVisible(hardParts[0], withANSI) {
 		return hardParts

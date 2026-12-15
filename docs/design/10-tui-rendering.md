@@ -139,24 +139,46 @@ enters the bottom of the viewport.
 
 ### State & Height Definitions
 
-State tuple: `(cursor, offset)` bounded strictly by row budget `H_list` (no
-redundant item-count cap).
+State tuple: `(cursor, offset, itemScroll, expandedHeight)` bounded strictly by
+row budget `H_list` (no redundant item-count cap).
 
 Given `inputRows = renderedInputRowCount()`, `avail = max(1, termHeight - inputRows)`,
-row cap `limit` (from `--limit` / `ZSHIREKI_LIMIT`, default `15`), available
-candidate list height `H_list = max(1, min(limit, avail - footerRows))` (in
-terminal rows), and text content width `contentWidth = max(1, termWidth - 2)`:
+base row cap `limit` (from `--limit` / `ZSHIREKI_LIMIT`, default `15`),
+auto-expand ceiling `expandCap = floor(2/3 * termHeight)`, available candidate
+list height `H_list` (in terminal rows), and text content width
+`contentWidth = max(1, termWidth - 2)`:
 (Non-positive terminal dimensions fall back to `80x24`; positive dimensions
 clamp only at `1` so tiny terminals never overflow.)
 
+- **Auto-expand & sticky height**:
+  - `H_list` starts at `max(1, min(limit, avail - footerRows))`.
+  - When the focused candidate's `rawHeight(cursor)` exceeds the current
+    `H_list`, the viewport expands up to
+    `min(max(limit, expandCap), avail - footerRows)` (bounded by `floor(2/3 * termHeight)`
+    and short-terminal cursor + 1-above + footer budget).
+  - The expanded height is retained as **sticky** state for the remainder of
+    the session so stepping away from a tall command does not cause vertical
+    reflow jitter; receiving `tea.WindowSizeMsg` resets and recomputes the
+    sticky height for the new terminal geometry.
 - `rawHeight(i)`: total rendered rows for candidate `i` after splitting on
-  `\n` and wrapping each explicit line to `contentWidth`.
+  `\n` and wrapping each explicit line (with soft-wrap hanging indent on
+  continuation rows) to `contentWidth`.
 - `effHeight(i) = min(rawHeight(i), H_list)`: clamped display height of
   candidate `i`.
-  - If `rawHeight(i) > H_list`, render `H_list` rows with the final visible
-    row fitted to end with `… (+N lines)` (`N = rawHeight(i) - H_list` hidden
-    rows).
+  - If `rawHeight(i) > H_list`, the focused candidate renders an `H_list`-row
+    window starting at `itemScroll` (`0 <= itemScroll <= rawHeight(i) - H_list`)
+    with directional truncation indicators (`… (+N lines)`).
   - Confirming (`Enter`/`Tab`) still emits the full un-truncated raw command.
+- **Intra-item scrolling (`Up`/`Down`/`PageUp`/`PageDown`)**:
+  - When `rawHeight(cursor) > H_list`:
+    - `Down` / `Ctrl+N` / `Ctrl+R` increments `itemScroll` while
+      `itemScroll < rawHeight(cursor) - H_list`, and moves to `cursor + 1`
+      (resetting `itemScroll = 0`) once at the bottom of the item.
+    - `Up` / `Ctrl+P` / `Ctrl+S` decrements `itemScroll` while `itemScroll > 0`,
+      and moves to `cursor - 1` once at the top of the item (landing at the
+      bottom slice if the previous item is also oversized).
+    - `PageDown` / `PageUp` advance/retreat `itemScroll` by a viewport page
+      within the oversized item before transitioning to the adjacent page.
 - `fullEnd(offset)`: the exclusive index `end` (`offset < end <= len`)
   maximizing the count of complete items starting at `offset` such that
   `sum_{i=offset}^{end-1} effHeight(i) <= H_list`.
@@ -241,9 +263,10 @@ overridable via `ZSHIREKI_LIMIT`):
    - `limit <= 4`, or
    - `avail - 1 <= 4` (available candidate rows with a footer would be `<= 4`).
    Otherwise reserve `1` row for the dim footer (`footerRows = 1`).
-3. Candidate list row budget is `H_list = max(1, min(limit, avail - footerRows))`,
-   strictly capping rendered candidate rows (including wrapped and multiline
-   lines plus any tail-peek preview) to `<= limit`.
+3. Candidate list row budget starts at `max(1, min(limit, avail - footerRows))`,
+   auto-expands up to `floor(2/3 * termHeight)` (within `avail - footerRows`,
+   preserving the short-terminal cursor + 1-above + footer budget) when a
+   focused candidate exceeds `limit`, and stays sticky until a terminal resize.
 4. Format the 2-space indented left footer status as `<idx>/<matched>` (or
    `<idx>/<matched> · <totalHist>` when filtered), appending
    `^R/↓ next · ↵ insert · Esc keep` right-aligned only when `termWidth >= 64`
@@ -267,7 +290,7 @@ search query ──► match spans [(m, n)] ────────┼──►
                               ANSI-16 4-tier SGR emitter
                                               │
                                               ▼
-                            split '\n' -> lipgloss.Wrap -> gutter ('▎ ' / '  ')
+                            split '\n' -> lipgloss.Wrap -> gutter ('▎ ' / '· ' / '╭│╰')
 ```
 
 ### Embedded Lexer & Bounded LRU Cache
@@ -318,16 +341,21 @@ This runs in `O(|T| + |M|)` linear time with zero string duplication before
 rendering, never splits UTF-8 code points or ANSI escape sequences, and emits
 strictly **0 bytes of SGR** when `NO_COLOR` / `--no-color` is active.
 
-### Wrapping & Gutter Application
+### Wrapping, Hanging Indent & Structural Rail Gutters
 
 1. Split the styled/plain output into explicit lines on `\n`.
 2. Wrap each explicit line to `contentWidth = max(1, termWidth - 2)` using
    `ansi.Wrap` (plus `lipgloss.WrapWriter` SGR reset/reapply when color is
-   enabled), measuring wide CJK glyphs accurately. When a line starts with
+   enabled), measuring wide CJK glyphs accurately. Soft-wrapped continuation
+   rows receive a hanging indent so wrapped text stays visually distinct from
+   explicitly indented newlines or subsequent commands. When a line starts with
    indentation followed by a token wider than `contentWidth - leadingSpaces`
    (which causes `ansi.Wrap` to emit a phantom leading empty row), retry with
    `ansi.Hardwrap(..., preserveSpace=true)` to preserve indentation, or strip
    the phantom blank line if indentation alone fills row 1.
-3. Prepend the 2-column gutter to each resulting row: `"▎ "` across all visual
-   and explicit lines of the focused candidate, and `"  "` for unfocused
-   candidates.
+3. Prepend the 2-column structural gutter to each resulting row without adding
+   blank separator rows between commands:
+   - Focused candidate: `"▎ "` across all visual and explicit rows.
+   - Unfocused single-row candidate: `"· "` (dim item marker).
+   - Unfocused multiline/wrapped candidate: `"╭ "` on row 0, `"│ "` on middle
+     rows, and `"╰ "` on the final row.

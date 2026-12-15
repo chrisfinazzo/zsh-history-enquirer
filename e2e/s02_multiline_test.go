@@ -133,7 +133,11 @@ func TestS02_NarrowTerminalWrapAndSubmit(t *testing.T) {
 	openPicker(t, s)
 	s.Type("NARROW_ML_")
 	s.WaitFor("wrapped narrow multiline", defaultTimeout, func(sc harness.Screen) bool {
-		joined := strings.ReplaceAll(sc.FocusedText(), "\n", "")
+		parts := strings.Split(sc.FocusedText(), "\n")
+		for i := 1; i < len(parts); i++ {
+			parts[i] = strings.TrimPrefix(parts[i], "  ")
+		}
+		joined := strings.Join(parts, "")
 		return len(sc.FocusedRows()) >= 4 &&
 			strings.Contains(joined, "NARROW_ML_A_0123456789_ABCDEFGHIJKLMNO") &&
 			strings.Contains(joined, "NARROW_ML_B_0123456789_PQRSTUVWXYZ_END")
@@ -158,58 +162,91 @@ func TestS02_NarrowTerminalWrapAndSubmit(t *testing.T) {
 }
 
 func TestS02_ShortTerminalNoStickAndHiddenFooter(t *testing.T) {
-	s := harness.StartSession(t, harness.SessionOptions{
-		Rows:           10,
-		Cols:           80,
-		HistoryFixture: "multiline-stick.zsh_history",
+	t.Run("Height10PreservesTopRowAndShowsFooter", func(t *testing.T) {
+		s := harness.StartSession(t, harness.SessionOptions{
+			Rows:           10,
+			Cols:           80,
+			HistoryFixture: "multiline-stick.zsh_history",
+		})
+
+		runShellCommand(t, s, ` echo "TOP_GUARD_H10"`, "TOP_GUARD_H10")
+		before := s.Screen()
+		pRow := promptRowIndex(t, before, defaultPromptNeedle)
+
+		scr := openPicker(t, s)
+
+		// Height == 10 preserves at least 1 row above the input prompt AND shows the footer
+		// (1 top reserve + 1 prompt + 7 candidate rows + 1 footer = 10 rows).
+		if !scr.Contains("^R/↓") || !scr.Contains("1/8") {
+			t.Fatalf("expected footer visible at height 10, got:\n%s", scr.Dump())
+		}
+		gotPRow := pickerPromptRow(t, scr)
+		if gotPRow < 1 {
+			t.Fatalf("expected >= 1 row preserved above prompt at height 10, got pRow=%d:\n%s", gotPRow, scr.Dump())
+		}
+		if gotPRow == pRow && !scr.RowContains(pRow-1, "TOP_GUARD_H10") {
+			t.Fatalf("expected row above prompt to preserve TOP_GUARD_H10:\n%s", scr.Dump())
+		}
+
+		expectedOrder := []string{
+			"STICK_NEWEST_01",
+			"STICK_SHORT_02",
+			"STICK_TALL_03_L1",
+			"STICK_SHORT_04",
+			"STICK_TALL_05_L1",
+			"STICK_SHORT_06",
+			"STICK_TALL_07_L1",
+			"STICK_OLDEST_08",
+		}
+
+		if !strings.Contains(scr.FocusedText(), expectedOrder[0]) {
+			t.Fatalf("expected initial focus %q, got %q\n%s", expectedOrder[0], scr.FocusedText(), scr.Dump())
+		}
+
+		// Step downward through every alternating short and tall (4/5/6-line) item.
+		for i := 1; i < len(expectedOrder); i++ {
+			want := expectedOrder[i]
+			s.SendKey(harness.KeyDown)
+			scr = s.WaitFor(fmt.Sprintf("step down to %s", want), defaultTimeout, func(sc harness.Screen) bool {
+				return strings.Contains(sc.FocusedText(), want)
+			})
+			if !scr.Contains("^R/↓") {
+				t.Fatalf("footer disappeared unexpectedly at height 10 on step %d:\n%s", i, scr.Dump())
+			}
+		}
+
+		// Step upward back to the newest item to verify upward scrolling across tall items too.
+		for i := len(expectedOrder) - 2; i >= 0; i-- {
+			want := expectedOrder[i]
+			s.SendKey(harness.KeyUp)
+			s.WaitFor(fmt.Sprintf("step up to %s", want), defaultTimeout, func(sc harness.Screen) bool {
+				return strings.Contains(sc.FocusedText(), want)
+			})
+		}
+
+		s.SendKey(harness.KeyEsc)
+		after := waitPickerClosed(t, s)
+		assertRowsBelowBlank(t, after, promptRowIndex(t, after, defaultPromptNeedle))
 	})
 
-	scr := openPicker(t, s)
-
-	// Height == 10 must hide the entire footer to preserve candidate rows.
-	if scr.Contains("^R/↓") || scr.Contains("/8") {
-		t.Fatalf("expected footer hidden at height 10, got:\n%s", scr.Dump())
-	}
-
-	expectedOrder := []string{
-		"STICK_NEWEST_01",
-		"STICK_SHORT_02",
-		"STICK_TALL_03_L1",
-		"STICK_SHORT_04",
-		"STICK_TALL_05_L1",
-		"STICK_SHORT_06",
-		"STICK_TALL_07_L1",
-		"STICK_OLDEST_08",
-	}
-
-	if !strings.Contains(scr.FocusedText(), expectedOrder[0]) {
-		t.Fatalf("expected initial focus %q, got %q\n%s", expectedOrder[0], scr.FocusedText(), scr.Dump())
-	}
-
-	// Step downward through every alternating short and tall (4/5/6-line) item.
-	for i := 1; i < len(expectedOrder); i++ {
-		want := expectedOrder[i]
-		s.SendKey(harness.KeyDown)
-		scr = s.WaitFor(fmt.Sprintf("step down to %s", want), defaultTimeout, func(sc harness.Screen) bool {
-			return strings.Contains(sc.FocusedText(), want)
+	t.Run("Height3HidesFooterAndPreservesTopRow", func(t *testing.T) {
+		s := harness.StartSession(t, harness.SessionOptions{
+			Rows:           3,
+			Cols:           80,
+			HistoryFixture: "multiline-stick.zsh_history",
 		})
+
+		scr := openPicker(t, s)
 		if scr.Contains("^R/↓") || scr.Contains("/8") {
-			t.Fatalf("footer reappeared unexpectedly at height 10 on step %d:\n%s", i, scr.Dump())
+			t.Fatalf("expected footer hidden at height 3, got:\n%s", scr.Dump())
 		}
-	}
+		if len(scr.FocusedRows()) != 1 {
+			t.Fatalf("expected 1 focused candidate row at height 3, got %v:\n%s", scr.FocusedRows(), scr.Dump())
+		}
 
-	// Step upward back to the newest item to verify upward scrolling across tall items too.
-	for i := len(expectedOrder) - 2; i >= 0; i-- {
-		want := expectedOrder[i]
-		s.SendKey(harness.KeyUp)
-		s.WaitFor(fmt.Sprintf("step up to %s", want), defaultTimeout, func(sc harness.Screen) bool {
-			return strings.Contains(sc.FocusedText(), want)
-		})
-	}
-
-	s.SendKey(harness.KeyEsc)
-	after := waitPickerClosed(t, s)
-	assertRowsBelowBlank(t, after, promptRowIndex(t, after, defaultPromptNeedle))
+		s.SendKey(harness.KeyEsc)
+		waitPickerClosed(t, s)
+	})
 }
 
 func TestS02_Huge40LineTruncatedDisplayFullInsert(t *testing.T) {
@@ -224,16 +261,36 @@ func TestS02_Huge40LineTruncatedDisplayFullInsert(t *testing.T) {
 		t.Fatalf("expected AFTER_HUGE_CMD focused first, got %q\n%s", scr.FocusedText(), scr.Dump())
 	}
 
-	// Move down to the 40-line command. At height 16: 1 prompt + 1 footer -> 14 list rows -> +26 hidden lines.
+	// Move down to the 40-line command. At height 16: 1 top reserve + 1 prompt + 13 list + 1 footer -> +27 hidden lines.
 	s.SendKey(harness.KeyDown)
 	scr = s.WaitFor("truncated 40-line display", defaultTimeout, func(sc harness.Screen) bool {
 		txt := sc.FocusedText()
-		return strings.Contains(txt, "HUGE_LINE_01") && strings.Contains(txt, "… (+26 lines)")
+		return strings.Contains(txt, "HUGE_LINE_01") && strings.Contains(txt, "… (+27 lines)") && sc.Contains("L1-13/40")
 	})
 
 	if scr.Contains("HUGE_LINE_40") {
 		t.Fatalf("expected line 40 hidden behind truncation suffix on 16-row terminal:\n%s", scr.Dump())
 	}
+
+	// Intra-item Down scrolls 1 line inside the 40-line command without switching candidates.
+	s.SendKey(harness.KeyDown)
+	s.WaitFor("intra-item Down scroll inside 40-line command", defaultTimeout, func(sc harness.Screen) bool {
+		txt := sc.FocusedText()
+		return strings.Contains(txt, "↑ (+1 lines)") && strings.Contains(txt, "… (+26 lines)") && sc.Contains("L2-14/40")
+	})
+
+	// Intra-item PageDown scrolls through the remaining lines until HUGE_LINE_40 is visible.
+	for range 4 {
+		if s.Screen().Contains("HUGE_LINE_40") {
+			break
+		}
+		s.SendKey(harness.KeyPageDown)
+		s.WaitQuiescent(60*time.Millisecond, 1000*time.Millisecond)
+	}
+	scr = s.WaitFor("intra-item PageDown reached HUGE_LINE_40", defaultTimeout, func(sc harness.Screen) bool {
+		txt := sc.FocusedText()
+		return strings.Contains(txt, "HUGE_LINE_40") && strings.Contains(txt, "↑ (+27 lines)") && !strings.Contains(txt, "… (+")
+	})
 
 	// Confirm via Enter -> ZLE BUFFER must receive ALL 40 lines completely untruncated.
 	// Note: 40 lines exceed the 16-row terminal so Zsh scrolls prompt off-screen and shows

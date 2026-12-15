@@ -15,9 +15,9 @@ or scrolled into an alternate buffer.
 ```text
 zshireki ~/workspace ❯ docker compose up█
 ▎ docker compose up -d --build
-  docker compose logs -f api
-  docker compose down \
-    --remove-orphans
+· docker compose logs -f api
+╭ docker compose down \
+╰   --remove-orphans
   1/3 · 4821                         ^R/↓ next · ↵ insert · Esc keep
 ```
 
@@ -46,26 +46,54 @@ zshireki ~/workspace ❯ docker compose up█
 ### 2. Candidate List (`1..H_list` Lines)
 
 - Positioned immediately beneath the input area with zero blank separator row.
-- Maximum visible **candidate row height** is bounded by
-  `H_list = max(1, min(limit, avail - footerRows))`, where `limit` comes from
-  `--limit` / `ZSHIREKI_LIMIT` (default `15` terminal rows, counting wrapped
-  and explicit multiline rows) and `avail = max(1, termHeight - inputRows)`.
-- **Focus gutter** (2 columns):
-  - Focused candidate: `"▎ "` on its first line and continuing `"▎ "` across all
-    wrapped and explicit multiline lines of that candidate.
-  - Unfocused candidates: `"  "` (two spaces).
-- **Long, multiline & tail-peek visibility**:
-  - Commands wrap naturally to `max(1, termWidth - 2)` display cells without
-    silent horizontal clipping or phantom leading blank lines on indented tokens.
-  - If a single candidate's rendered height exceeds `H_list`, its display is
-    clamped to `H_list` rows with a truncation suffix `… (+N lines)` on the
-    last visible line.
+- **Auto-expanding & sticky height budget**:
+  - Base visible candidate height starts at `min(limit, maxCap)` where `limit`
+    comes from `--limit` / `ZSHIREKI_LIMIT` (default `15` terminal rows,
+    counting wrapped and explicit multiline rows) and `avail = max(1, termHeight - inputRows)`.
+  - When a focused candidate exceeds the base `limit`, the viewport
+    **auto-expands** up to `floor(2/3 * H)` (bounded by `avail - footerRows`)
+    so tall multiline commands display without unnecessary truncation.
+  - Once expanded during a session, the expanded viewport height stays
+    **sticky** (preventing vertical jitter as focus moves across entries)
+    until a terminal resize (`SIGWINCH`) recalculates the budget.
+  - **Short-terminal budget**: on short terminals where space is tight, the
+    layout reserves budget for the active input cursor row, at least one row
+    of context above the widget (`1-above`), and the footer budget (hiding the
+    footer when height drops below the threshold) so scrollback and the active
+    candidate remain readable without pushing prior output off-screen.
+- **Structural command boundaries (zero blank separator lines)**:
+  - Commands are separated purely via a 2-column left gutter—never by blank
+    separator rows—keeping candidate density high while making item boundaries
+    unmistakable:
+    - **Focused single-row item**: `"▎ "` on its line.
+    - **Focused multiline/wrapped item**: `"▎ "` along all rendered rows of the
+      focused command.
+    - **Unfocused single-row item**: `"· "` (dim dot marker) indicating a
+      distinct command start.
+    - **Unfocused multiline/wrapped item**: rounded vertical rail (`"╭ "` on
+      the first row, `"│ "` on middle rows, `"╰ "` on the final row) binding
+      every row of a multiline command visually together.
+  - **Soft-wrap hanging indent**: when a single logical line soft-wraps across
+    multiple terminal rows, continuation rows apply a subtle hanging indent so
+    wrapped lines are visually distinct from new logical lines or new commands.
+- **Long, multiline, intra-item scroll & tail-peek visibility**:
+  - Commands wrap naturally to the available content width without silent
+    horizontal clipping or phantom leading blank lines on indented tokens.
+  - When a single focused candidate's rendered height still exceeds `H_list`,
+    its display shows a `H_list`-row slice with directional truncation
+    indicators (`… (+N lines)`) and supports **intra-item scrolling** via
+    `Up` / `Down` / `PageUp` / `PageDown`:
+    - `Down` / `PageDown` scroll downward within the focused oversized command
+      first and advance to the next match once the bottom of the command is
+      reached.
+    - `Up` / `PageUp` scroll upward within the focused oversized command first
+      and move to the previous match once the top of the command is reached.
   - When a full candidate window stops before a taller upcoming entry and at
     least `2` rows remain in `H_list`, that next entry is rendered as an
     unfocused truncated preview (**tail peek**) ending with `… (+K lines)` so
     no blank gap appears before multiline commands.
-  - Confirming a truncated candidate (`Enter` / `Tab` / `Ctrl+J`) MUST still
-    output the **complete, un-truncated raw command**.
+  - Confirming a truncated or partially scrolled candidate (`Enter` / `Tab` /
+    `Ctrl+J`) MUST still output the **complete, un-truncated raw command**.
 
 ### 3. Adaptive Dim Footer (0 or 1 Line)
 
@@ -87,10 +115,10 @@ zshireki ~/workspace ❯ docker compose up█
 
 | Keys | Action |
 | --- | --- |
-| `Down`, `Ctrl+N`, `Ctrl+R` | Move focus down to next older match |
-| `Up`, `Ctrl+P`, `Ctrl+S` | Move focus up to next newer match |
-| `PageDown` | Scroll down by one viewport page |
-| `PageUp` | Scroll up by one viewport page |
+| `Down`, `Ctrl+N`, `Ctrl+R` | Scroll down inside an oversized focused candidate, or move focus down to next older match |
+| `Up`, `Ctrl+P`, `Ctrl+S` | Scroll up inside an oversized focused candidate, or move focus up to next newer match |
+| `PageDown` | Page down within an oversized focused candidate, or scroll down by one viewport page |
+| `PageUp` | Page up within an oversized focused candidate, or scroll up by one viewport page |
 | `Home` | Jump focus to newest match (index `0`) |
 | `End` | Jump focus to oldest match (index `len - 1`) |
 

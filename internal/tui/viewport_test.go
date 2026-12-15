@@ -10,62 +10,139 @@ func TestViewportEmpty(t *testing.T) {
 	t.Parallel()
 
 	var vp Viewport
-	c, o, e := vp.Reconcile(0, 15, nil)
+	c, o, e := vp.Reconcile(0, 15, 20, nil)
 	if c != 0 || o != 0 || e != 0 {
 		t.Fatalf("Reconcile(0) = (%d, %d, %d), want (0, 0, 0)", c, o, e)
 	}
 
-	c, o, e = vp.MoveDown(0, 15, nil)
+	c, o, e = vp.MoveDown(0, 15, 20, nil)
 	if c != 0 || o != 0 || e != 0 {
 		t.Fatalf("MoveDown(0) = (%d, %d, %d), want (0, 0, 0)", c, o, e)
 	}
 
-	c, o, e = vp.PageDown(0, 15, nil)
+	c, o, e = vp.PageDown(0, 15, 20, nil)
 	if c != 0 || o != 0 || e != 0 {
 		t.Fatalf("PageDown(0) = (%d, %d, %d), want (0, 0, 0)", c, o, e)
 	}
 
-	c, o, e = vp.End(0, 15, nil)
+	c, o, e = vp.End(0, 15, 20, nil)
 	if c != 0 || o != 0 || e != 0 {
 		t.Fatalf("End(0) = (%d, %d, %d), want (0, 0, 0)", c, o, e)
 	}
 }
 
-func TestViewportOversizedItemNeverStalls(t *testing.T) {
+func TestViewportOversizedItemScrollsThenAdvances(t *testing.T) {
 	t.Parallel()
 
-	// 30-row items inside an 8-row viewport must never stall MoveDown or PageDown.
-	heights := []int{1, 30, 1, 30, 30, 2}
+	// Item 1 has 12 rows inside a fixed 8-row budget -> 4 intra-item scroll steps
+	// (ItemScroll: 0 -> 1 -> 2 -> 3 -> 4), then the next MoveDown advances to item 2.
+	heights := []int{1, 12, 1}
 	heightOf := func(i int) int { return heights[i] }
 
 	var vp Viewport
 	const budget = 8
 
-	c, o, e := vp.Reconcile(len(heights), budget, heightOf)
-	assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+	c, o, e := vp.Reconcile(len(heights), budget, budget, heightOf)
+	assertViewportInvariants(t, len(heights), budget, budget, &vp, heightOf, c, o, e)
 
-	for want := 1; want < len(heights); want++ {
-		c, o, e = vp.MoveDown(len(heights), budget, heightOf)
-		if c != want {
-			t.Fatalf("step %d: cursor = %d, want %d", want, c, want)
+	// Move from item 0 to item 1 (lands at top: ItemScroll == 0).
+	c, o, e = vp.MoveDown(len(heights), budget, budget, heightOf)
+	if c != 1 || vp.ItemScroll != 0 {
+		t.Fatalf("enter oversized item: cursor=%d scroll=%d, want (1, 0)", c, vp.ItemScroll)
+	}
+	assertViewportInvariants(t, len(heights), budget, budget, &vp, heightOf, c, o, e)
+
+	// Scroll line-by-line to the bottom of item 1 (scroll 1..4).
+	for wantScroll := 1; wantScroll <= 4; wantScroll++ {
+		c, o, e = vp.MoveDown(len(heights), budget, budget, heightOf)
+		if c != 1 || vp.ItemScroll != wantScroll {
+			t.Fatalf("intra-item MoveDown: cursor=%d scroll=%d, want (1, %d)", c, vp.ItemScroll, wantScroll)
 		}
-		assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+		assertViewportInvariants(t, len(heights), budget, budget, &vp, heightOf, c, o, e)
 	}
 
-	// Extra MoveDown at bottom stays clamped at last item.
-	c, o, e = vp.MoveDown(len(heights), budget, heightOf)
-	if c != len(heights)-1 {
-		t.Fatalf("MoveDown at end: cursor = %d, want %d", c, len(heights)-1)
+	// One more MoveDown crosses into item 2 at line 0.
+	c, o, e = vp.MoveDown(len(heights), budget, budget, heightOf)
+	if c != 2 || vp.ItemScroll != 0 {
+		t.Fatalf("leave oversized item: cursor=%d scroll=%d, want (2, 0)", c, vp.ItemScroll)
 	}
-	assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+	assertViewportInvariants(t, len(heights), budget, budget, &vp, heightOf, c, o, e)
 
-	// Walk all the way back up.
-	for want := len(heights) - 2; want >= 0; want-- {
-		c, o, e = vp.MoveUp(len(heights), budget, heightOf)
-		if c != want {
-			t.Fatalf("up step: cursor = %d, want %d", c, want)
+	// Extra MoveDown at end stays clamped.
+	c, _, _ = vp.MoveDown(len(heights), budget, budget, heightOf)
+	if c != len(heights)-1 || vp.ItemScroll != 0 {
+		t.Fatalf("MoveDown at end: cursor=%d scroll=%d, want (2, 0)", c, vp.ItemScroll)
+	}
+
+	// MoveUp from item 2 enters item 1 at its bottom (ItemScroll == 4).
+	c, o, e = vp.MoveUp(len(heights), budget, budget, heightOf)
+	if c != 1 || vp.ItemScroll != 4 {
+		t.Fatalf("MoveUp into oversized item: cursor=%d scroll=%d, want (1, 4)", c, vp.ItemScroll)
+	}
+	assertViewportInvariants(t, len(heights), budget, budget, &vp, heightOf, c, o, e)
+
+	// Scroll back up to line 0.
+	for wantScroll := 3; wantScroll >= 0; wantScroll-- {
+		c, o, e = vp.MoveUp(len(heights), budget, budget, heightOf)
+		if c != 1 || vp.ItemScroll != wantScroll {
+			t.Fatalf("intra-item MoveUp: cursor=%d scroll=%d, want (1, %d)", c, vp.ItemScroll, wantScroll)
 		}
-		assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+		assertViewportInvariants(t, len(heights), budget, budget, &vp, heightOf, c, o, e)
+	}
+
+	// One more MoveUp crosses into item 0.
+	c, o, e = vp.MoveUp(len(heights), budget, budget, heightOf)
+	if c != 0 || vp.ItemScroll != 0 {
+		t.Fatalf("leave oversized item upward: cursor=%d scroll=%d, want (0, 0)", c, vp.ItemScroll)
+	}
+	assertViewportInvariants(t, len(heights), budget, budget, &vp, heightOf, c, o, e)
+}
+
+func TestViewportStickyAutoExpandAndResizeRecompute(t *testing.T) {
+	t.Parallel()
+
+	// Item 0: 2 rows, Item 1: 20 rows, Item 2..25: 1 row each.
+	heights := make([]int, 26)
+	heights[0] = 2
+	heights[1] = 20
+	for i := 2; i < len(heights); i++ {
+		heights[i] = 1
+	}
+	heightOf := func(i int) int { return heights[i] }
+
+	var vp Viewport
+	// Initial focus is item 0 (2 rows); unfocused item 1 (20 rows) must NOT trigger expansion.
+	c, o, e := vp.Reconcile(len(heights), 15, 20, heightOf)
+	if vp.ExpandedRows != 15 || c != 0 || o != 0 || e != 1 {
+		t.Fatalf("initial = (c=%d o=%d e=%d exp=%d), want (0, 0, 1, 15)", c, o, e, vp.ExpandedRows)
+	}
+
+	// Focus item 1 (20 rows): auto-expands up to maxBudget=20 and fits with 0 scroll.
+	c, o, e = vp.MoveDown(len(heights), 15, 20, heightOf)
+	if vp.ExpandedRows != 20 || c != 1 || vp.ItemScroll != 0 {
+		t.Fatalf("focus 20-row item = (c=%d scroll=%d exp=%d), want (1, 0, 20)", c, vp.ItemScroll, vp.ExpandedRows)
+	}
+	assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
+
+	// Move to 1-row item 2: ExpandedRows MUST stay sticky at 20 (shows 20 single-row items).
+	c, o, e = vp.MoveDown(len(heights), 15, 20, heightOf)
+	if vp.ExpandedRows != 20 || c != 2 || e-o != 20 {
+		t.Fatalf("sticky after shorter item = (c=%d o=%d e=%d exp=%d), want exp=20 windowLen=20", c, o, e, vp.ExpandedRows)
+	}
+	assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
+
+	// Reset (query change) preserves sticky ExpandedRows=20.
+	vp.Reset()
+	c, _, _ = vp.Reconcile(len(heights), 15, 20, heightOf)
+	if vp.ExpandedRows != 20 || c != 0 {
+		t.Fatalf("after Reset = (c=%d exp=%d), want (0, 20)", c, vp.ExpandedRows)
+	}
+
+	// ResetForResize recomputes ExpandedRows cleanly for the new terminal size.
+	vp.ResetForResize()
+	c, _, _ = vp.Reconcile(len(heights), 15, 24, heightOf)
+	if vp.ExpandedRows != 15 || c != 0 {
+		t.Fatalf("after ResetForResize on 2-row item = (c=%d exp=%d), want (0, 15)", c, vp.ExpandedRows)
 	}
 }
 
@@ -73,9 +150,9 @@ func TestViewportTailBackfillOnlyAtEnd(t *testing.T) {
 	t.Parallel()
 
 	// 5 single-line items, budget=4: jumping to End reaches tail (end==5),
-	// so Step 4 backfills offset to 1 filling all 4 rows ([1, 5)).
+	// so Step 5 backfills offset to 1 filling all 4 rows ([1, 5)).
 	var vp Viewport
-	c, o, e := vp.End(5, 4, func(int) int { return 1 })
+	c, o, e := vp.End(5, 4, 4, func(int) int { return 1 })
 	if c != 4 || o != 1 || e != 5 {
 		t.Fatalf("End backfill = (%d, %d, %d), want (4, 1, 5)", c, o, e)
 	}
@@ -85,7 +162,7 @@ func TestViewportTailBackfillOnlyAtEnd(t *testing.T) {
 	heights := []int{2, 2, 20, 1}
 	heightOf := func(i int) int { return heights[i] }
 	vp = Viewport{Cursor: 1, Offset: 1}
-	c, o, e = vp.Reconcile(len(heights), 15, heightOf)
+	c, o, e = vp.Reconcile(len(heights), 15, 15, heightOf)
 	if c != 1 || o != 1 || e != 2 {
 		t.Fatalf("mid-list slack = (%d, %d, %d), want (1, 1, 2) leaving slack for tail peek", c, o, e)
 	}
@@ -104,113 +181,115 @@ func TestViewportPageDownAndPageUpFullPages(t *testing.T) {
 		unitHeight := func(int) int { return 1 }
 
 		var vp Viewport
-		c, o, e := vp.Reconcile(total, budget, unitHeight)
+		c, o, e := vp.Reconcile(total, budget, budget, unitHeight)
 		if c != 0 || o != 0 || e != 15 {
 			t.Fatalf("initial = (%d, %d, %d), want (0, 0, 15)", c, o, e)
 		}
 
 		// First PageDown flips to [15, 30) with cursor at 15.
-		c, o, e = vp.PageDown(total, budget, unitHeight)
+		c, o, e = vp.PageDown(total, budget, budget, unitHeight)
 		if c != 15 || o != 15 || e != 30 {
 			t.Fatalf("PageDown #1 = (%d, %d, %d), want (15, 15, 30)", c, o, e)
 		}
-		assertViewportInvariants(t, total, budget, unitHeight, c, o, e)
+		assertViewportInvariants(t, total, budget, budget, &vp, unitHeight, c, o, e)
 
 		// Second PageDown moves to next page start 30, with tail backfill filling [23, 38).
-		c, o, e = vp.PageDown(total, budget, unitHeight)
+		c, o, e = vp.PageDown(total, budget, budget, unitHeight)
 		if c != 30 || o != 23 || e != 38 {
 			t.Fatalf("PageDown #2 = (%d, %d, %d), want (30, 23, 38)", c, o, e)
 		}
-		assertViewportInvariants(t, total, budget, unitHeight, c, o, e)
+		assertViewportInvariants(t, total, budget, budget, &vp, unitHeight, c, o, e)
 
 		// Third PageDown on final page lands on the oldest item 37.
-		c, o, e = vp.PageDown(total, budget, unitHeight)
+		c, o, e = vp.PageDown(total, budget, budget, unitHeight)
 		if c != 37 || o != 23 || e != 38 {
 			t.Fatalf("PageDown #3 = (%d, %d, %d), want (37, 23, 38)", c, o, e)
 		}
-		assertViewportInvariants(t, total, budget, unitHeight, c, o, e)
+		assertViewportInvariants(t, total, budget, budget, &vp, unitHeight, c, o, e)
 
 		// PageUp from [23, 38) flips a full page backward to [8, 23).
-		c, o, e = vp.PageUp(total, budget, unitHeight)
+		c, o, e = vp.PageUp(total, budget, budget, unitHeight)
 		if c != 8 || o != 8 || e != 23 {
 			t.Fatalf("PageUp #1 = (%d, %d, %d), want (8, 8, 23)", c, o, e)
 		}
-		assertViewportInvariants(t, total, budget, unitHeight, c, o, e)
+		assertViewportInvariants(t, total, budget, budget, &vp, unitHeight, c, o, e)
 
 		// Next PageUp flips back to top page [0, 15).
-		c, o, e = vp.PageUp(total, budget, unitHeight)
+		c, o, e = vp.PageUp(total, budget, budget, unitHeight)
 		if c != 0 || o != 0 || e != 15 {
 			t.Fatalf("PageUp #2 = (%d, %d, %d), want (0, 0, 15)", c, o, e)
 		}
-		assertViewportInvariants(t, total, budget, unitHeight, c, o, e)
-
-		// Symmetric round-trip from page 0 -> page 1 -> page 0.
-		c, o, e = vp.PageDown(total, budget, unitHeight)
-		if c != 15 || o != 15 || e != 30 {
-			t.Fatalf("roundtrip PageDown = (%d, %d, %d), want (15, 15, 30)", c, o, e)
-		}
-		c, o, e = vp.PageUp(total, budget, unitHeight)
-		if c != 0 || o != 0 || e != 15 {
-			t.Fatalf("roundtrip PageUp = (%d, %d, %d), want (0, 0, 15)", c, o, e)
-		}
+		assertViewportInvariants(t, total, budget, budget, &vp, unitHeight, c, o, e)
 	})
 
-	t.Run("mixed 5/10/15/20-row items never skip peeked tall entries", func(t *testing.T) {
+	t.Run("oversized item pages internally before switching items", func(t *testing.T) {
 		t.Parallel()
 
-		// Item 0: 2 rows, Item 1: 20 rows (peeked initially), Item 2: 5 rows,
-		// Item 3: 10 rows, Item 4: 15 rows, Item 5: 3 rows.
-		heights := []int{2, 20, 5, 10, 15, 3}
+		// Item 0: 2 rows, Item 1: 45 rows (exceeds maxBudget=20 -> maxScroll=25), Item 2: 3 rows.
+		heights := []int{2, 45, 3}
 		heightOf := func(i int) int { return heights[i] }
-		const budget = 15
 
 		var vp Viewport
-		c, o, e := vp.Reconcile(len(heights), budget, heightOf)
-		if c != 0 || o != 0 || e != 1 {
-			t.Fatalf("initial = (%d, %d, %d), want (0, 0, 1)", c, o, e)
+		c, _, _ := vp.Reconcile(len(heights), 15, 20, heightOf)
+		if c != 0 || vp.ExpandedRows != 15 {
+			t.Fatalf("initial = (c=%d exp=%d), want (0, 15)", c, vp.ExpandedRows)
 		}
 
-		// PageDown lands directly on item 1 (the tail-peeked 20-row entry).
-		c, o, e = vp.PageDown(len(heights), budget, heightOf)
-		if c != 1 || o != 1 || e != 2 {
-			t.Fatalf("PageDown #1 = (%d, %d, %d), want (1, 1, 2)", c, o, e)
+		// PageDown #1 lands on item 1 at line 0 and expands sticky budget to 20.
+		c, o, e := vp.PageDown(len(heights), 15, 20, heightOf)
+		if c != 1 || vp.ExpandedRows != 20 || vp.ItemScroll != 0 {
+			t.Fatalf("PageDown #1 = (c=%d exp=%d scroll=%d), want (1, 20, 0)", c, vp.ExpandedRows, vp.ItemScroll)
 		}
-		assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+		assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
 
-		// PageDown advances to items 2+3 (5 + 10 = 15 rows).
-		c, o, e = vp.PageDown(len(heights), budget, heightOf)
-		if c != 2 || o != 2 || e != 4 {
-			t.Fatalf("PageDown #2 = (%d, %d, %d), want (2, 2, 4)", c, o, e)
+		// PageDown #2 scrolls inside item 1 by step = 20-1 = 19.
+		c, o, e = vp.PageDown(len(heights), 15, 20, heightOf)
+		if c != 1 || vp.ItemScroll != 19 {
+			t.Fatalf("PageDown #2 = (c=%d scroll=%d), want (1, 19)", c, vp.ItemScroll)
 		}
-		assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+		assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
 
-		// PageDown advances to item 4 (15 rows).
-		c, o, e = vp.PageDown(len(heights), budget, heightOf)
-		if c != 4 || o != 4 || e != 5 {
-			t.Fatalf("PageDown #3 = (%d, %d, %d), want (4, 4, 5)", c, o, e)
+		// PageDown #3 scrolls to bottom of item 1 (maxScroll = 45-20 = 25).
+		c, o, e = vp.PageDown(len(heights), 15, 20, heightOf)
+		if c != 1 || vp.ItemScroll != 25 {
+			t.Fatalf("PageDown #3 = (c=%d scroll=%d), want (1, 25)", c, vp.ItemScroll)
 		}
-		assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+		assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
 
-		// PageDown advances to item 5 (tail, 3 rows; item 4 is 15 rows so cannot backfill).
-		c, o, e = vp.PageDown(len(heights), budget, heightOf)
-		if c != 5 || o != 5 || e != 6 {
-			t.Fatalf("PageDown #4 = (%d, %d, %d), want (5, 5, 6)", c, o, e)
+		// PageDown #4 switches to item 2 at scroll 0 (sticky budget remains 20).
+		c, o, e = vp.PageDown(len(heights), 15, 20, heightOf)
+		if c != 2 || vp.ItemScroll != 0 || vp.ExpandedRows != 20 {
+			t.Fatalf("PageDown #4 = (c=%d scroll=%d exp=%d), want (2, 0, 20)", c, vp.ItemScroll, vp.ExpandedRows)
 		}
-		assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+		assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
 
-		// PageUp steps back cleanly page by page: 4 -> 2 -> 1 -> 0.
-		for _, want := range []struct{ c, o, e int }{
-			{4, 4, 5},
-			{2, 2, 4},
-			{1, 1, 2},
-			{0, 0, 1},
-		} {
-			c, o, e = vp.PageUp(len(heights), budget, heightOf)
-			if c != want.c || o != want.o || e != want.e {
-				t.Fatalf("PageUp = (%d, %d, %d), want (%d, %d, %d)", c, o, e, want.c, want.o, want.e)
-			}
-			assertViewportInvariants(t, len(heights), budget, heightOf, c, o, e)
+		// PageUp #1 moves back into item 1 at its bottom (scroll 25).
+		c, o, e = vp.PageUp(len(heights), 15, 20, heightOf)
+		if c != 1 || vp.ItemScroll != 25 {
+			t.Fatalf("PageUp #1 = (c=%d scroll=%d), want (1, 25)", c, vp.ItemScroll)
 		}
+		assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
+
+		// PageUp #2 scrolls up by 19 -> scroll 6.
+		c, o, e = vp.PageUp(len(heights), 15, 20, heightOf)
+		if c != 1 || vp.ItemScroll != 6 {
+			t.Fatalf("PageUp #2 = (c=%d scroll=%d), want (1, 6)", c, vp.ItemScroll)
+		}
+		assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
+
+		// PageUp #3 clamps to top of item 1 (scroll 0).
+		c, o, e = vp.PageUp(len(heights), 15, 20, heightOf)
+		if c != 1 || vp.ItemScroll != 0 {
+			t.Fatalf("PageUp #3 = (c=%d scroll=%d), want (1, 0)", c, vp.ItemScroll)
+		}
+		assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
+
+		// PageUp #4 switches back to item 0 at scroll 0.
+		c, o, e = vp.PageUp(len(heights), 15, 20, heightOf)
+		if c != 0 || vp.ItemScroll != 0 {
+			t.Fatalf("PageUp #4 = (c=%d scroll=%d), want (0, 0)", c, vp.ItemScroll)
+		}
+		assertViewportInvariants(t, len(heights), 15, 20, &vp, heightOf, c, o, e)
 	})
 }
 
@@ -225,7 +304,7 @@ func TestViewportEndLargeHistoryBoundedCallbacks(t *testing.T) {
 	}
 
 	var vp Viewport
-	c, o, e := vp.End(total, 15, heightOf)
+	c, o, e := vp.End(total, 15, 20, heightOf)
 	if c != total-1 || o != total-15 || e != total {
 		t.Fatalf("End(%d) = (%d, %d, %d), want (%d, %d, %d)", total, c, o, e, total-1, total-15, total)
 	}
@@ -241,65 +320,58 @@ func TestViewportPropertyInvariants(t *testing.T) {
 		total := rapid.IntRange(0, 60).Draw(rt, "total")
 		heights := make([]int, total)
 		for i := range total {
-			// Include pathological 0, normal 1..4, and giant 10..40 heights.
-			heights[i] = rapid.IntRange(0, 40).Draw(rt, "height")
+			heights[i] = rapid.IntRange(0, 45).Draw(rt, "height")
 		}
 		heightOf := func(i int) int { return heights[i] }
 
 		var vp Viewport
-		steps := rapid.IntRange(1, 50).Draw(rt, "steps")
-		for range steps {
-			heightBudget := rapid.IntRange(0, 25).Draw(rt, "heightBudget")
-			op := rapid.IntRange(0, 6).Draw(rt, "op")
+		baseBudget := rapid.IntRange(1, 15).Draw(rt, "baseBudget")
+		maxBudget := rapid.IntRange(baseBudget, baseBudget+15).Draw(rt, "maxBudget")
 
-			prevCursor := vp.Cursor
+		steps := rapid.IntRange(1, 60).Draw(rt, "steps")
+		for range steps {
+			op := rapid.IntRange(0, 8).Draw(rt, "op")
+			prevExp := vp.ExpandedRows
+
 			var c, o, e int
 			switch op {
 			case 0:
-				c, o, e = vp.Reconcile(total, heightBudget, heightOf)
+				c, o, e = vp.Reconcile(total, baseBudget, maxBudget, heightOf)
 			case 1:
-				c, o, e = vp.MoveDown(total, heightBudget, heightOf)
-				if total > 0 && prevCursor >= 0 && prevCursor < total-1 && c != prevCursor+1 {
-					rt.Fatalf("MoveDown stalled: prev=%d got=%d total=%d", prevCursor, c, total)
-				}
+				c, o, e = vp.MoveDown(total, baseBudget, maxBudget, heightOf)
 			case 2:
-				c, o, e = vp.MoveUp(total, heightBudget, heightOf)
+				c, o, e = vp.MoveUp(total, baseBudget, maxBudget, heightOf)
 			case 3:
-				_, beforeOffset, beforeEnd := vp.Reconcile(total, heightBudget, heightOf)
-				c, o, e = vp.PageDown(total, heightBudget, heightOf)
-				if total > 0 && prevCursor >= 0 && prevCursor < total-1 && c <= prevCursor {
-					rt.Fatalf("PageDown failed to advance: prev=%d got=%d total=%d", prevCursor, c, total)
-				}
-				if total > 0 && beforeEnd < total {
-					if c != beforeEnd {
-						rt.Fatalf("PageDown cursor = %d, want next page start %d", c, beforeEnd)
-					}
-					if o <= beforeOffset && e < total {
-						rt.Fatalf("PageDown failed to shift page window: before=[%d,%d) after=[%d,%d)", beforeOffset, beforeEnd, o, e)
-					}
-				}
+				c, o, e = vp.PageDown(total, baseBudget, maxBudget, heightOf)
 			case 4:
-				_, beforeOffset, _ := vp.Reconcile(total, heightBudget, heightOf)
-				c, o, e = vp.PageUp(total, heightBudget, heightOf)
-				if total > 0 && prevCursor > 0 && prevCursor < total && c >= prevCursor {
-					rt.Fatalf("PageUp failed to move up: prev=%d got=%d total=%d", prevCursor, c, total)
-				}
-				if total > 0 && beforeOffset > 0 && o >= beforeOffset {
-					rt.Fatalf("PageUp failed to shift page offset upward: beforeOffset=%d afterOffset=%d", beforeOffset, o)
-				}
+				c, o, e = vp.PageUp(total, baseBudget, maxBudget, heightOf)
 			case 5:
-				c, o, e = vp.Home(total, heightBudget, heightOf)
-				if c != 0 || o != 0 {
-					rt.Fatalf("Home = (%d, %d, %d), want cursor=0 offset=0", c, o, e)
+				c, o, e = vp.Home(total, baseBudget, maxBudget, heightOf)
+				if c != 0 || o != 0 || vp.ItemScroll != 0 {
+					rt.Fatalf("Home = (%d, %d, %d, scroll=%d), want (0, 0, _, 0)", c, o, e, vp.ItemScroll)
 				}
 			case 6:
-				c, o, e = vp.End(total, heightBudget, heightOf)
-				if total > 0 && c != total-1 {
-					rt.Fatalf("End = (%d, %d, %d), want cursor=%d", c, o, e, total-1)
+				c, o, e = vp.End(total, baseBudget, maxBudget, heightOf)
+				if total > 0 && (c != total-1 || vp.ItemScroll != 0) {
+					rt.Fatalf("End = (%d, %d, %d, scroll=%d), want cursor=%d scroll=0", c, o, e, vp.ItemScroll, total-1)
 				}
+			case 7:
+				// Simulate query refilter: Reset must preserve sticky ExpandedRows.
+				vp.Reset()
+				c, o, e = vp.Reconcile(total, baseBudget, maxBudget, heightOf)
+			case 8:
+				// Simulate terminal resize: ResetForResize recomputes sticky ExpandedRows.
+				baseBudget = rapid.IntRange(1, 15).Draw(rt, "newBaseBudget")
+				maxBudget = rapid.IntRange(baseBudget, baseBudget+15).Draw(rt, "newMaxBudget")
+				vp.ResetForResize()
+				prevExp = 0
+				c, o, e = vp.Reconcile(total, baseBudget, maxBudget, heightOf)
 			}
 
-			assertViewportInvariants(rt, total, heightBudget, heightOf, c, o, e)
+			if prevExp > 0 && vp.ExpandedRows < prevExp {
+				rt.Fatalf("sticky ExpandedRows shrank without resize: prev=%d got=%d", prevExp, vp.ExpandedRows)
+			}
+			assertViewportInvariants(rt, total, baseBudget, maxBudget, &vp, heightOf, c, o, e)
 		}
 	})
 }
@@ -311,23 +383,35 @@ type testReporter interface {
 
 func assertViewportInvariants(
 	tb testReporter,
-	total, heightBudget int,
+	total, baseBudget, maxBudget int,
+	vp *Viewport,
 	heightOf func(idx int) int,
 	cursor, offset, end int,
 ) {
 	tb.Helper()
 
+	base := max(1, baseBudget)
+	capRows := max(base, maxBudget)
+	if vp.ExpandedRows < base || vp.ExpandedRows > capRows {
+		tb.Fatalf("ExpandedRows=%d out of [%d, %d]", vp.ExpandedRows, base, capRows)
+	}
+
 	if total <= 0 {
-		if cursor != 0 || offset != 0 || end != 0 {
-			tb.Fatalf("empty total=%d produced non-empty window (%d, %d, %d)", total, cursor, offset, end)
+		if cursor != 0 || offset != 0 || end != 0 || vp.ItemScroll != 0 {
+			tb.Fatalf("empty total=%d produced non-empty window (%d, %d, %d, scroll=%d)", total, cursor, offset, end, vp.ItemScroll)
 		}
 		return
 	}
 
-	budget := max(1, heightBudget)
-
+	budget := vp.ExpandedRows
 	if offset < 0 || offset > cursor || cursor >= end || end > total {
 		tb.Fatalf("broken window bounds: offset=%d cursor=%d end=%d total=%d", offset, cursor, end, total)
+	}
+
+	rawFocused := rawHeightOf(heightOf, cursor)
+	maxScroll := max(0, rawFocused-budget)
+	if vp.ItemScroll < 0 || vp.ItemScroll > maxScroll {
+		tb.Fatalf("ItemScroll=%d out of [0, %d] (raw=%d budget=%d)", vp.ItemScroll, maxScroll, rawFocused, budget)
 	}
 
 	rows := 0

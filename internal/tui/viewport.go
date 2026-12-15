@@ -1,11 +1,14 @@
 package tui
 
-// Viewport tracks the focused candidate index and visible slice bounds
-// [Offset, end) for a variable-height candidate list without mutating or
-// rotating the underlying slice.
+// Viewport tracks the focused candidate index, visible candidate slice bounds
+// [Offset, end), intra-item vertical scroll offset (ItemScroll), and sticky
+// expanded row budget (ExpandedRows) for a variable-height candidate list
+// without mutating or rotating the underlying slice.
 type Viewport struct {
-	Cursor int
-	Offset int
+	Cursor       int
+	Offset       int
+	ItemScroll   int
+	ExpandedRows int
 }
 
 // EffectiveHeight clamps a candidate's raw display row count to
@@ -16,35 +19,64 @@ func EffectiveHeight(rawHeight, heightBudget int) int {
 	return min(budget, max(1, rawHeight))
 }
 
-// Reset restores the viewport focus and scroll offset to the newest entry.
+// Reset restores focus and intra-item scroll to the newest entry on query
+// edits while preserving sticky ExpandedRows until the terminal resizes.
 func (v *Viewport) Reset() {
 	v.Cursor = 0
 	v.Offset = 0
+	v.ItemScroll = 0
 }
 
-// Reconcile normalizes Cursor and Offset against total candidates,
-// heightBudget (in terminal rows), and per-item height callback heightOf,
-// returning the reconciled (cursor, offset, end) bounds where [offset, end) is
-// the fully visible half-open window. When total <= 0, it returns (0, 0, 0).
-func (v *Viewport) Reconcile(total, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
-	budget := max(1, heightBudget)
+// ResetForResize clears sticky ExpandedRows so the next Reconcile recomputes
+// height cleanly for the new terminal dimensions while keeping Cursor/Offset/ItemScroll
+// to be clamped against the updated layout.
+func (v *Viewport) ResetForResize() {
+	v.ExpandedRows = 0
+}
+
+// ActiveBudget returns the effective candidate row budget for the current
+// sticky state clamped within [max(1, baseBudget), max(baseBudget, maxBudget)].
+func (v *Viewport) ActiveBudget(baseBudget, maxBudget int) int {
+	base := max(1, baseBudget)
+	capRows := max(base, maxBudget)
+	if v.ExpandedRows <= 0 {
+		return base
+	}
+	return min(capRows, max(base, v.ExpandedRows))
+}
+
+// Reconcile normalizes Cursor, ExpandedRows, ItemScroll, and Offset against
+// total candidates, [baseBudget, maxBudget], and per-item height callback
+// heightOf, returning the reconciled (cursor, offset, end) bounds where
+// [offset, end) is the fully visible half-open window. When total <= 0, it
+// returns (0, 0, 0) while keeping ExpandedRows clamped in [baseBudget, maxBudget].
+func (v *Viewport) Reconcile(total, baseBudget, maxBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
+	base := max(1, baseBudget)
+	capRows := max(base, maxBudget)
 
 	if total <= 0 {
 		v.Cursor = 0
 		v.Offset = 0
+		v.ItemScroll = 0
+		v.ExpandedRows = v.ActiveBudget(base, capRows)
 		return 0, 0, 0
 	}
 
+	// Step 1: clamp cursor into [0, total-1] and auto-expand sticky budget if
+	// the focused candidate exceeds the current budget (up to capRows).
+	v.Cursor = min(total-1, max(0, v.Cursor))
+	budget := v.budgetFor(v.Cursor, base, capRows, heightOf)
+	v.ExpandedRows = budget
+
+	// Step 2: clamp intra-item scroll against the focused candidate's raw height.
+	maxScroll := max(0, rawHeightOf(heightOf, v.Cursor)-budget)
+	v.ItemScroll = min(maxScroll, max(0, v.ItemScroll))
+
 	eff := effectiveHeightFunc(budget, heightOf)
 
-	// Step 1: clamp cursor into [0, total-1] and pull offset up if cursor moved above it.
-	v.Cursor = min(total-1, max(0, v.Cursor))
+	// Step 3: pull offset up if cursor moved above it, then advance offset until
+	// [offset..cursor] fits within budget.
 	v.Offset = min(max(0, v.Offset), v.Cursor)
-
-	// Step 2: advance offset until [offset..cursor] fits within budget.
-	// Because every item occupies at least 1 row, offset must be at least
-	// cursor - budget + 1; jumping directly avoids scanning all items on End
-	// jumps in large histories.
 	if v.Cursor-v.Offset+1 > budget {
 		v.Offset = v.Cursor - budget + 1
 	}
@@ -58,7 +90,7 @@ func (v *Viewport) Reconcile(total, heightBudget int, heightOf func(idx int) int
 		v.Offset++
 	}
 
-	// Step 3: greedily extend end forward while row budget permits complete items.
+	// Step 4: greedily extend end forward while row budget permits complete items.
 	end = v.Cursor + 1
 	for end < total {
 		h := eff(end)
@@ -69,7 +101,7 @@ func (v *Viewport) Reconcile(total, heightBudget int, heightOf func(idx int) int
 		end++
 	}
 
-	// Step 4: when the window reaches the tail, backfill upward so no large
+	// Step 5: when the window reaches the tail, backfill upward so no large
 	// blank gap remains at the bottom. Mid-list slack is left for tail peek.
 	if end == total {
 		for v.Offset > 0 {
@@ -85,68 +117,100 @@ func (v *Viewport) Reconcile(total, heightBudget int, heightOf func(idx int) int
 	return v.Cursor, v.Offset, end
 }
 
-// MoveDown advances focus by one candidate toward older history and reconciles.
-func (v *Viewport) MoveDown(total, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
+// MoveDown scrolls one visual line down inside an oversized focused candidate
+// until its last line is visible; the next call advances focus to the next
+// older candidate at line 0.
+func (v *Viewport) MoveDown(total, baseBudget, maxBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
 	if total <= 0 {
-		return v.Reconcile(0, heightBudget, heightOf)
+		return v.Reconcile(0, baseBudget, maxBudget, heightOf)
 	}
-	v.Cursor = min(total-1, max(0, v.Cursor))
+	v.Reconcile(total, baseBudget, maxBudget, heightOf)
+	maxScroll := max(0, rawHeightOf(heightOf, v.Cursor)-v.ExpandedRows)
+	if v.ItemScroll < maxScroll {
+		v.ItemScroll++
+		return v.Reconcile(total, baseBudget, maxBudget, heightOf)
+	}
 	if v.Cursor < total-1 {
 		v.Cursor++
+		v.ItemScroll = 0
 	}
-	return v.Reconcile(total, heightBudget, heightOf)
+	return v.Reconcile(total, baseBudget, maxBudget, heightOf)
 }
 
-// MoveUp moves focus by one candidate toward newer history and reconciles.
-func (v *Viewport) MoveUp(total, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
+// MoveUp scrolls one visual line up inside an oversized focused candidate until
+// its first line is visible; the next call moves focus to the previous newer
+// candidate (landing at its bottom if that candidate is itself oversized).
+func (v *Viewport) MoveUp(total, baseBudget, maxBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
 	if total <= 0 {
-		return v.Reconcile(0, heightBudget, heightOf)
+		return v.Reconcile(0, baseBudget, maxBudget, heightOf)
 	}
-	v.Cursor = min(total-1, max(0, v.Cursor))
+	v.Reconcile(total, baseBudget, maxBudget, heightOf)
+	if v.ItemScroll > 0 {
+		v.ItemScroll--
+		return v.Reconcile(total, baseBudget, maxBudget, heightOf)
+	}
 	if v.Cursor > 0 {
 		v.Cursor--
+		newBudget := v.budgetFor(v.Cursor, baseBudget, maxBudget, heightOf)
+		v.ItemScroll = max(0, rawHeightOf(heightOf, v.Cursor)-newBudget)
 	}
-	return v.Reconcile(total, heightBudget, heightOf)
+	return v.Reconcile(total, baseBudget, maxBudget, heightOf)
 }
 
-// PageDown advances the viewport to the next full page starting immediately
-// after the current complete window [Offset, end) (bringing any tail-peeked
-// oversized entry cleanly to the top). When already on the final page, it moves
-// focus to the last candidate.
-func (v *Viewport) PageDown(total, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
+// PageDown pages downward through an oversized focused candidate (with 1-line
+// reading overlap) until its bottom is reached; once at the bottom, it advances
+// to the next full page starting immediately after [Offset, end).
+func (v *Viewport) PageDown(total, baseBudget, maxBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
 	if total <= 0 {
-		return v.Reconcile(0, heightBudget, heightOf)
+		return v.Reconcile(0, baseBudget, maxBudget, heightOf)
 	}
-	budget := max(1, heightBudget)
+	_, _, curEnd := v.Reconcile(total, baseBudget, maxBudget, heightOf)
+	budget := v.ExpandedRows
+	maxScroll := max(0, rawHeightOf(heightOf, v.Cursor)-budget)
+	if v.ItemScroll < maxScroll {
+		step := max(1, budget-1)
+		v.ItemScroll = min(maxScroll, v.ItemScroll+step)
+		return v.Reconcile(total, baseBudget, maxBudget, heightOf)
+	}
 
-	_, _, curEnd := v.Reconcile(total, budget, heightOf)
 	if curEnd < total {
 		v.Offset = curEnd
 		v.Cursor = curEnd
-		return v.Reconcile(total, budget, heightOf)
+		v.ItemScroll = 0
+		return v.Reconcile(total, baseBudget, maxBudget, heightOf)
 	}
 
-	v.Cursor = total - 1
-	return v.Reconcile(total, budget, heightOf)
+	if v.Cursor < total-1 {
+		v.Cursor = total - 1
+		v.ItemScroll = 0
+	}
+	return v.Reconcile(total, baseBudget, maxBudget, heightOf)
 }
 
-// PageUp scrolls the viewport backward by one full page preceding the current
-// Offset (accumulating effective heights up to heightBudget, always moving by
-// at least 1 candidate unless already at 0).
-func (v *Viewport) PageUp(total, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
+// PageUp pages upward through an oversized focused candidate (with 1-line
+// reading overlap) until its top is reached; once at the top, it scrolls
+// backward by one full page preceding the current Offset (landing at the bottom
+// if the newly focused candidate is itself oversized).
+func (v *Viewport) PageUp(total, baseBudget, maxBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
 	if total <= 0 {
-		return v.Reconcile(0, heightBudget, heightOf)
+		return v.Reconcile(0, baseBudget, maxBudget, heightOf)
 	}
-	budget := max(1, heightBudget)
+	_, curOffset, _ := v.Reconcile(total, baseBudget, maxBudget, heightOf)
+	budget := v.ExpandedRows
+	if v.ItemScroll > 0 {
+		step := max(1, budget-1)
+		v.ItemScroll = max(0, v.ItemScroll-step)
+		return v.Reconcile(total, baseBudget, maxBudget, heightOf)
+	}
 
-	_, curOffset, _ := v.Reconcile(total, budget, heightOf)
 	if v.Cursor <= 0 {
-		return v.Reconcile(total, budget, heightOf)
+		return v.Reconcile(total, baseBudget, maxBudget, heightOf)
 	}
 	if curOffset <= 0 {
 		v.Offset = 0
 		v.Cursor = 0
-		return v.Reconcile(total, budget, heightOf)
+		v.ItemScroll = 0
+		return v.Reconcile(total, baseBudget, maxBudget, heightOf)
 	}
 
 	eff := effectiveHeightFunc(budget, heightOf)
@@ -162,23 +226,44 @@ func (v *Viewport) PageUp(total, heightBudget int, heightOf func(idx int) int) (
 	}
 	v.Offset = prevOffset
 	v.Cursor = prevOffset
-	return v.Reconcile(total, budget, heightOf)
+	newBudget := v.budgetFor(v.Cursor, baseBudget, maxBudget, heightOf)
+	v.ItemScroll = max(0, rawHeightOf(heightOf, v.Cursor)-newBudget)
+	return v.Reconcile(total, baseBudget, maxBudget, heightOf)
 }
 
-// Home jumps focus to the newest match (index 0) and reconciles.
-func (v *Viewport) Home(total, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
+// Home jumps focus to the newest match (index 0, line 0) and reconciles.
+func (v *Viewport) Home(total, baseBudget, maxBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
 	v.Cursor = 0
 	v.Offset = 0
-	return v.Reconcile(total, heightBudget, heightOf)
+	v.ItemScroll = 0
+	return v.Reconcile(total, baseBudget, maxBudget, heightOf)
 }
 
-// End jumps focus to the oldest match (index total-1) and reconciles.
-func (v *Viewport) End(total, heightBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
+// End jumps focus to the oldest match (index total-1, line 0) and reconciles.
+func (v *Viewport) End(total, baseBudget, maxBudget int, heightOf func(idx int) int) (cursor, offset, end int) {
 	if total <= 0 {
-		return v.Reconcile(0, heightBudget, heightOf)
+		return v.Reconcile(0, baseBudget, maxBudget, heightOf)
 	}
 	v.Cursor = total - 1
-	return v.Reconcile(total, heightBudget, heightOf)
+	v.ItemScroll = 0
+	return v.Reconcile(total, baseBudget, maxBudget, heightOf)
+}
+
+func (v *Viewport) budgetFor(idx, baseBudget, maxBudget int, heightOf func(idx int) int) int {
+	base := max(1, baseBudget)
+	capRows := max(base, maxBudget)
+	budget := v.ActiveBudget(base, capRows)
+	if raw := rawHeightOf(heightOf, idx); raw > budget {
+		budget = min(raw, capRows)
+	}
+	return budget
+}
+
+func rawHeightOf(heightOf func(idx int) int, idx int) int {
+	if heightOf == nil {
+		return 1
+	}
+	return max(1, heightOf(idx))
 }
 
 func effectiveHeightFunc(budget int, heightOf func(idx int) int) func(int) int {

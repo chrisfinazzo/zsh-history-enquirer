@@ -141,17 +141,22 @@ class Zshireki < Formula
 
   def install
     bin.install "zshireki"
+    pkgshare.install "plugin/zshireki.plugin.zsh" => "zshireki.zsh"
   end
 
   def caveats
     <<~EOS
-      Add the following line to your ~/.zshrc:
-        eval "\$(zshireki init zsh)"
+      Add the following line to your ~/.zshrc (zero subprocess forks at startup):
+        source "#{opt_pkgshare}/zshireki.zsh"
+
+      To customize the keybinding (default: ^R), set ZSHIREKI_KEYBIND before sourcing:
+        ZSHIREKI_KEYBIND='^[r'
     EOS
   end
 
   test do
     assert_match version.to_s, shell_output("#{bin}/zshireki --version")
+    assert_predicate pkgshare/"zshireki.zsh", :exist?
     init_script = shell_output("#{bin}/zshireki init zsh")
     assert_match "zle -N", init_script
     assert_match "bindkey", init_script
