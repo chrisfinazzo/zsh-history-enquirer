@@ -29,6 +29,7 @@ type EnvConfig struct {
 	PluginPath    string
 	TestdataDir   string
 	NpmScriptsDir string
+	InstallScript string
 	ArtifactDir   string
 }
 
@@ -41,6 +42,7 @@ func LoadEnvConfig() EnvConfig {
 		PluginPath:    envOrDefault("E2E_PLUGIN", "/e2e/plugin/zshireki.plugin.zsh"),
 		TestdataDir:   envOrDefault("E2E_TESTDATA", "/e2e/testdata"),
 		NpmScriptsDir: envOrDefault("E2E_NPM_SCRIPTS", "/e2e/npm-scripts"),
+		InstallScript: envOrDefault("E2E_INSTALL_SCRIPT", "/e2e/install.sh"),
 		ArtifactDir:   envOrDefault("E2E_ARTIFACT_DIR", "/e2e/artifacts"),
 	}
 
@@ -56,6 +58,12 @@ func LoadEnvConfig() EnvConfig {
 			localScripts := filepath.Join(wd, "..", "npm-workspace", "zshireki", "scripts")
 			if _, stErr := os.Stat(localScripts); stErr == nil {
 				cfg.NpmScriptsDir = localScripts
+			}
+		}
+		if _, err := os.Stat(cfg.InstallScript); err != nil {
+			localInstaller := filepath.Join(wd, "..", "install.sh")
+			if _, stErr := os.Stat(localInstaller); stErr == nil {
+				cfg.InstallScript = localInstaller
 			}
 		}
 	}

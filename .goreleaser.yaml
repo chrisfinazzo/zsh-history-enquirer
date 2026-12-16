@@ -39,6 +39,8 @@ checksum:
 release:
   prerelease: auto
   mode: replace
+  extra_files:
+    - glob: ./install.sh
 
 changelog:
   sort: asc

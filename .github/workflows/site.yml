@@ -12,6 +12,7 @@ on:
       - 'internal/**'
       - 'Taskfile.yml'
       - '.github/workflows/site.yml'
+      - 'install.sh'
   workflow_dispatch:
 
 concurrency:
