@@ -1,16 +1,20 @@
 #!/usr/bin/env bun
 /**
- * Records a deterministic, end-to-end interactive demo video of zshireki running inside
- * the real offline unkernel Alpine Linux VM (with Jovial theme + Fast Syntax Highlighting)
- * in Chromium, and transcodes it to docs/assets/demo.mp4.
+ * Records a deterministic, razor-sharp, terminal-only interactive demo of zshireki running
+ * inside the real offline unkernel Alpine Linux VM (with Jovial theme + Fast Syntax Highlighting).
+ *
+ * Captures direct 2x Retina RGB PNG keyframes of the terminal viewport (avoiding VP9/YUV420p
+ * chroma-subsampling blur) and assembles:
+ *   - site/public/images/demo.webp (lossless 2x Animated WebP for crisp GitHub README playback)
+ *   - site/public/images/demo.mp4 + docs/assets/demo.mp4 (H.264 MP4)
  *
  * Usage:
  *   bun scripts/record-demo.ts
- *   CHROME="/path/to/chrome" FFMPEG="/path/to/ffmpeg" FFPROBE="/path/to/ffprobe" bun scripts/record-demo.ts
+ *   CHROME="/path/to/chrome" FFMPEG="/path/to/ffmpeg" FFPROBE="/path/to/ffprobe" IMG2WEBP="/path/to/img2webp" bun scripts/record-demo.ts
  */
 import { $ } from 'bun'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
@@ -18,17 +22,24 @@ const siteDir = resolve(import.meta.dir, '..')
 const repoDir = resolve(siteDir, '..')
 const distDir = join(siteDir, 'dist')
 const outMp4 = join(repoDir, 'docs/assets/demo.mp4')
+const outSiteMp4 = join(siteDir, 'public/images/demo.mp4')
+const outSiteWebp = join(siteDir, 'public/images/demo.webp')
 const workDir = join(siteDir, '.cache/demo-record')
-const videoDir = join(workDir, 'video')
+const framesDir = join(workDir, 'frames')
 const shotsDir = join(workDir, 'shots')
 
 const log = (msg: string) => console.log(`[record-demo] ${msg}`)
+
+interface CapturedFrame {
+  path: string
+  durationMs: number
+}
 
 function findChrome(): string {
   const candidates = [
     process.env.CHROME,
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Chromium.app/Contents/Chromium',
     Bun.which('google-chrome'),
     Bun.which('chromium'),
     Bun.which('chromium-browser'),
@@ -102,18 +113,9 @@ async function waitForScreen(
     last = await page.evaluate(() => window.__ZSHIREKI_DEMO__?.screenText() ?? '')
     if (predicate(last))
       return last
-    await Bun.sleep(60)
+    await Bun.sleep(40)
   }
   throw new Error(`Assertion timed out (${timeoutMs} ms) waiting for ${label}.\nScreen:\n${last}`)
-}
-
-async function typeHuman(page: import('playwright-core').Page, text: string, delayMs = 52): Promise<void> {
-  await page.evaluate(
-    async ({ input, delay }) => {
-      await window.__ZSHIREKI_DEMO__!.type(input, delay)
-    },
-    { input: text, delay: delayMs },
-  )
 }
 
 async function sendRaw(page: import('playwright-core').Page, seq: string): Promise<void> {
@@ -129,9 +131,10 @@ const chromePath = findChrome()
 log(`using Chrome: ${chromePath}`)
 
 await rm(workDir, { recursive: true, force: true })
-await mkdir(videoDir, { recursive: true })
+await mkdir(framesDir, { recursive: true })
 await mkdir(shotsDir, { recursive: true })
 await mkdir(resolve(outMp4, '..'), { recursive: true })
+await mkdir(resolve(outSiteMp4, '..'), { recursive: true })
 
 const preview = await startPreviewServer()
 log(`preview server at ${preview.url}`)
@@ -142,25 +145,45 @@ const browser = await chromium.launch({
   args: ['--disable-dev-shm-usage'],
 })
 
-let trimSec = 0
-let videoPath = ''
+const frames: CapturedFrame[] = []
 
 try {
   const context = await browser.newContext({
-    viewport: { width: 1200, height: 760 },
+    viewport: { width: 1020, height: 760 },
     deviceScaleFactor: 2,
-    recordVideo: {
-      dir: videoDir,
-      size: { width: 1200, height: 760 },
-    },
   })
 
-  const recordStart = performance.now()
   const page = await context.newPage()
   page.on('pageerror', err => console.error('[pageerror]', err))
 
   await page.goto(preview.url, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('[data-terminal-state="ready"]', { timeout: 60_000 })
+
+  // Hide xterm scrollbar so the terminal-only capture has clean edges on all 4 sides.
+  await page.addStyleTag({
+    content: `
+      .terminal-panel .xterm .xterm-viewport { scrollbar-width: none !important; overflow: hidden !important; }
+      .terminal-panel .xterm .xterm-viewport::-webkit-scrollbar { display: none !important; }
+    `,
+  })
+
+  await page.evaluate(() => {
+    const body = document.querySelector<HTMLElement>('.terminal-body')
+    body?.scrollIntoView({ block: 'center', behavior: 'instant' })
+  })
+  await Bun.sleep(150)
+
+  const termLocator = page.locator('.terminal-body')
+  const rawBox = await termLocator.boundingBox()
+  if (!rawBox)
+    throw new Error('Could not locate .terminal-body bounding box')
+  const clip = {
+    x: Math.floor(rawBox.x),
+    y: Math.floor(rawBox.y),
+    width: Math.floor(rawBox.width / 2) * 2,
+    height: Math.floor(rawBox.height / 2) * 2,
+  }
+  log(`terminal-only capture clip: ${clip.width}x${clip.height} (@2x = ${clip.width * 2}x${clip.height * 2})`)
 
   const envInfo = await page.evaluate(() => ({
     isolated: window.crossOriginIsolated,
@@ -172,18 +195,35 @@ try {
   if (!envInfo.isolated)
     throw new Error('Expected crossOriginIsolated=true on preview server')
 
-  // Wait for Jovial two-line prompt glyphs to paint crisply in Hack Nerd Font Mono.
   await waitForScreen(page, 'Jovial two-line prompt', text => text.includes('╭─') && text.includes('╰─'))
-  await Bun.sleep(400)
-  // Mark trim start slightly before our first keystroke so cold-boot overlay is skipped cleanly.
-  trimSec = Math.max(0, (performance.now() - recordStart) / 1000 - 0.15)
-  log(`trim start set to ${trimSec.toFixed(2)}s`)
+  await Bun.sleep(220)
 
-  // 1. Leave genuine Git/shell context above, then open zshireki inline preserving Jovial's two-line prompt
-  await typeHuman(page, 'git status -sb', 48)
+  const snap = async (durationMs: number, saveShot?: string): Promise<void> => {
+    const idx = String(frames.length).padStart(4, '0')
+    const file = join(framesDir, `frame_${idx}.png`)
+    await page.screenshot({ path: file, clip })
+    frames.push({ path: file, durationMs })
+    if (saveShot)
+      await Bun.write(join(shotsDir, saveShot), Bun.file(file))
+  }
+
+  const typeSnapped = async (text: string, charMs = 85): Promise<void> => {
+    for (const ch of text) {
+      await sendRaw(page, ch)
+      await Bun.sleep(55)
+      await snap(charMs)
+    }
+  }
+
+  // Initial clean Jovial prompt
+  await snap(600)
+
+  // 1. Run `git status -sb`, then open zshireki inline preserving Jovial prompt & scrollback
+  await typeSnapped('git status -sb', 75)
   await sendRaw(page, '\r')
   await waitForScreen(page, 'git status output above prompt', text => text.includes('## main') && text.includes('╰─'))
-  await Bun.sleep(420)
+  await Bun.sleep(100)
+  await snap(650)
 
   await sendRaw(page, '\x12')
   const inlineScreen = await waitForScreen(
@@ -193,18 +233,19 @@ try {
   )
   if (!inlineScreen.includes('## main') || !inlineScreen.includes('╭─'))
     throw new Error('Expected previous git status output and Jovial prompt to remain intact above inline zshireki widget')
-  await page.screenshot({ path: join(shotsDir, '00-inline-jovial.png') })
+  await Bun.sleep(80)
+  await snap(1350, '00-inline-jovial.png')
   log('step 1 passed: inline Ctrl+R preserved Jovial two-line prompt & scrollback')
-  await Bun.sleep(700)
 
-  // 2. Multi-word unordered AND search (`docker prod`), Ctrl+R step down, Enter insert & inline edit
-  await typeHuman(page, 'docker prod', 50)
+  // 2. Unordered multi-word search (`prod docker`), Ctrl+R step down, Enter insert & inline edit
+  await typeSnapped('prod docker', 90)
   const firstMatchScreen = await waitForScreen(
     page,
-    'multi-word filter docker prod',
+    'multi-word filter prod docker',
     text => text.includes('docker compose -f compose.prod.yml') && text.includes('logs -f'),
   )
-  await Bun.sleep(520)
+  await Bun.sleep(80)
+  await snap(850)
 
   await sendRaw(page, '\x12')
   await waitForScreen(
@@ -212,9 +253,9 @@ try {
     'Ctrl+R step to next match',
     text => text !== firstMatchScreen && text.includes('▎') && text.includes('restart api-gateway'),
   )
-  await page.screenshot({ path: join(shotsDir, '01-multiword.png') })
-  log('step 2a passed: multi-word docker prod + Ctrl+R stepping')
-  await Bun.sleep(600)
+  await Bun.sleep(80)
+  await snap(1150, '01-multiword.png')
+  log('step 2a passed: multi-word prod docker + Ctrl+R stepping')
 
   await sendRaw(page, '\r')
   await waitForScreen(
@@ -222,29 +263,31 @@ try {
     'Enter inserts command into buffer without executing',
     text => !text.includes('^R/↓ next') && text.includes('docker compose -f compose.prod.yml restart api-gateway'),
   )
-  await Bun.sleep(360)
-  await typeHuman(page, ' # edit before running', 46)
-  await Bun.sleep(520)
+  await Bun.sleep(80)
+  await snap(750)
+  await typeSnapped(' # edit before running', 65)
+  await snap(750)
   await sendRaw(page, '\x03')
-  await Bun.sleep(240)
+  await Bun.sleep(140)
+  await snap(320)
   log('step 2b passed: insert-without-execute and inline edit')
 
   // 3. 28-line YAML auto-expand + intra-item PageDown scrolling + full Enter insert
   await sendRaw(page, '\x12')
   await waitForScreen(page, 'zshireki open for multiline scroll', text => text.includes('▎'))
-  await typeHuman(page, 'cat compose.prod.yml', 45)
+  await typeSnapped('cat compose.prod.yml', 70)
   await waitForScreen(
     page,
     '28-line compose.prod.yml YAML auto-expanded with scroll indicator',
-    text => text.includes('cat <<\'YAML\' > compose.prod.yml') && text.includes('L1-16/28'),
+    text => text.includes('cat <<\'YAML\' > compose.prod.yml') && /L1-\d+\/28/.test(text),
   )
-  await page.screenshot({ path: join(shotsDir, '02-multiline-20.png') })
-  await Bun.sleep(680)
+  await Bun.sleep(80)
+  await snap(1200, '02-multiline-20.png')
 
-  // Intra-item PageDown scrolls smoothly to the bottom of the 28-line YAML (`YAML` + `↑ (+`), then inserts all 28 lines intact
   await sendRaw(page, '\x1B[6~')
   await waitForScreen(page, 'intra-item PageDown reached bottom of 28-line YAML', text => text.includes('↑ (+') && text.includes('redis:7.4-alpine'))
-  await Bun.sleep(560)
+  await Bun.sleep(80)
+  await snap(1150)
 
   await sendRaw(page, '\r')
   await waitForScreen(
@@ -252,22 +295,25 @@ try {
     '28-line YAML inserted into Zsh prompt',
     text => !text.includes('^R/↓ next') && text.includes('redis:7.4-alpine') && text.includes('YAML'),
   )
-  await Bun.sleep(680)
+  await Bun.sleep(80)
+  await snap(1050)
   await sendRaw(page, '\x03')
-  await Bun.sleep(280)
+  await Bun.sleep(140)
+  await snap(320)
   log('step 3 passed: 28-line auto-expand, intra-item PageDown scroll, and full Enter insert')
 
   // 4. Multiline input (`curl\n  jq`) + Ctrl+R + lossless Esc preserving both lines and Jovial prompt
-  await typeHuman(page, 'curl', 52)
+  await typeSnapped('curl', 80)
   await sendRaw(page, '\x1B\r')
   await Bun.sleep(80)
-  await typeHuman(page, '  jq', 52)
+  await typeSnapped('  jq', 80)
   await waitForScreen(page, '2-line curl / jq typed in ZLE', text => text.includes('curl') && text.includes('jq'))
-  await Bun.sleep(260)
+  await snap(550)
 
   await sendRaw(page, '\x12')
   await waitForScreen(page, 'Ctrl+R from 2-line input', text => text.includes('▎') && text.includes('v1/deployments'))
-  await Bun.sleep(600)
+  await Bun.sleep(80)
+  await snap(1100)
 
   await sendRaw(page, '\x1B')
   await waitForScreen(
@@ -275,24 +321,26 @@ try {
     'Esc preserves 2-line input and Jovial prompt',
     text => !text.includes('^R/↓ next') && text.includes('╭─') && text.includes('curl') && text.includes('jq'),
   )
-  await page.screenshot({ path: join(shotsDir, '03-multiline-esc.png') })
-  await Bun.sleep(620)
+  await Bun.sleep(80)
+  await snap(1050, '03-multiline-esc.png')
   await sendRaw(page, '\x03')
-  await Bun.sleep(240)
+  await Bun.sleep(140)
+  await snap(320)
   log('step 4 passed: 2-line buffer + Esc lossless preservation')
 
-  // 5. Unicode / CJK search (`rg 超时`) + zero-latency lossless Esc cancel
-  await typeHuman(page, 'rg 超时', 60)
-  await Bun.sleep(220)
+  // 5. Unicode / CJK search (`rg 超时`) + lossless Esc cancel
+  await typeSnapped('rg 超时', 100)
+  await Bun.sleep(100)
+  await snap(420)
   await sendRaw(page, '\x12')
   await waitForScreen(
     page,
     'CJK match rendering',
     text => text.includes('数据库连接超时') && text.includes('支付回调超时') && text.includes('▎'),
   )
-  await page.screenshot({ path: join(shotsDir, '04-cjk.png') })
+  await Bun.sleep(80)
+  await snap(1250, '04-cjk.png')
   log('step 5a passed: CJK double-width alignment and highlight')
-  await Bun.sleep(780)
 
   await sendRaw(page, '\x1B')
   await waitForScreen(
@@ -300,36 +348,52 @@ try {
     'Esc lossless cancel preserving CJK query',
     text => !text.includes('^R/↓ next') && !text.includes('数据库连接超时') && text.includes('╭─') && text.includes('rg 超时'),
   )
-  await page.screenshot({ path: join(shotsDir, '05-esc-preserved.png') })
+  await Bun.sleep(80)
+  await snap(1300, '05-esc-preserved.png')
   log('step 5b passed: Esc zero-residue cancel with Jovial prompt + CJK query preserved')
-  await Bun.sleep(1000)
 
-  const recorded = page.video()
   await context.close()
-  videoPath = recorded ? await recorded.path() : ''
 }
 finally {
   await browser.close()
   await preview.stop()
 }
 
-if (!videoPath || !existsSync(videoPath)) {
-  const files = await readdir(videoDir)
-  const webm = files.find(f => f.endsWith('.webm'))
-  if (!webm)
-    throw new Error(`Playwright produced no video in ${videoDir}`)
-  videoPath = join(videoDir, webm)
-}
-
 const ffmpegBin = process.env.FFMPEG || 'ffmpeg'
 const ffprobeBin = process.env.FFPROBE || 'ffprobe'
+const img2webpBin = process.env.IMG2WEBP || 'img2webp'
 
-log(`transcoding ${videoPath} (trim ${trimSec.toFixed(2)}s) -> ${outMp4}`)
-await $`${ffmpegBin} -y -ss ${trimSec.toFixed(3)} -i ${videoPath} -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -pix_fmt yuv420p -crf 18 -preset slow -movflags +faststart -an ${outMp4}`.quiet()
+// 1. Assemble 100% lossless 2x Retina Animated WebP via img2webp (exact PNG pixel sharpness!)
+log(`assembling lossless 2x Retina animated WebP from ${frames.length} keyframes -> ${outSiteWebp}`)
+const webpArgs: string[] = ['-loop', '0']
+for (const frame of frames)
+  webpArgs.push('-d', String(frame.durationMs), '-lossless', '-q', '80', '-m', '4', frame.path)
+webpArgs.push('-o', outSiteWebp)
+await $`${img2webpBin} ${webpArgs}`.quiet()
 
-const probeRaw = await $`${ffprobeBin} -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt,width,height,r_frame_rate -show_entries format=duration,size -of json ${outMp4}`.text()
+const webpBytes = Bun.file(outSiteWebp).size
+const webpSizeKb = (webpBytes / 1024).toFixed(1)
+if (webpBytes >= 4.5 * 1024 * 1024)
+  throw new Error(`Animated WebP ${outSiteWebp} is ${webpSizeKb} KiB (too close to GitHub Camo 5 MiB limit)`)
+
+// 2. Assemble crisp H.264 MP4 from the same Retina PNG keyframes using ffmpeg concat demuxer
+const concatLines: string[] = []
+for (const frame of frames) {
+  concatLines.push(`file '${frame.path.replaceAll('\'', '\'\\\'\'')}'`)
+  concatLines.push(`duration ${(frame.durationMs / 1000).toFixed(3)}`)
+}
+if (frames.length > 0)
+  concatLines.push(`file '${frames[frames.length - 1].path.replaceAll('\'', '\'\\\'\'')}'`)
+const concatFile = join(workDir, 'frames.ffconcat')
+await writeFile(concatFile, `${concatLines.join('\n')}\n`)
+
+log(`encoding crisp MP4 -> ${outMp4}`)
+await $`${ffmpegBin} -y -v error -f concat -safe 0 -i ${concatFile} -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -fps_mode vfr -c:v libx264 -pix_fmt yuv420p -crf 16 -preset slow -movflags +faststart -an ${outMp4}`.quiet()
+await Bun.write(outSiteMp4, Bun.file(outMp4))
+
+const probeRaw = await $`${ffprobeBin} -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt,width,height -show_entries format=duration,size -of json ${outMp4}`.text()
 const probe = JSON.parse(probeRaw) as {
-  streams: Array<{ codec_name: string, pix_fmt: string, width: number, height: number, r_frame_rate: string }>
+  streams: Array<{ codec_name: string, pix_fmt: string, width: number, height: number }>
   format: { duration: string, size: string }
 }
 const stream = probe.streams[0]
@@ -340,4 +404,5 @@ if (!stream || stream.codec_name !== 'h264' || stream.pix_fmt !== 'yuv420p' || d
   throw new Error(`Unexpected MP4 probe result: ${probeRaw}`)
 
 log(`PASS — ${outMp4} (${stream.width}x${stream.height}, ${stream.codec_name}/${stream.pix_fmt}, ${duration.toFixed(2)}s, ${sizeKb} KiB)`)
+log(`PASS — ${outSiteWebp} (${webpSizeKb} KiB, lossless 2x Retina animated WebP)`)
 log(`inspection screenshots saved in ${shotsDir}`)

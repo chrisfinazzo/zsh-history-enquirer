@@ -1,10 +1,10 @@
 <h1 align="center">
-  <img src="docs/assets/logo.svg" alt="zshireki logo" width="32" height="32" align="absmiddle" />
+  <img src="https://zshireki.zthxxx.me/images/logo.svg" alt="zshireki logo" width="32" height="32" align="absmiddle" />
   zshireki
 </h1>
 
 <p align="center">
-  <strong>Lightweight, inline Zsh history search widget replacing <code>Ctrl+R</code>.</strong>
+  <strong>A widget to history search for Zsh, replacing <code>Ctrl+R</code>.</strong>
 </p>
 
 <p align="center">
@@ -14,53 +14,144 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
 </p>
 
-The name combines **`zsh`** with Japanese ***rekishi*** (`歴史`, history) —
-sharing the overlapping `sh`/`shi` sound and shifting `shi` forward into
-`zshireki` (*z-shi-reki*).
+<p align="center">
+  ·　<a href="#features">Features</a>　/　<a href="#install">Install</a>　/　<a href="#customization">Customization</a>　/　<a href="#benchmark">Benchmark</a>　/　<a href="#migration">Migration</a>　·
+</p>
 
-**Try it live in your browser (real Zsh + real static binary):**
-[zshireki.zthxxx.me](https://zshireki.zthxxx.me)
+The name combines **`zsh`** with Japanese ***rekishi*** (`歴史`, history) — overlapping `shi` forward into `zshireki` (*z-shi-reki*).
 
-![zshireki preview](docs/assets/preview.png)
+**Try it online! →** [zshireki.zthxxx.me](https://zshireki.zthxxx.me)
 
-<video src="docs/assets/demo.mp4" controls autoplay loop muted playsinline width="100%"></video>
+- Opens right under your prompt without clearing your screen
+- Type keywords in any order with live syntax highlighting
+- Read and scroll through long multi-line and wrapped commands cleanly
+- Insert into your prompt to edit before running, or press `Esc` to keep what you typed
+- Instant startup, single native binary, and automatic `~/.zshrc` setup
 
-> Demo video: [docs/assets/demo.mp4](docs/assets/demo.mp4)
+<p align="center">
+  <img src="https://zshireki.zthxxx.me/images/demo.webp?v=2" alt="zshireki terminal demo" width="100%" />
+</p>
 
-## Why zshireki?
+## Features
 
-Zsh's built-in `Ctrl+R` shows only one match at a time, turning history recall
-into blind trial-and-error. `zshireki` opens a compact 15-row candidate list
-directly beneath your real shell prompt—preserving single- and multiline
-prompts, multiline `$LBUFFER` drafts, and scrollback—so you can spot the command
-immediately, refine keywords early, or copy flags with your mouse without
-leaving your shell.
+Zsh's built-in `Ctrl+R` shows only one match at a time, turning history lookup into blind trial-and-error. `zshireki` opens a compact, syntax-highlighted list directly beneath your real prompt so you can spot the right command immediately and stay in flow.
 
-- **Inline takeover, real prompt & multiline fidelity**: preserves your actual
-  Zsh prompt (single- or multiline themes with ANSI colors) and multiline
-  `$LBUFFER` in place; scrollback above stays untouched with zero alt-screen.
-- **Instant startup & zero-fork shell loading**: single `CGO_ENABLED=0` Go
-  executable (`< 100 ms` cold startup at 100k entries), pure static `.zsh`
-  widget sourced with zero subprocess forks at shell startup, and in-process
-  prompt expansion on `Ctrl+R`.
-- **Smart multiline viewport & structural boundaries**: auto-expands up to
-  `floor(2/3 * H)` with sticky height when inspecting long commands, supports
-  intra-item scrolling (`Up`/`Down`/`PageUp`/`PageDown`), and separates
-  commands cleanly without blank lines using a rounded multiline rail (`╭│╰`),
-  unfocused item markers (`·`), and soft-wrap hanging indents.
-- **Native Zsh history parsing**: reads `$HISTFILE` directly with full support
-  for `EXTENDED_HISTORY`, backslash multiline continuations, and Zsh
-  Metafication (CJK/UTF-8 safe), deduplicated newest-first.
-- **Multi-word AND search + shell syntax highlighting**: space-separated terms
-  match in any order (case-insensitive) with restrained ANSI-16 syntax
-  highlighting and full `NO_COLOR` support.
-- **Real hardware cursor & native mouse copy**: full CJK/IME cursor tracking,
-  no mouse capture, and no trailing right-padding spaces when selecting text.
-- **Lossless cancel & edit-before-execute**: `Enter`/`Tab` inserts into the
-  command line without running it; `Esc`/`Ctrl+C` restores your typed query in
-  `LBUFFER` while keeping `RBUFFER` intact.
+### Stays right under your prompt
 
-## Installation
+Your real single-line or multi-line Zsh prompt and everything printed above it remain visible on screen—no full-screen takeover, no wiping away logs or command output you still need to reference.
+
+<p>
+  <img src="https://zshireki.zthxxx.me/images/compare/prompt-zshireki-dark.png" alt="zshireki inline beneath real Zsh prompt with scrollback intact" width="67%" />
+</p>
+
+### Clean multi-line & long-command browsing
+
+Long single-line commands wrap cleanly instead of being cut off at the screen edge, and multi-line blocks are visually grouped so you can tell at a glance where one command ends and the next begins. When you focus a tall multi-line script, the list expands automatically and lets you scroll through every line with `↑` / `↓` or `PageUp` / `PageDown`.
+
+<p>
+  <img src="https://zshireki.zthxxx.me/images/compare/multiline-zshireki-dark.png" alt="zshireki multi-line grouping, clean wrapping, and focus indicator" width="67%" />
+</p>
+
+### Unordered multi-word search & syntax highlighting
+
+Type space-separated words in any order—`prod docker` matches `docker compose -f compose.prod.yml` immediately. Matched terms are underlined while shell syntax highlighting keeps commands, flags, strings, and variables easy to scan.
+
+<p>
+  <img src="https://zshireki.zthxxx.me/images/compare/multiword-zshireki-dark.png" alt="zshireki unordered multi-word search with syntax highlighting" width="67%" />
+</p>
+
+### Edit before running & lossless cancel
+
+Press `Enter` or `Tab` to insert the selected command onto your prompt without executing it, so you can tweak flags or arguments first. Press `Esc` or `Ctrl+C` at any time to close the list cleanly while keeping your prompt and anything you already typed (including multi-line drafts and CJK text) intact. You can also select and copy text with your mouse natively without trailing spaces.
+
+<p>
+  <img src="https://zshireki.zthxxx.me/images/compare/cancel-zshireki-dark.png" alt="zshireki preserving multi-line draft on cancel" width="67%" />
+</p>
+
+### Built-in Ctrl+R vs fzf vs zshireki
+
+<table>
+  <thead>
+    <tr>
+      <th width="14%">Scenario</th>
+      <th width="28%">Built-in Ctrl+R</th>
+      <th width="28%">fzf (out-of-the-box)</th>
+      <th width="30%"><strong>zshireki</strong></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Prompt &amp; scrollback</strong></td>
+      <td>
+        Replaces prompt with <code>bck-i-search:</code> and shows only one match.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/prompt-builtin-dark.png" alt="Built-in Ctrl+R prompt context" width="100%" />
+      </td>
+      <td>
+        Takes over the screen and hides your prompt and previous output.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/prompt-fzf-dark.png" alt="fzf full-screen takeover" width="100%" />
+      </td>
+      <td>
+        Opens right beneath your real prompt with all output above untouched.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/prompt-zshireki-dark.png" alt="zshireki inline beneath real prompt" width="100%" />
+      </td>
+    </tr>
+    <tr>
+      <td><strong>Multi-line &amp; long commands</strong></td>
+      <td>
+        Hard-wraps a single unhighlighted command with no neighbors visible.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiline-builtin-dark.png" alt="Built-in Ctrl+R long command wrap" width="100%" />
+      </td>
+      <td>
+        Flattens newlines into <code>\n</code> and clips long lines with <code>..</code> at the right edge.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiline-fzf-dark.png" alt="Out-of-the-box fzf flattening multiline commands and clipping long lines" width="100%" />
+      </td>
+      <td>
+        Groups multi-line blocks visually, wraps long lines cleanly, and expands to scroll.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiline-zshireki-dark.png" alt="zshireki multiline grouping and clean wrapping" width="100%" />
+      </td>
+    </tr>
+    <tr>
+      <td><strong>Multi-word search &amp; colors</strong></td>
+      <td>
+        Exact substring only—<code>prod docker</code> fails to match.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiword-builtin-dark.png" alt="Built-in Ctrl+R failing multi-word search" width="100%" />
+      </td>
+      <td>
+        Matches words in any order, but displays plain monochrome text.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiword-fzf-dark.png" alt="fzf monochrome multi-word match" width="100%" />
+      </td>
+      <td>
+        Unordered multi-word match with underlined hits and shell syntax colors.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiword-zshireki-dark.png" alt="zshireki multi-word syntax-highlighted results" width="100%" />
+      </td>
+    </tr>
+    <tr>
+      <td><strong>Multi-line draft &amp; cancel</strong></td>
+      <td>
+        Pre-fills nothing from your draft and leaves a failing search prompt.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/cancel-builtin-dark.png" alt="Built-in Ctrl+R with multi-line draft" width="100%" />
+      </td>
+      <td>
+        Flattens your draft into a single-line query box and covers your prompt.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/cancel-fzf-dark.png" alt="fzf hiding multi-line draft" width="100%" />
+      </td>
+      <td>
+        Keeps your multi-line draft live in your prompt and restores it cleanly on <code>Esc</code>.<br /><br />
+        <img src="https://zshireki.zthxxx.me/images/compare/cancel-zshireki-dark.png" alt="zshireki keeping multi-line draft intact" width="100%" />
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+## Install
+
+### Ask your AI Agent
+
+Paste this directly to Claude Code, Codex, Cursor, Antigravity, or any coding agent:
+
+```text
+Read https://github.com/zthxxx/zshireki/blob/main/README.md and install the `zshireki` Zsh history search widget for me.
+```
 
 ### Homebrew (macOS & Linux)
 
@@ -70,8 +161,7 @@ brew install zthxxx/tap/zshireki
 
 ### npm / pnpm (macOS & Linux)
 
-Installs a native static binary via platform `optionalDependencies` behind a
-pure POSIX `#!/bin/sh` shim (zero Node.js startup latency on `Ctrl+R`):
+Installs a native static binary behind a lightweight POSIX shell shim (no Node.js startup overhead when pressing `Ctrl+R`):
 
 ```bash
 npm install -g zshireki
@@ -81,11 +171,7 @@ pnpm add -g zshireki
 
 ### GitHub Releases
 
-Download the prebuilt archive for your platform (`darwin` / `linux`, `arm64` /
-`amd64`) and verify against `checksums.txt` on the
-[Releases page](https://github.com/zthxxx/zshireki/releases), then place
-`zshireki` in a directory on your `$PATH` (the archive also includes
-`plugin/zshireki.plugin.zsh`).
+Download the prebuilt archive for your platform (`darwin` / `linux`, `arm64` / `amd64`) and verify against `checksums.txt` on the [Releases page](https://github.com/zthxxx/zshireki/releases), then place `zshireki` on your `$PATH` (the archive also includes `plugin/zshireki.plugin.zsh`).
 
 ### Build from Source
 
@@ -96,103 +182,60 @@ Requires Go 1.26+:
 CGO_ENABLED=0 go install -trimpath -ldflags "-s -w" github.com/zthxxx/zshireki/cmd/zshireki@latest
 ```
 
-Or clone and build a local static binary, then place it on your `$PATH`:
+Or clone and build locally:
 
 ```bash
 git clone https://github.com/zthxxx/zshireki.git
 cd zshireki
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/zshireki ./cmd/zshireki
-install -m 755 bin/zshireki ~/.local/bin/zshireki   # or /usr/local/bin/zshireki
+install -m 755 bin/zshireki ~/.local/bin/zshireki
 ```
 
-## Shell Setup
+### Shell Setup
 
-Global `npm`/`pnpm` installs and Homebrew `post_install` hooks automatically
-configure `~/.zshrc` (best-effort) using a **zero-fork static `source`**. You
-can also run `zshireki setup` directly at any time (for example, after building
-from source, extracting a GitHub Release, or on sandboxed macOS Homebrew where
-`post_install` cannot write to `$HOME`):
+Global `npm` / `pnpm` installs and Homebrew `post_install` hooks automatically configure `~/.zshrc` (best-effort) using a static `source` line with zero shell-startup forks. You can also run `zshireki setup` directly at any time (for example after building from source, extracting a release tarball, or on sandboxed macOS Homebrew where `post_install` cannot write to `$HOME`):
 
 ```bash
 zshireki setup
 ```
 
-`zshireki setup` is idempotent, **preserves symlinks** (atomically editing the
-resolved target rather than replacing `~/.zshrc`), and adapts automatically to
-your Zsh setup:
+`zshireki setup` is idempotent, **preserves symlinks** (editing the resolved target atomically rather than replacing `~/.zshrc`), and adapts automatically to your Zsh setup:
 
-- **Oh My Zsh**: installs `zshireki.plugin.zsh` into
-  `${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zshireki/` and adds `zshireki` to
-  `plugins=(...)`.
+- **Oh My Zsh**: installs `zshireki.plugin.zsh` into `${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zshireki/` and adds `zshireki` to `plugins=(...)`.
 - **Zinit**: appends a managed `zinit snippet` block.
-- **Antigen**: inserts a managed `antigen bundle` block directly before
-  `antigen apply`.
-- **Bare / Direct Zsh**: appends a managed `source` block at the end of
-  `~/.zshrc`.
+- **Antigen**: inserts a managed `antigen bundle` block directly before `antigen apply`.
+- **Bare / Direct Zsh**: appends a managed `source` block at the end of `~/.zshrc`.
 
-To preview without writing, run `zshireki setup --dry-run`. To remove managed
-entries cleanly, run `zshireki setup --uninstall`. To opt out of the npm
-post-install hook, set `ZSHIREKI_NO_POSTINSTALL=1`.
+Preview changes with `zshireki setup --dry-run`, remove managed entries cleanly with `zshireki setup --uninstall`, or skip the npm post-install hook with `ZSHIREKI_NO_POSTINSTALL=1`.
 
-### Manual Setup (Fallback)
+#### Manual Setup (Fallback)
 
-If you prefer managing `~/.zshrc` manually, source the static widget script
-near the **end** of `~/.zshrc` (after any plugin framework or `bindkey` setup
-so nothing overrides `^R`) — **zero subprocess forks** during shell startup:
-
-#### Homebrew
+If you prefer managing `~/.zshrc` manually, source the static widget file near the **end** of `~/.zshrc` (after any plugin framework or `bindkey` setup so nothing overrides `^R`):
 
 ```zsh
-# Apple Silicon macOS (Intel macOS: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
+# Homebrew (Apple Silicon: /opt/homebrew, Intel macOS: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
 source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
-```
 
-#### Zsh Plugin Managers
-
-Install the `zshireki` binary on your `$PATH`, then load the standalone
-zero-fork `plugin/zshireki.plugin.zsh`:
-
-```zsh
-# Zinit
+# Zinit (with `zshireki` binary on $PATH)
 zinit ice pick"plugin/zshireki.plugin.zsh"
 zinit light zthxxx/zshireki
 
-# Antigen
+# Antigen (with `zshireki` binary on $PATH)
 antigen bundle zthxxx/zshireki --loc=plugin
 
-# Oh My Zsh: copy plugin/zshireki.plugin.zsh to
-# ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zshireki/zshireki.plugin.zsh
-# and add `zshireki` to `plugins=(...)`
-
-# Manual source (cloned repo or extracted release archive)
-source /path/to/zshireki/plugin/zshireki.plugin.zsh
-```
-
-#### npm / pnpm, `go install`, or Standalone Binary
-
-Generate the static widget file **once** (or source
-`plugin/zshireki.plugin.zsh` directly from your global `zshireki` package
-directory):
-
-```zsh
+# npm / pnpm, `go install`, or standalone binary: generate once, then source
 mkdir -p ~/.config/zshireki
 zshireki init zsh > ~/.config/zshireki/zshireki.zsh
-```
-
-Then source it in `~/.zshrc`:
-
-```zsh
 source ~/.config/zshireki/zshireki.zsh
 ```
 
-> **Tip**: Because `zshireki` reads `$HISTFILE` directly, enabling
-> `setopt INC_APPEND_HISTORY` or `setopt SHARE_HISTORY` in `~/.zshrc` ensures
-> newly executed commands are flushed to `$HISTFILE` immediately and appear in
-> search without waiting for the shell to exit.
+> **Tip**: Enabling `setopt INC_APPEND_HISTORY` or `setopt SHARE_HISTORY` in `~/.zshrc` flushes newly run commands to `$HISTFILE` immediately so they appear in search without waiting for the shell to exit.
+
+## Customization
 
 ### Custom Keybinding
 
-Set `ZSHIREKI_KEYBIND` or `ZSHIREKI_KEYMAPS` **before** sourcing the widget:
+Set `ZSHIREKI_KEYBIND` or `ZSHIREKI_KEYMAPS` **before** sourcing the widget in `~/.zshrc`:
 
 ```zsh
 # Bind Alt+R instead of Ctrl+R
@@ -201,7 +244,7 @@ source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
 ```
 
 ```zsh
-# Bind only specific keymaps (Zsh array or space-separated string; default: emacs viins vicmd)
+# Bind only specific keymaps (default: emacs viins vicmd)
 ZSHIREKI_KEYMAPS=(emacs viins)
 source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
 ```
@@ -213,16 +256,16 @@ source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
 bindkey '^X^R' _zshireki_widget
 ```
 
-## Keybindings
+### Keybindings
 
 | Keys | Action |
 | --- | --- |
-| `Down`, `Ctrl+N`, `Ctrl+R` | Move to next older match (or scroll down inside an oversized multiline match) |
-| `Up`, `Ctrl+P`, `Ctrl+S` | Move to next newer match (or scroll up inside an oversized multiline match) |
-| `PageDown` / `PageUp` | Scroll by one full page (or page through an oversized multiline match) |
+| `Down`, `Ctrl+N`, `Ctrl+R` | Move to next older match (or scroll down inside a tall multi-line match) |
+| `Up`, `Ctrl+P`, `Ctrl+S` | Move to next newer match (or scroll up inside a tall multi-line match) |
+| `PageDown` / `PageUp` | Scroll by one full page (or page through a tall multi-line match) |
 | `Home` / `End` | Jump to newest / oldest match |
 | `Enter`, `Tab`, `Ctrl+J` | Insert selected command into command line (does not execute) |
-| `Esc`, `Ctrl+C`, `Ctrl+G` | Cancel and preserve query in `LBUFFER` (`RBUFFER` intact) |
+| `Esc`, `Ctrl+C`, `Ctrl+G` | Cancel and restore your typed draft |
 | `Left` / `Right`, `Ctrl+B` / `Ctrl+F` | Move input cursor left / right |
 | `Ctrl+A` / `Ctrl+E` | Move input cursor to start / end of query |
 | `Alt+Left`, `Ctrl+Left`, `Alt+B` | Move input cursor one word left |
@@ -233,7 +276,7 @@ bindkey '^X^R' _zshireki_widget
 | `Alt+D`, `Alt+Delete`, `Ctrl+Delete` | Delete word after cursor |
 | `Ctrl+U` / `Ctrl+K` | Clear to start / end of query |
 
-## CLI Options
+### CLI Options
 
 ```text
 zshireki init zsh
@@ -244,7 +287,7 @@ zshireki [flags] [-- <query>]
 | Flag | Default | Description |
 | --- | --- | --- |
 | `-f, --history-file <path>` | `$HISTFILE` or `~/.zsh_history` | Path to Zsh history file (exits `2` if explicitly set and missing) |
-| `-n, --limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Base visible candidate rows (auto-expands up to `floor(2/3 * H)` for tall matches) |
+| `-n, --limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Default visible candidate rows (auto-expands for tall matches) |
 | `--alt-screen` | `false` | Render in terminal alternate screen buffer instead of inline mode (also `ZSHIREKI_ALT_SCREEN=1`) |
 | `--no-color` | `false` | Disable all ANSI color/style output (also obeys `NO_COLOR`) |
 | `--debug` | `false` | Write diagnostic timing and exit info to `stderr` (also `ZSHIREKI_DEBUG=1`) |
@@ -255,13 +298,50 @@ zshireki [flags] [-- <query>]
 
 | Variable | Effect |
 | --- | --- |
-| `ZSHIREKI_KEYBIND` | Zsh key sequence bound to `_zshireki_widget` when sourcing the plugin (default `^R`; `''` or `none` skips auto-binding) |
-| `ZSHIREKI_KEYMAPS` | Zsh keymaps to bind (array or space-separated string; default `emacs viins vicmd`) |
+| `ZSHIREKI_KEYBIND` | Key sequence bound to `_zshireki_widget` when sourcing the plugin (default `^R`; `''` or `none` skips auto-binding) |
+| `ZSHIREKI_KEYMAPS` | Keymaps to bind (array or space-separated string; default `emacs viins vicmd`) |
 | `HISTFILE` | Default history file path when `-f` / `--history-file` is omitted |
-| `ZSHIREKI_LIMIT` | Base maximum visible candidate rows when `-n` / `--limit` is omitted |
-| `ZSHIREKI_ALT_SCREEN` | When set to `1`, renders in terminal alternate screen buffer (useful in terminals whose reflow shifts cursor on inline narrowing) |
-| `NO_COLOR` | When set and non-empty, disables all ANSI SGR output |
+| `ZSHIREKI_LIMIT` | Base visible candidate rows when `-n` / `--limit` is omitted |
+| `ZSHIREKI_ALT_SCREEN` | When set to `1`, renders in terminal alternate screen buffer |
+| `NO_COLOR` | When set and non-empty, disables all ANSI color output |
 | `ZSHIREKI_DEBUG` | When set to `1`, enables diagnostic logging to `stderr` |
+
+## Benchmark
+
+`zshireki` is engineered for zero perceived delay on both shell startup and `Ctrl+R` recall:
+
+- **Shell startup (`~/.zshrc`)**: static `source` with zero subprocess forks (`< 1 ms`)
+- **History parse & dedupe (100,000 entries)**: `~6.6 ms`
+- **Multi-word filter (100,000 entries)**: `~2.7 ms`
+- **Cold binary invocation**: `< 10 ms`
+
+Reproduce locally with:
+
+```bash
+go test -bench=. -benchmem ./internal/...
+```
+
+## Migration
+
+### From `zsh-history-enquirer`
+
+`zshireki` is the complete Go rewrite succeeding `zsh-history-enquirer`. Your existing `$HISTFILE` works as-is with no conversion:
+
+```bash
+# 1. Remove the old Node.js package
+npm uninstall -g zsh-history-enquirer
+# (or: brew uninstall zsh-history-enquirer)
+
+# 2. Remove any `zsh-history-enquirer` plugin/source lines from ~/.zshrc
+
+# 3. Install zshireki and run setup
+brew install zthxxx/tap/zshireki && zshireki setup
+```
+
+### From `fzf` or Built-in `Ctrl+R`
+
+- **Keep `fzf`'s other shortcuts (`Ctrl+T`, `Alt+C`)**: place `zshireki`'s `source` line **after** `eval "$(fzf --zsh)"` in `~/.zshrc` so `zshireki` handles `Ctrl+R` while `fzf` keeps everything else.
+- **Run side-by-side**: set `ZSHIREKI_KEYBIND='^[r'` before sourcing `zshireki` to bind `Alt+R` without touching your existing `Ctrl+R`.
 
 ## Development
 
@@ -276,8 +356,7 @@ task test:e2e   # Run isolated Debian + Alpine Docker PTY E2E suites
 task check      # Full quality gate: fmt -> lint -> test
 ```
 
-See [AGENTS.md](AGENTS.md) for architecture boundaries, invariants, and links
-to `docs/spec/` and `docs/design/`.
+See [AGENTS.md](AGENTS.md) for architecture boundaries, invariants, and links to `docs/spec/` and `docs/design/`.
 
 ## License
 
