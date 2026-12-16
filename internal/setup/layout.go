@@ -122,8 +122,9 @@ type pluginPlan struct {
 }
 
 // planPluginPath locates a readable, version-independent widget script in
-// priority order: explicit --plugin -> executable-relative -> embedded
-// fallback under $XDG_CONFIG_HOME/zshireki. It never writes files.
+// priority order: explicit --plugin -> executable-relative -> the XDG data home
+// (where install.sh puts the widget for ~/bin) -> embedded fallback under
+// $XDG_CONFIG_HOME/zshireki. It never writes files.
 func planPluginPath(opts *Options, homeDir, execPath string) pluginPlan {
 	if opts.PluginPath != "" && isReadableFile(opts.PluginPath) {
 		p := opts.PluginPath
@@ -141,6 +142,10 @@ func planPluginPath(opts *Options, homeDir, execPath string) pluginPlan {
 
 	if discovered := discoverPluginNearExecutable(execPath); discovered != "" {
 		return pluginPlan{path: discovered}
+	}
+
+	if dataWidget := filepath.Join(resolveXDGDataHome(opts, homeDir), pluginToken, standaloneScript); isReadableFile(dataWidget) {
+		return pluginPlan{path: dataWidget}
 	}
 
 	fallback := filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, standaloneScript)

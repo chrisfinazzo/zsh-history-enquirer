@@ -378,6 +378,13 @@ func resolveZshrcPath(opts *Options, homeDir string) string {
 	return filepath.Join(homeDir, ".zshrc")
 }
 
+func resolveXDGDataHome(opts *Options, homeDir string) string {
+	if filepath.IsAbs(opts.XDGDataHome) {
+		return opts.XDGDataHome
+	}
+	return filepath.Join(homeDir, ".local", "share")
+}
+
 func resolveXDGConfigHome(opts *Options, homeDir string) string {
 	if opts.XDGConfigHome != "" {
 		return opts.XDGConfigHome

@@ -325,7 +325,7 @@ bindkey '^X^R' _zshireki_widget
 ### CLI Options
 
 ```text
-zshireki setup [--plugin <path>] [--zshrc <path>] [--add-path] [--uninstall] [--dry-run] [--best-effort] [--quiet]
+zshireki setup [--plugin <path>] [--zshrc <path>] [--uninstall] [--dry-run] [--best-effort] [--quiet]
 zshireki init zsh   # print the widget script for packagers; do not eval it in ~/.zshrc
 zshireki [flags] [-- <query>]
 ```

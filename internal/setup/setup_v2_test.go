@@ -86,6 +86,23 @@ func TestSetupNeverAddsPath(t *testing.T) {
 		assertFileContent(t, filepath.Join(home, ".zshrc"), want)
 	})
 
+	t.Run("installer ~/bin layout sources the widget from the XDG data home", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		execPath := filepath.Join(home, "bin", "zshireki")
+		mustWriteFile(t, execPath, "#!/bin/sh\n", 0o755)
+		pluginPath := createTestPlugin(t, filepath.Join(home, ".local", "share", "zshireki"), standaloneScript)
+
+		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
+		if res.Action != ActionInstalled || res.PathDir != "" || res.PluginPath != pluginPath {
+			t.Fatalf("got Action=%q PathDir=%q PluginPath=%q", res.Action, res.PathDir, res.PluginPath)
+		}
+		want := markerStart + "\n" +
+			`[[ -r "$HOME/.local/share/zshireki/zshireki.zsh" ]] && source "$HOME/.local/share/zshireki/zshireki.zsh"` +
+			"\n" + markerEnd + "\n"
+		assertFileContent(t, filepath.Join(home, ".zshrc"), want)
+	})
+
 	t.Run("manual activation outside the block needs no block", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()

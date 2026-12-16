@@ -51,10 +51,7 @@ func legacyResidueHints(opts *Options, homeDir string) []string {
 		hints = append(hints, "antigen purge "+legacyRepo)
 	}
 
-	dataHome := opts.XDGDataHome
-	if dataHome == "" {
-		dataHome = filepath.Join(homeDir, ".local", "share")
-	}
+	dataHome := resolveXDGDataHome(opts, homeDir)
 	for _, root := range []string{filepath.Join(dataHome, "zinit"), filepath.Join(homeDir, ".zinit")} {
 		if exists(filepath.Join(root, "plugins", "zthxxx---"+legacyName)) {
 			hints = append(hints, "zinit delete "+legacyRepo)

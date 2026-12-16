@@ -4,7 +4,8 @@
 # Downloads the zshireki release archive for this platform from GitHub Releases,
 # verifies its SHA-256 checksum against the release `checksums.txt`, installs the
 # binary into a writable directory that is already on PATH (never editing PATH),
-# installs the Zsh widget to <prefix>/share/zshireki/zshireki.zsh, then runs
+# installs the Zsh widget (~/.local/share/zshireki for a bin dir under $HOME, otherwise
+# <prefix>/share/zshireki), then runs
 # `zshireki setup` to activate the Ctrl+R widget in ~/.zshrc.
 # Re-running the installer upgrades an existing installation in place.
 #
@@ -363,8 +364,22 @@ homebrew_owns() {
   [ -d /usr/local/Homebrew ] || [ -e /usr/local/bin/brew ]
 }
 
+# widget_dir_for <bin dir>: a bin dir under $HOME keeps the widget in the XDG data
+# home instead of creating ~/share next to ~/bin; system prefixes use <prefix>/share.
+widget_dir_for() {
+  case "$(normalize_path "$1")/" in
+    "$home_norm"/*)
+      case ${XDG_DATA_HOME:-} in
+        /*) printf '%s/zshireki' "${XDG_DATA_HOME%/}" ;;
+        *) printf '%s/.local/share/zshireki' "$home" ;;
+      esac
+      ;;
+    *) printf '%s/share/zshireki' "$(dirname "$1")" ;;
+  esac
+}
+
 # check_bin_dir <normalized dir>: prints why <dir> cannot be used, or nothing when
-# the binary and <prefix>/share/zshireki can both be written there.
+# the binary and its widget dir (see widget_dir_for) can both be written.
 check_bin_dir() {
   if ! list_contains "$path_list" "$1"; then
     printf 'not in PATH'
@@ -386,7 +401,7 @@ check_bin_dir() {
     printf 'does not exist and cannot be created by %s' "$current_user"
     return
   fi
-  cbd_share="$(dirname "$1")/share/zshireki"
+  cbd_share=$(widget_dir_for "$1")
   if ! can_create_dir "$cbd_share"; then
     printf '%s is not writable by %s' "$cbd_share" "$current_user"
   fi
@@ -551,13 +566,13 @@ main() {
     else
       can_create_dir "$bin_dir" || die "--bin-dir $bin_dir does not exist and cannot be created by $current_user"
     fi
-    can_create_dir "$(dirname "$bin_dir")/share/zshireki" ||
-      die "$(dirname "$bin_dir")/share/zshireki is not writable by $current_user (needed for the Zsh widget)"
+    can_create_dir "$(widget_dir_for "$bin_dir")" ||
+      die "$(widget_dir_for "$bin_dir") is not writable by $current_user (needed for the Zsh widget)"
     list_contains "$(normalized_path_entries)" "$(normalize_path "$bin_dir")" || bin_dir_on_path=0
   else
     choose_bin_dir
   fi
-  share_dir="$(dirname "$bin_dir")/share/zshireki"
+  share_dir=$(widget_dir_for "$bin_dir")
   exe="$bin_dir/zshireki"
   widget="$share_dir/zshireki.zsh"
 
