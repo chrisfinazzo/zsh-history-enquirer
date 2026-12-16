@@ -79,11 +79,13 @@ on every shell startup):
   required on user machines).
 - Runs `zshireki setup --best-effort --plugin #{opt_pkgshare}/zshireki.zsh` in
   `def post_install` to auto-configure `~/.zshrc` (symlink-safe, adapting to
-  Oh My Zsh, Zinit, Antigen, or direct `source`) when permitted.
-- Formula `caveats` notes that sandboxed macOS Homebrew environments where
-  `post_install` cannot write to `$HOME` can run `zshireki setup` (or manually
-  source `"#{opt_pkgshare}/zshireki.zsh"` in `~/.zshrc`, with optional
-  `ZSHIREKI_KEYBIND` customization).
+  Oh My Zsh, Zinit, Antigen, or direct `source`) when permitted. When setup
+  needs a manual edit (exit `3` without `--best-effort`) or cannot write
+  `$HOME` from the Homebrew sandbox, it changes nothing, prints the guidance,
+  and exits `0` so `brew install` never fails.
+- Formula `caveats` recommend running `zshireki setup`, with the manual
+  `source "#{opt_pkgshare}/zshireki.zsh"` line and optional `ZSHIREKI_KEYBIND`
+  customization as the fallback.
 
 ### 3. npm / pnpm
 
@@ -100,7 +102,9 @@ on every shell startup):
   run `zshireki setup --best-effort` / `--uninstall` on global installs only
   (`npm_config_global=true`), skipping automatically in CI (`CI=true`/`1`) or
   when `ZSHIREKI_NO_POSTINSTALL=1` is set so local workspace installs never
-  modify developer dotfiles.
+  modify developer dotfiles. `--best-effort` prints the manual-edit guidance
+  when setup cannot edit `~/.zshrc` safely and still exits `0`, so the package
+  install never fails.
 
 ### 4. GitHub Releases
 
