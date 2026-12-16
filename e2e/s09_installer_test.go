@@ -485,7 +485,7 @@ func TestS09_InstallerChecksumMismatchLeavesInstallUntouched(t *testing.T) {
 	requireInstalledFiles(t, installDir)
 }
 
-// The following cases call `zshireki setup --add-path` (contract §2.3/§2.6).
+// The following cases call `zshireki setup --add-path` (contract §2.3/§2.6; exit 3 = manual step required).
 
 func TestS09_InstallerFullSetupPutsBinaryOnPathAndActivatesCtrlR(t *testing.T) {
 	srv := newFakeReleaseServer(t)
@@ -585,7 +585,7 @@ zinit light-mode depth=1 wait lucid for \
 	}
 
 	run := runInstaller(t, srv, homeDir, "--version", s09Stable)
-	requireInstallerExit(t, run, 2)
+	requireInstallerExit(t, run, 3)
 	requireZshrcUnchanged(t, homeDir, []byte(legacy))
 	requireInstalledFiles(t, filepath.Join(homeDir, ".zshireki"))
 	if !strings.Contains(run.output, "zsh-history-enquirer") {

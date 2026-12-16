@@ -58,8 +58,12 @@ on every shell startup):
   `--version` from the install directory before replacing the previous one.
 - Then runs `zshireki setup --add-path` (skipped by `--no-setup` /
   `ZSHIREKI_NO_SETUP=1`). Exit codes: `0` installed and configured, `1`
-  installation failed, `2` installed but `~/.zshrc` needs the manual edits
-  printed by `zshireki setup`.
+  installation failed (nothing installed or replaced), `3` installed but
+  `~/.zshrc` needs the manual edits printed by `zshireki setup`; any other
+  non-zero code is passed through from a failed `zshireki setup` (for example
+  `2`, its usage or runtime error code) while the binary stays installed, and
+  the message suggests `--no-setup` or a newer version for releases that lack
+  `--add-path`.
 - Warns when another `zshireki` (Homebrew or npm) is already on `PATH` and
   when `zsh` is missing; honors `GITHUB_TOKEN` for API requests and
   `ZSHIREKI_REPO`, `ZSHIREKI_DOWNLOAD_BASE`, `ZSHIREKI_API_BASE` overrides

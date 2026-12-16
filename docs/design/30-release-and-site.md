@@ -59,7 +59,7 @@ curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- [--channel beta | --ver
       ├──► verify SHA-256 (sha256sum | shasum -a 256 | openssl dgst)
       ├──► probe <dir>/bin binary with --version, then atomic mv
       │      <dir>/bin/zshireki, <dir>/plugin/zshireki.plugin.zsh
-      └──► <dir>/bin/zshireki setup --add-path   (exit 2 passed through)
+      └──► <dir>/bin/zshireki setup --add-path   (exit 3 or setup error code passed through)
 ```
 
 - **Distribution without copies**: `site/vite.config.ts`
@@ -79,7 +79,7 @@ curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- [--channel beta | --ver
   `httptest` release server that builds archives from the binary under test,
   covering channel and version resolution, draft skipping, the redirect
   fallback, checksum mismatch, `--no-setup`, full setup with a `PATH` that
-  excludes the install directory, idempotent upgrades, and exit-code `2`
+  excludes the install directory, idempotent upgrades, and exit-code `3`
   propagation.
 
 ## npm Multi-Platform Workspace (`npm-workspace/`)

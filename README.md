@@ -173,7 +173,7 @@ curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --install-dir ~/.local/
 | `--install-dir <dir>` | `ZSHIREKI_INSTALL` | `~/.zshireki` |
 | `--no-setup` | `ZSHIREKI_NO_SETUP=1` | run `zshireki setup` |
 
-Without `curl`, use `wget -qO- https://zshireki.zthxxx.me/install | sh`. The same script is attached to every GitHub release as `install.sh`; set `GITHUB_TOKEN` if the GitHub API rate limit blocks version lookup. If `~/.zshrc` cannot be updated safely (for example a legacy `zsh-history-enquirer` entry or a read-only dotfile), the installer keeps the binary but leaves `~/.zshrc` untouched, prints the exact edits to make, and exits with code `2`; apply them and run `~/.zshireki/bin/zshireki setup --add-path`.
+Without `curl`, use `wget -qO- https://zshireki.zthxxx.me/install | sh`. The same script is attached to every GitHub release as `install.sh`; set `GITHUB_TOKEN` if the GitHub API rate limit blocks version lookup. If `~/.zshrc` cannot be updated safely (for example a legacy `zsh-history-enquirer` entry or a read-only dotfile), the installer keeps the binary but leaves `~/.zshrc` untouched, prints the exact edits to make, and exits with code `3`; apply them and run `~/.zshireki/bin/zshireki setup --add-path`. Any other non-zero exit after the download means `zshireki setup` itself failed while the binary stayed installed; re-run with `--no-setup` to skip it.
 
 ### Ask your AI Agent
 

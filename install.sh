@@ -34,9 +34,11 @@
 #
 # Exit codes:
 #   0  installed and shell configured (or --no-setup)
-#   1  installation failed
-#   2  installed, but ~/.zshrc needs a manual step; follow the printed guidance
-#      and run `zshireki setup` again
+#   1  installation failed; nothing was installed or replaced
+#   3  installed, but ~/.zshrc needs a manual step; follow the guidance printed
+#      by `zshireki setup` and run it again
+#   *  any other non-zero code is passed through from a failed `zshireki setup`
+#      (e.g. 2 = setup error); the binary is still installed
 #
 # Requirements: curl or wget, tar, gzip, and one of sha256sum / shasum / openssl.
 
@@ -398,17 +400,19 @@ main() {
         "$C_GREEN$C_BOLD" "$version" "$C_RESET" "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RESET" >&2
       exit 0
       ;;
-    2)
-      printf '\n%szshireki v%s is installed at %s, but ~/.zshrc was not changed.%s\n' \
+    3)
+      printf '\n%szshireki v%s is installed at %s, but your shell is not configured yet: ~/.zshrc was not changed.%s\n' \
         "$C_YELLOW$C_BOLD" "$version" "$(display_path "$exe")" "$C_RESET" >&2
       printf 'Apply the manual steps printed above, then run: %s setup --add-path\n' "$(display_path "$exe")" >&2
-      exit 2
+      exit 3
       ;;
     *)
-      printf '\n%szshireki v%s is installed at %s, but zshireki setup failed (exit %s).%s\n' \
+      printf '\n%szshireki v%s is installed at %s, but "zshireki setup --add-path" failed (exit %s).%s\n' \
         "$C_RED$C_BOLD" "$version" "$(display_path "$exe")" "$setup_status" "$C_RESET" >&2
-      printf 'Fix the error above and run: %s setup --add-path\n' "$(display_path "$exe")" >&2
-      exit 1
+      printf 'The binary itself is installed. Fix the error above and run: %s setup --add-path\n' "$(display_path "$exe")" >&2
+      printf 'If this version does not support --add-path (older releases), re-run the installer with --no-setup,\n' >&2
+      printf 'or install a newer version (--channel beta or --version <newer>).\n' >&2
+      exit "$setup_status"
       ;;
   esac
 }
