@@ -76,7 +76,9 @@ _zshireki_use_fzf() {
 
 _zshireki_use_builtin() {
   emulate -L zsh
-  _zshireki_bind_ctrl_r history-incremental-search-backward
+  # zshireki takes over the stock widget name while it owns ^R; the dot-prefixed builtin
+  # always refers to zsh's own incremental search.
+  _zshireki_bind_ctrl_r .history-incremental-search-backward
   print -rn -- $'\e]777;zshireki-tool:builtin\a' > /dev/tty 2>/dev/null || print -rn -- $'\e]777;zshireki-tool:builtin\a'
 }
 
