@@ -30,7 +30,42 @@ All channels deliver the identical `zshireki` CLI binary and activate via
 **zero-fork static `source`** in `~/.zshrc` (never `eval "$(zshireki init zsh)"`
 on every shell startup):
 
-### 1. Homebrew
+### 1. Install Script (`install.sh`)
+
+- Single POSIX `sh` script at the repository root, portable to `dash`,
+  BusyBox `ash`, macOS `/bin/sh`, and `bash`; requires `curl` or `wget`,
+  `tar`, and one of `sha256sum` / `shasum` / `openssl`.
+- Published at `https://zshireki.zthxxx.me/install` (and `/install.sh`),
+  attached to every GitHub release as `install.sh`, and available from the
+  repository raw URL; all three serve the same file.
+- Detects `darwin` / `linux` and `amd64` / `arm64` from `uname`; an `x86_64`
+  shell under Rosetta 2 on Apple Silicon installs the native `arm64` binary.
+  Unsupported platforms fail with an explicit message.
+- Release selection, highest precedence first:
+  1. `--version <v>` / `ZSHIREKI_VERSION` (`2.0.0` or `v2.0.0`).
+  2. `--channel beta` / `ZSHIREKI_CHANNEL=beta`: newest non-draft release,
+     including pre-releases.
+  3. `--channel stable` (default): latest non-pre-release from the GitHub
+     `releases/latest` API, falling back to the `/releases/latest` web
+     redirect when the API is unavailable; if no stable release exists the
+     script exits `1` and suggests `--channel beta`.
+- Downloads `zshireki_<version>_<os>_<arch>.tar.gz` and `checksums.txt`,
+  verifies SHA-256 before touching the install directory, and aborts on any
+  mismatch.
+- Installs to `--install-dir` / `ZSHIREKI_INSTALL` (default `~/.zshireki`):
+  `bin/zshireki` and `plugin/zshireki.plugin.zsh`, each replaced atomically,
+  so re-running the script upgrades in place. The binary is probed with
+  `--version` from the install directory before replacing the previous one.
+- Then runs `zshireki setup --add-path` (skipped by `--no-setup` /
+  `ZSHIREKI_NO_SETUP=1`). Exit codes: `0` installed and configured, `1`
+  installation failed, `2` installed but `~/.zshrc` needs the manual edits
+  printed by `zshireki setup`.
+- Warns when another `zshireki` (Homebrew or npm) is already on `PATH` and
+  when `zsh` is missing; honors `GITHUB_TOKEN` for API requests and
+  `ZSHIREKI_REPO`, `ZSHIREKI_DOWNLOAD_BASE`, `ZSHIREKI_API_BASE` overrides
+  (used by E2E tests against a local release server).
+
+### 2. Homebrew
 
 - Distributed via tap repository `zthxxx/homebrew-tap` (`Formula/zshireki.rb`).
 - Installs both the prebuilt static Go binary (`bin.install "zshireki"`) and
@@ -46,7 +81,7 @@ on every shell startup):
   source `"#{opt_pkgshare}/zshireki.zsh"` in `~/.zshrc`, with optional
   `ZSHIREKI_KEYBIND` customization).
 
-### 2. npm / pnpm
+### 3. npm / pnpm
 
 - Main package `zshireki` declares platform-specific `optionalDependencies`:
   - `@zshireki/darwin-arm64`
@@ -63,13 +98,13 @@ on every shell startup):
   when `ZSHIREKI_NO_POSTINSTALL=1` is set so local workspace installs never
   modify developer dotfiles.
 
-### 3. GitHub Releases
+### 4. GitHub Releases
 
 - Direct `.tar.gz` archives per OS/arch (bundling `zshireki` and
   `plugin/zshireki.plugin.zsh`) plus `checksums.txt` on GitHub Releases for
   manual installation or scripted provisioning.
 
-### 4. Zsh Plugin Managers
+### 5. Zsh Plugin Managers
 
 - Repository includes standalone zero-fork `plugin/zshireki.plugin.zsh`
   (byte-for-byte identical to `internal/shell/zshireki.zsh`) compatible with
@@ -78,7 +113,7 @@ on every shell startup):
   subprocess calls; gracefully falls back to Zsh's native
   `.history-incremental-search-backward` if `zshireki` is absent from `PATH`.
 
-### 5. Build from Source
+### 6. Build from Source
 
 - Standard Go toolchain build (`CGO_ENABLED=0 go build ./cmd/zshireki`) or
   `task build` via `Taskfile.yml`.
