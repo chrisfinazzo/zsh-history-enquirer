@@ -13,6 +13,7 @@ type manualReason int
 const (
 	reasonLegacy manualReason = iota
 	reasonNotWritable
+	reasonConflict
 )
 
 // guidanceInput carries everything needed to tell a user or agent how to
@@ -61,6 +62,8 @@ func renderGuidance(in *guidanceInput) string {
 		fmt.Fprintf(&b, "Reason: %s was found that cannot be edited safely.\n", strings.Join(what, " and "))
 	case reasonNotWritable:
 		fmt.Fprintf(&b, "Reason: cannot write the Zsh configuration (%v).\n", in.cause)
+	case reasonConflict:
+		fmt.Fprintf(&b, "Reason: %v.\n", in.cause)
 	}
 	fileDesc := in.zshrcPath
 	if in.wasSymlink {
@@ -103,6 +106,8 @@ func renderGuidance(in *guidanceInput) string {
 		next("Re-run: zshireki setup")
 	case reasonNotWritable:
 		next("Make %s writable and re-run: zshireki setup", in.resolved)
+	case reasonConflict:
+		next("Resolve the conflict above and re-run: zshireki setup")
 	}
 
 	if in.block != "" {

@@ -7,11 +7,16 @@ import (
 	"testing"
 )
 
-// goldenBlock is the managed block every golden case ends with: the installer
-// layout under $HOME with its bin directory already on PATH (no PATH line).
-const goldenBlock = "# >>> zshireki >>>\n" +
-	`[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"` +
-	"\n# <<< zshireki <<<\n"
+// goldenBlock and goldenZinitBlock are the managed blocks the golden cases
+// end with: the widget under $HOME/.zshireki/plugin, loaded with a plain
+// source, or with zinit's own syntax when the rc uses zinit.
+const (
+	goldenBlock = "# >>> zshireki >>>\n" +
+		`[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"` +
+		"\n# <<< zshireki <<<\n"
+	goldenZinitBlock   = "# >>> zshireki >>>\nzinit light \"$HOME/.zshireki/plugin\"\n# <<< zshireki <<<\n"
+	goldenAntigenBlock = "# >>> zshireki >>>\nantigen bundle \"$HOME/.zshireki/plugin\"\n# <<< zshireki <<<\n"
+)
 
 // runGolden writes before as .zshrc, runs setup and returns the result and
 // the resulting .zshrc.
@@ -43,6 +48,10 @@ func TestLegacyMigrationGolden(t *testing.T) {
 		before   string
 		after    string // expected .zshrc before the appended managed block
 		wantKind string
+		// block is the appended managed block (default goldenBlock); full marks
+		// after as the complete expected .zshrc.
+		block string
+		full  bool
 	}{
 		{
 			name:   "real zinit for block (entry first, with its ice)",
@@ -56,6 +65,7 @@ func TestLegacyMigrationGolden(t *testing.T) {
         zsh-users/zsh-autosuggestions
 `,
 			wantKind: LegacyKindZinitEntry,
+			block:    goldenZinitBlock,
 		},
 		{
 			name: "for block entry first without ice",
@@ -67,6 +77,7 @@ func TestLegacyMigrationGolden(t *testing.T) {
     zsh-users/zsh-autosuggestions
 `,
 			wantKind: LegacyKindZinitEntry,
+			block:    goldenZinitBlock,
 		},
 		{
 			name: "for block entry in the middle with its ice",
@@ -81,6 +92,7 @@ func TestLegacyMigrationGolden(t *testing.T) {
     zsh-users/zsh-autosuggestions
 `,
 			wantKind: LegacyKindZinitEntry,
+			block:    goldenZinitBlock,
 		},
 		{
 			name: "for block entry last drops the trailing backslash",
@@ -93,6 +105,7 @@ func TestLegacyMigrationGolden(t *testing.T) {
     zsh-users/zsh-completions
 `,
 			wantKind: LegacyKindZinitEntry,
+			block:    goldenZinitBlock,
 		},
 		{
 			name: "for block with the only entry is commented out",
@@ -115,12 +128,14 @@ func TestLegacyMigrationGolden(t *testing.T) {
     zsh-users/zsh-completions zsh-users/zsh-autosuggestions
 `,
 			wantKind: LegacyKindZinitEntry,
+			block:    goldenZinitBlock,
 		},
 		{
 			name:     "single-line for statement",
 			before:   "zinit wait lucid for zsh-users/zsh-completions zthxxx/zsh-history-enquirer\n",
 			after:    "zinit wait lucid for zsh-users/zsh-completions\n",
 			wantKind: LegacyKindZinitEntry,
+			block:    goldenZinitBlock,
 		},
 		{
 			name: "ice value continued inside quotes belongs to the entry",
@@ -134,6 +149,7 @@ func TestLegacyMigrationGolden(t *testing.T) {
     zsh-users/zsh-autosuggestions
 `,
 			wantKind: LegacyKindZinitEntry,
+			block:    goldenZinitBlock,
 		},
 		{
 			name: "ice value continued inside quotes of another entry is kept",
@@ -149,6 +165,7 @@ func TestLegacyMigrationGolden(t *testing.T) {
     zsh-users/zsh-autosuggestions
 `,
 			wantKind: LegacyKindZinitEntry,
+			block:    goldenZinitBlock,
 		},
 		{
 			name: "zinit ice lines are disabled with the light they apply to",
@@ -163,6 +180,32 @@ zinit light zsh-users/zsh-autosuggestions
 zinit light zsh-users/zsh-autosuggestions
 `,
 			wantKind: LegacyKindCommentedOut,
+			block:    goldenZinitBlock,
+		},
+		{
+			name: "zinit ice naming the legacy plugin file pairs with its light",
+			before: `source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
+
+zinit ice wait lucid pick"zsh-history-enquirer.plugin.zsh"
+zinit light zthxxx/zsh-history-enquirer
+`,
+			after: `source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
+
+` + legacyDisabledPrefix + `zinit ice wait lucid pick"zsh-history-enquirer.plugin.zsh"
+` + legacyDisabledPrefix + `zinit light zthxxx/zsh-history-enquirer
+`,
+			wantKind: LegacyKindCommentedOut,
+			block:    goldenZinitBlock,
+		},
+		{
+			name: "zinit ice naming the legacy plugin before another plugin stays",
+			before: `zinit ice pick"zsh-history-enquirer.plugin.zsh"
+zinit light someone/fork-of-it
+`,
+			after: `zinit ice pick"zsh-history-enquirer.plugin.zsh"
+zinit light someone/fork-of-it
+`,
+			block: goldenZinitBlock,
 		},
 		{
 			name: "antigen bundles heredoc line is removed",
@@ -179,9 +222,10 @@ antigen bundles <<EOBUNDLES
 git
 zsh-users/zsh-autosuggestions
 EOBUNDLES
-antigen apply
+` + goldenAntigenBlock + `antigen apply
 `,
 			wantKind: LegacyKindHeredocLine,
+			full:     true,
 		},
 		{
 			name: "multi-line plugins entry is removed",
@@ -216,11 +260,21 @@ history_enquire
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			res, got, home := runGolden(t, tc.before)
-			want := tc.after + "\n" + goldenBlock
+			block := tc.block
+			if block == "" {
+				block = goldenBlock
+			}
+			want := tc.after + "\n" + block
+			if tc.full {
+				want = tc.after
+			}
 			if got != want {
 				t.Fatalf(".zshrc mismatch\n--- want\n%s\n--- got\n%s", want, got)
 			}
-			if len(res.LegacyChanges) == 0 || res.LegacyChanges[0].Kind != tc.wantKind {
+			if tc.wantKind == "" && len(res.LegacyChanges) != 0 {
+				t.Fatalf("LegacyChanges = %+v, want none", res.LegacyChanges)
+			}
+			if tc.wantKind != "" && (len(res.LegacyChanges) == 0 || res.LegacyChanges[0].Kind != tc.wantKind) {
 				t.Fatalf("LegacyChanges = %+v, want first kind %q", res.LegacyChanges, tc.wantKind)
 			}
 

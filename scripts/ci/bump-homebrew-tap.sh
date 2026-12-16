@@ -141,11 +141,13 @@ class Zshireki < Formula
 
   def install
     bin.install "zshireki"
-    pkgshare.install "plugin/zshireki.plugin.zsh" => "zshireki.zsh"
+    pkgshare.install "plugin/zshireki.plugin.zsh"
+    # zshireki.zsh keeps rc lines and the history_enquire shim written for 2.0.0 working.
+    pkgshare.install_symlink pkgshare/"zshireki.plugin.zsh" => "zshireki.zsh"
   end
 
   def post_install
-    system bin/"zshireki", "setup", "--best-effort", "--plugin", opt_pkgshare/"zshireki.zsh"
+    system bin/"zshireki", "setup", "--best-effort", "--plugin", opt_pkgshare/"zshireki.plugin.zsh"
   end
 
   def caveats
@@ -153,13 +155,14 @@ class Zshireki < Formula
       To enable zshireki in ~/.zshrc, run:
         zshireki setup
 
-      It adapts to Oh My Zsh, Zinit, Antigen, or a plain ~/.zshrc, preserves
+      It uses the plugin syntax of Oh My Zsh, Zinit, or Antigen (or one
+      `source` line in a plain ~/.zshrc), preserves
       symlinks, and migrates zsh-history-enquirer lines it can edit safely.
       When it cannot edit ~/.zshrc safely, it changes nothing and prints the
       exact lines to add or remove.
 
       Or add this line to ~/.zshrc manually (zero subprocess forks at startup):
-        source "#{opt_pkgshare}/zshireki.zsh"
+        source "#{opt_pkgshare}/zshireki.plugin.zsh"
 
       To customize the keybinding (default: ^R), set ZSHIREKI_KEYBIND before sourcing:
         ZSHIREKI_KEYBIND='^[r'
@@ -170,7 +173,8 @@ class Zshireki < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/zshireki --version")
-    assert_predicate pkgshare/"zshireki.zsh", :exist?
+    assert_predicate pkgshare/"zshireki.plugin.zsh", :exist?
+    assert_predicate pkgshare/"zshireki.zsh", :symlink?
     init_script = shell_output("#{bin}/zshireki init zsh")
     assert_match "zle -N", init_script
     assert_match "bindkey", init_script

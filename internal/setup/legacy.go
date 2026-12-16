@@ -152,6 +152,11 @@ func planLegacyMigration(content string) legacyPlan {
 		}
 		stmtCode := strings.TrimSpace(content[ln.start:lines[last].end])
 
+		// A top-level `zinit ice` line only configures the next zinit command,
+		// even when an ice value names the legacy plugin (pick"zsh-history-enquirer.plugin.zsh");
+		// it joins iceLines and is disabled together with the legacy load it precedes.
+		simpleIce := last == i && depth == 0 && !st.listOp && isZinitIceCommand(code)
+
 		switch {
 		case containsForkedLoader(stmtCode):
 			if last == i && depth == 0 && forkedLoaderRe.MatchString(code) {
@@ -159,11 +164,12 @@ func planLegacyMigration(content string) legacyPlan {
 			} else {
 				unsafe(i, i, last, true)
 			}
+		case simpleIce:
 		case statementHasLegacyRef(st, stmtCode):
 			plan.migrateStatement(lines, st, i, last, depth, iceLines, edits, commentOut, unsafe)
 		}
 
-		if last == i && depth == 0 && !st.listOp && isZinitIceCommand(code) {
+		if simpleIce {
 			iceLines = append(iceLines, i)
 		} else {
 			iceLines = nil
@@ -190,7 +196,9 @@ func planLegacyMigration(content string) legacyPlan {
 
 	updated := applyLineEdits(lines, edits)
 	if declHasLegacy {
-		if stripped, ok := removeOMZPlugin(updated, legacyName); ok {
+		// Swapped in place; setup drops the zshireki entry again when it does not
+		// load zshireki through Oh My Zsh.
+		if stripped, ok := replaceOMZPlugin(updated, legacyName, pluginToken); ok {
 			tokenLine := declFirst
 			for l := declFirst; l <= declLast; l++ {
 				if strings.Contains(stripInlineComment(lines[l].text), legacyName) {

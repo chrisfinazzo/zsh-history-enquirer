@@ -72,7 +72,7 @@ shell startup, and forks the user's own `.zshrc` already has are left as they ar
   (whole-download retries), verifies SHA-256 before writing anything, and
   aborts on any mismatch.
 - Installs `<bin-dir>/zshireki` and the widget at
-  `<prefix>/share/zshireki/zshireki.zsh` (`<prefix>` is the parent of
+  `<prefix>/share/zshireki/zshireki.plugin.zsh` (`<prefix>` is the parent of
   `<bin-dir>`, matching the Homebrew layout that `zshireki setup` discovers),
   each replaced atomically, so re-running the script upgrades in place. The
   binary is probed with `--version` from `<bin-dir>` before replacing the
@@ -98,18 +98,20 @@ shell startup, and forks the user's own `.zshrc` already has are left as they ar
 - Distributed via tap repository `zthxxx/homebrew-tap` (`Formula/zshireki.rb`).
 - Installs both the prebuilt static Go binary (`bin.install "zshireki"`) and
   the standalone zero-fork Zsh widget
-  (`pkgshare.install "plugin/zshireki.plugin.zsh" => "zshireki.zsh"`) for
+  (`pkgshare.install "plugin/zshireki.plugin.zsh"`, plus a `zshireki.zsh`
+  compatibility link for rc lines and the `history_enquire` shim written for
+  2.0.0) for
   `darwin/{arm64,amd64}` and `linux/{arm64,amd64}` (no source compilation
   required on user machines).
-- Runs `zshireki setup --best-effort --plugin #{opt_pkgshare}/zshireki.zsh` in
+- Runs `zshireki setup --best-effort --plugin #{opt_pkgshare}/zshireki.plugin.zsh` in
   `def post_install` to auto-configure `~/.zshrc` (symlink-safe; one `source`
-  of `#{opt_pkgshare}/zshireki.zsh` placed after any Oh My Zsh / Zinit /
-  Antigen load) when permitted. When setup
+  activation in the framework's plugin syntax, or a plain `source` of
+  `#{opt_pkgshare}/zshireki.plugin.zsh`) when permitted. When setup
   needs a manual edit (exit `3` without `--best-effort`) or cannot write
   `$HOME` from the Homebrew sandbox, it changes nothing, prints the guidance,
   and exits `0` so `brew install` never fails.
 - Formula `caveats` recommend running `zshireki setup`, with the manual
-  `source "#{opt_pkgshare}/zshireki.zsh"` line and optional `ZSHIREKI_KEYBIND`
+  `source "#{opt_pkgshare}/zshireki.plugin.zsh"` line and optional `ZSHIREKI_KEYBIND`
   customization as the fallback, and ask to run `zshireki uninstall-self`
   before `brew uninstall zshireki`, because Homebrew has no uninstall hook.
 
@@ -143,10 +145,11 @@ shell startup, and forks the user's own `.zshrc` already has are left as they ar
 ### 5. Zsh Plugin Managers
 
 - Repository includes standalone zero-fork `plugin/zshireki.plugin.zsh`
-  (byte-for-byte identical to `internal/shell/zshireki.zsh`). With Oh My Zsh,
-  Zinit, or Antigen it is loaded by the same plain `source` line after the
-  framework loads, never through `zinit snippet`, `antigen bundle`, or a
-  `plugins=(...)` entry, which fork or cache copies that go stale on upgrade.
+  (byte-for-byte identical to `internal/shell/zshireki.zsh`). The `.plugin.zsh`
+  name lets Oh My Zsh, Zinit, and Antigen load its directory with their own
+  syntax (`plugins=(... zshireki)` with a custom plugin link,
+  `zinit light "<dir>"`, `antigen bundle "<dir>"`), in place and without
+  `zinit snippet`, copies, or clones.
 - Registers `_zshireki_widget` directly in pure Zsh with zero `eval` or
   subprocess calls; gracefully falls back to Zsh's native
   `.history-incremental-search-backward` if `zshireki` is absent from `PATH`.
@@ -156,7 +159,7 @@ shell startup, and forks the user's own `.zshrc` already has are left as they ar
 - Standard Go toolchain build (`CGO_ENABLED=0 go build ./cmd/zshireki`) or
   `task build` via `Taskfile.yml`.
 - Run `zshireki setup`, which writes the embedded widget to
-  `~/.config/zshireki/zshireki.zsh` and adds the `source` block to `~/.zshrc`.
+  `~/.config/zshireki/zshireki.plugin.zsh` and configures `~/.zshrc` to load it.
 
 ## Interactive Web Sandbox & Demo Media
 

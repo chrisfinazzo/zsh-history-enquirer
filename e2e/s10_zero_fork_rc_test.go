@@ -68,7 +68,9 @@ func (z zfTrace) forked(zshirekiOnly bool) []string {
 }
 
 func (z zfTrace) fromZshireki(file, line string) bool {
-	if file == z.pluginPath {
+	// Frameworks may source the widget through their own path (the Oh My Zsh
+	// custom plugin link), so any zshireki.plugin.zsh counts as the widget.
+	if file == z.pluginPath || filepath.Base(file) == "zshireki.plugin.zsh" {
 		return true
 	}
 	if file != z.rcPath {
@@ -158,9 +160,16 @@ source "$ZSH/oh-my-zsh.sh"
 			anchor: `source "$ZSH/oh-my-zsh.sh"`,
 		},
 		{
+			// Like zinit, an absolute path is a local plugin sourced in place.
 			name: "zinit",
 			stub: `
-zinit() { : "zinit stub: $*"; }
+zinit() {
+  local a f
+  for a in "$@"; do
+    [[ $a == /* && -d $a ]] && for f in "$a"/*.plugin.zsh(N); do source "$f"; done
+  done
+  return 0
+}
 zinit light-mode wait lucid for \
     zsh-users/zsh-autosuggestions \
     zdharma-continuum/fast-syntax-highlighting
@@ -168,9 +177,18 @@ zinit light-mode wait lucid for \
 			anchor: "zdharma-continuum/fast-syntax-highlighting",
 		},
 		{
+			// Like antigen, a local directory bundle is sourced in place by apply.
 			name: "antigen",
 			stub: `
-antigen() { : "antigen stub: $*"; }
+typeset -ga _zf_bundles
+antigen() {
+  local b f
+  case $1 in
+    bundle) _zf_bundles+=("$2") ;;
+    apply) for b in "${_zf_bundles[@]}"; do [[ -d $b ]] && for f in "$b"/*.plugin.zsh(N); do source "$f"; done; done ;;
+  esac
+  return 0
+}
 antigen bundle git
 antigen apply
 `,
@@ -185,7 +203,7 @@ antigen apply
 			// install.sh layout: binary in a PATH directory, widget in share/.
 			prefix := filepath.Join(homeDir, ".local")
 			binPath := filepath.Join(prefix, "bin", "zshireki")
-			pluginPath := filepath.Join(prefix, "share", "zshireki", "zshireki.zsh")
+			pluginPath := filepath.Join(prefix, "share", "zshireki", "zshireki.plugin.zsh")
 			sessionPath := filepath.Dir(binPath) + ":" + s08MinimalPath
 			copyFileWithMode(t, cfg.BinaryPath, binPath, 0o755)
 			copyFileWithMode(t, cfg.PluginPath, pluginPath, 0o644)
@@ -194,7 +212,12 @@ antigen apply
 				if err := os.MkdirAll(filepath.Join(omzDir, "custom"), 0o755); err != nil {
 					t.Fatalf("mkdir omz: %v", err)
 				}
-				if err := os.WriteFile(filepath.Join(omzDir, "oh-my-zsh.sh"), []byte(": oh-my-zsh stub\n"), 0o644); err != nil {
+				omzStub := `ZSH_CUSTOM="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}"
+for _omz_p in "${plugins[@]}"; do
+  [[ -r "$ZSH_CUSTOM/plugins/${_omz_p}/${_omz_p}.plugin.zsh" ]] && source "$ZSH_CUSTOM/plugins/${_omz_p}/${_omz_p}.plugin.zsh"
+done
+`
+				if err := os.WriteFile(filepath.Join(omzDir, "oh-my-zsh.sh"), []byte(omzStub), 0o644); err != nil {
 					t.Fatalf("write omz stub: %v", err)
 				}
 			}
@@ -211,7 +234,7 @@ antigen apply
 			if err != nil {
 				t.Fatalf("read .zshrc: %v", err)
 			}
-			assertSourceBlockAfter(t, string(generated), fw.anchor)
+			assertZshirekiIntegration(t, string(generated), fw.name, fw.anchor)
 
 			s, trace := startTracedSession(t, homeDir, pluginPath, sessionPath)
 			if forked := trace.forked(true); len(forked) > 0 {
@@ -222,13 +245,9 @@ antigen apply
 				!strings.Contains(strings.Join(trace.forked(false), "\n"), "user-owned-fork") {
 				t.Fatalf("guard did not trace the user's own fork, so ignoring it proves nothing:\n%s", trace.text)
 			}
-			for _, want := range []string{
-				"> source " + pluginPath,
-				"> bindkey -M emacs -- '^R' _zshireki_widget",
-			} {
-				if !strings.Contains(trace.text, want) {
-					t.Fatalf("trace missing %q (widget not loaded under the guard):\n%s", want, trace.text)
-				}
+			if !regexp.MustCompile(`> source \S*zshireki\.plugin\.zsh`).MatchString(trace.text) ||
+				!strings.Contains(trace.text, "> bindkey -M emacs -- '^R' _zshireki_widget") {
+				t.Fatalf("trace shows no widget load under the guard:\n%s", trace.text)
 			}
 
 			openPicker(t, s)

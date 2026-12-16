@@ -398,9 +398,9 @@ func requireInstalledFiles(t *testing.T, homeDir, binDir string) {
 	if err != nil {
 		t.Fatalf("read E2E plugin: %v", err)
 	}
-	widget := filepath.Join(filepath.Dir(binDir), "share", "zshireki", "zshireki.zsh")
+	widget := filepath.Join(filepath.Dir(binDir), "share", "zshireki", "zshireki.plugin.zsh")
 	if rel, err := filepath.Rel(homeDir, binDir); err == nil && !strings.HasPrefix(rel, "..") {
-		widget = filepath.Join(homeDir, ".local", "share", "zshireki", "zshireki.zsh")
+		widget = filepath.Join(homeDir, ".local", "share", "zshireki", "zshireki.plugin.zsh")
 	}
 	gotPlugin, err := os.ReadFile(widget)
 	if err != nil {
@@ -670,7 +670,7 @@ func TestS09_InstallerFullSetupFindsBinaryWithoutPathLineAndActivatesCtrlR(t *te
 	requireDownloaded(t, srv, s09Stable)
 
 	rc := readZshrc(t, homeDir)
-	if strings.Count(rc, s09MarkerStart) != 1 || !strings.Contains(rc, ".local/share/zshireki/zshireki.zsh") {
+	if strings.Count(rc, s09MarkerStart) != 1 || !strings.Contains(rc, ".local/share/zshireki/zshireki.plugin.zsh") {
 		t.Fatalf(".zshrc lacks a single managed block sourcing the installed widget:\n%s", rc)
 	}
 	requireNoPathLine(t, rc)
@@ -772,7 +772,7 @@ func TestS09_InstallerMigratesLegacyZshirekiLayout(t *testing.T) {
 	if strings.Contains(rc, ".zshireki") {
 		t.Fatalf(".zshrc still references the 2.0.0 layout:\n%s", rc)
 	}
-	if strings.Count(rc, s09MarkerStart) != 1 || !strings.Contains(rc, ".local/share/zshireki/zshireki.zsh") {
+	if strings.Count(rc, s09MarkerStart) != 1 || !strings.Contains(rc, ".local/share/zshireki/zshireki.plugin.zsh") {
 		t.Fatalf(".zshrc lacks a single managed block sourcing the new widget:\n%s", rc)
 	}
 	requireNoPathLine(t, rc)
@@ -840,6 +840,6 @@ func TestS09_InstallerThenUninstallSelfRoundTrip(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("uninstall-self exit=%d\n%s", code, out)
 	}
-	requireNotExist(t, exe, filepath.Join(widgetDir, "zshireki.zsh"), widgetDir)
+	requireNotExist(t, exe, filepath.Join(widgetDir, "zshireki.plugin.zsh"), widgetDir)
 	requireZshrcUnchanged(t, homeDir, before)
 }

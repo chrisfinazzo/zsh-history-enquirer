@@ -426,11 +426,18 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 	if res.WasSymlink {
 		targetDesc = fmt.Sprintf("%s -> %s", res.ZshrcPath, res.ResolvedTarget)
 	}
-	switch res.Manager {
-	case "", setup.ManagerDirect:
-		fmt.Fprintf(streams.Stdout, "%s%s in %s\n", prefix, res.Action, targetDesc)
-	default:
-		fmt.Fprintf(streams.Stdout, "%s%s in %s (sourced after %s loads)\n", prefix, res.Action, targetDesc, res.Manager)
+	how := map[setup.Manager]string{
+		setup.ManagerOhMyZsh: "Oh My Zsh plugin: plugins entry + custom plugin link",
+		setup.ManagerZinit:   "zinit light",
+		setup.ManagerAntigen: "antigen bundle",
+		setup.ManagerDirect:  "source",
+	}[res.Manager]
+	if how == "" {
+		how = "source"
+	}
+	fmt.Fprintf(streams.Stdout, "%s%s in %s (%s)\n", prefix, res.Action, targetDesc, how)
+	if res.Note != "" && res.Action != setup.ActionAlreadyConfigured {
+		fmt.Fprintf(streams.Stdout, "%snote: %s\n", prefix, res.Note)
 	}
 	if res.PathDir != "" {
 		fmt.Fprintf(streams.Stdout, "%skept the PATH line for %s (2.0.0 installer layout)\n", prefix, res.PathDir)
@@ -445,7 +452,7 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 		fmt.Fprintf(streams.Stdout, "%skept %s (holds files setup did not create; remove it if unused)\n", prefix, dir)
 	}
 	for _, ch := range res.LegacyChanges {
-		reportLegacyChange(streams, prefix, res.ResolvedTarget, ch)
+		reportLegacyChange(streams, prefix, res.ResolvedTarget, res.Manager, ch)
 	}
 	if len(res.LegacyHints) > 0 {
 		fmt.Fprintf(streams.Stdout, "%szsh-history-enquirer leftovers found; clean them up with:\n", prefix)
@@ -459,14 +466,18 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 	return config.ExitConfirm
 }
 
-func reportLegacyChange(streams tty.IOStreams, prefix, file string, ch setup.LegacyChange) {
+func reportLegacyChange(streams tty.IOStreams, prefix, file string, manager setup.Manager, ch setup.LegacyChange) {
 	where := fmt.Sprintf("%s:%d", file, ch.Line)
 	if ch.EndLine > ch.Line {
 		where = fmt.Sprintf("%s:%d-%d", file, ch.Line, ch.EndLine)
 	}
 	switch ch.Kind {
 	case setup.LegacyKindPluginEntry:
-		fmt.Fprintf(streams.Stdout, "%sremoved zsh-history-enquirer from plugins=(...) at %s\n", prefix, where)
+		if manager == setup.ManagerOhMyZsh {
+			fmt.Fprintf(streams.Stdout, "%sreplaced zsh-history-enquirer with zshireki in plugins=(...) at %s\n", prefix, where)
+		} else {
+			fmt.Fprintf(streams.Stdout, "%sremoved zsh-history-enquirer from plugins=(...) at %s\n", prefix, where)
+		}
 	case setup.LegacyKindForkedLoader:
 		fmt.Fprintf(streams.Stdout, "%sreplaced subprocess loader at %s: %s\n", prefix, where, strings.TrimSpace(ch.Before))
 	case setup.LegacyKindZinitEntry:

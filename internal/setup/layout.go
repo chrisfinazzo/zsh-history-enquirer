@@ -144,11 +144,13 @@ func planPluginPath(opts *Options, homeDir, execPath string) pluginPlan {
 		return pluginPlan{path: discovered}
 	}
 
-	if dataWidget := filepath.Join(resolveXDGDataHome(opts, homeDir), pluginToken, standaloneScript); isReadableFile(dataWidget) {
-		return pluginPlan{path: dataWidget}
+	for _, name := range []string{pluginFileName, standaloneScript} {
+		if dataWidget := filepath.Join(resolveXDGDataHome(opts, homeDir), pluginToken, name); isReadableFile(dataWidget) {
+			return pluginPlan{path: dataWidget}
+		}
 	}
 
-	fallback := filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, standaloneScript)
+	fallback := filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, pluginFileName)
 	return pluginPlan{path: fallback, writeFallback: true}
 }
 
@@ -158,13 +160,18 @@ func discoverPluginNearExecutable(execPath string) string {
 	}
 	stableExec, layout := classifyExecutable(execPath)
 
+	// zshireki.plugin.zsh is the widget name in every layout; zshireki.zsh is
+	// the Homebrew compatibility link and the name earlier builds installed.
 	relCandidates := [][]string{
+		{"..", "share", pluginToken, pluginFileName},
 		{"..", "share", pluginToken, standaloneScript},
 		{"..", "plugin", pluginFileName},
 		{"..", "..", "plugin", pluginFileName},
 	}
 	if layout == layoutHomebrew {
-		relCandidates = append(relCandidates, []string{"..", "opt", pluginToken, "share", pluginToken, standaloneScript})
+		relCandidates = append(relCandidates,
+			[]string{"..", "opt", pluginToken, "share", pluginToken, pluginFileName},
+			[]string{"..", "opt", pluginToken, "share", pluginToken, standaloneScript})
 	}
 
 	// Prefer paths relative to the (symlinked) invoked executable before the

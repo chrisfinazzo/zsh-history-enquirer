@@ -56,7 +56,7 @@ func TestS12_UninstallSelfInstallerLayout(t *testing.T) {
 	homeDir := t.TempDir()
 	binPath := filepath.Join(homeDir, ".local", "bin", "zshireki")
 	widgetDir := filepath.Join(homeDir, ".local", "share", "zshireki")
-	widget := filepath.Join(widgetDir, "zshireki.zsh")
+	widget := filepath.Join(widgetDir, "zshireki.plugin.zsh")
 	copyFileWithMode(t, cfg.BinaryPath, binPath, 0o755)
 	copyFileWithMode(t, cfg.PluginPath, widget, 0o644)
 	sessionPath := filepath.Dir(binPath) + ":" + s08MinimalPath

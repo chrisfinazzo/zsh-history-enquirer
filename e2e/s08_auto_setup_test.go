@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -200,20 +201,21 @@ source "$ZSH/oh-my-zsh.sh"
 	}
 
 	out := runZshirekiSetup(t, homeDir, nil)
-	if !strings.Contains(out, "oh-my-zsh") {
-		t.Fatalf("expected oh-my-zsh manager in output, got: %q", out)
+	if !strings.Contains(out, "Oh My Zsh plugin") {
+		t.Fatalf("expected the Oh My Zsh integration in output, got: %q", out)
 	}
 
 	updated, err := os.ReadFile(zshrcPath)
 	if err != nil {
 		t.Fatalf("read OMZ .zshrc: %v", err)
 	}
-	assertSourceBlockAfter(t, string(updated), `source "$ZSH/oh-my-zsh.sh"`)
-	if !strings.Contains(string(updated), "plugins=(git)\n") {
-		t.Fatalf("OMZ plugins=(...) must stay untouched:\n%s", string(updated))
+	assertZshirekiIntegration(t, string(updated), "oh-my-zsh", "")
+	if !strings.Contains(string(updated), "plugins=(git zshireki)\n") {
+		t.Fatalf("OMZ plugins=(...) must gain zshireki:\n%s", string(updated))
 	}
-	if _, err := os.Stat(filepath.Join(omzDir, "custom", "plugins", "zshireki")); !os.IsNotExist(err) {
-		t.Fatalf("setup must not copy the widget into $ZSH_CUSTOM (err=%v)", err)
+	link := filepath.Join(omzDir, "custom", "plugins", "zshireki", "zshireki.plugin.zsh")
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("Oh My Zsh custom plugin must be a symlink to the widget (err=%v)", err)
 	}
 
 	verifyCtrlRConfirmInAutoSetupShell(t, homeDir, nil)
@@ -223,10 +225,13 @@ func TestS08_ZinitAutoAdapt(t *testing.T) {
 	homeDir := t.TempDir()
 	zshrcPath := filepath.Join(homeDir, ".zshrc")
 	zshrcContent := s08BaseZshrc(homeDir) + `
+# zinit stub: like zinit, an absolute path is a local plugin loaded in place.
 zinit() {
-  if [[ "$1" == "snippet" && -r "$2" ]]; then
-    source "$2"
-  fi
+  local a f
+  for a in "$@"; do
+    [[ $a == /* && -d $a ]] && for f in "$a"/*.plugin.zsh(N); do source "$f"; done
+  done
+  return 0
 }
 zinit light example/stub-plugin
 `
@@ -243,7 +248,7 @@ zinit light example/stub-plugin
 	if err != nil {
 		t.Fatalf("read zinit .zshrc: %v", err)
 	}
-	assertSourceBlockAfter(t, string(updated), "zinit light example/stub-plugin")
+	assertZshirekiIntegration(t, string(updated), "zinit", "zinit light example/stub-plugin")
 
 	verifyCtrlRConfirmInAutoSetupShell(t, homeDir, nil)
 }
@@ -286,7 +291,7 @@ antigen apply
 	if err != nil {
 		t.Fatalf("read antigen .zshrc: %v", err)
 	}
-	assertSourceBlockAfter(t, string(updated), "\nantigen apply")
+	assertZshirekiIntegration(t, string(updated), "antigen", "")
 
 	verifyCtrlRConfirmInAutoSetupShell(t, homeDir, nil)
 }
@@ -417,7 +422,7 @@ func TestS08_InstallerPrefixLayoutSourcesShareWidget(t *testing.T) {
 	binDir := filepath.Join(prefix, "bin")
 	binPath := filepath.Join(binDir, "zshireki")
 	copyFileWithMode(t, cfg.BinaryPath, binPath, 0o755)
-	copyFileWithMode(t, cfg.PluginPath, filepath.Join(prefix, "share", "zshireki", "zshireki.zsh"), 0o644)
+	copyFileWithMode(t, cfg.PluginPath, filepath.Join(prefix, "share", "zshireki", "zshireki.plugin.zsh"), 0o644)
 
 	zshrcPath := filepath.Join(homeDir, ".zshrc")
 	if err := os.WriteFile(zshrcPath, []byte(s08BaseZshrc(homeDir)), 0o644); err != nil {
@@ -433,7 +438,7 @@ func TestS08_InstallerPrefixLayoutSourcesShareWidget(t *testing.T) {
 		t.Fatalf("read .zshrc: %v", err)
 	}
 	wantBlock := "# >>> zshireki >>>\n" +
-		`[[ -r "$HOME/.local/share/zshireki/zshireki.zsh" ]] && source "$HOME/.local/share/zshireki/zshireki.zsh"` +
+		`[[ -r "$HOME/.local/share/zshireki/zshireki.plugin.zsh" ]] && source "$HOME/.local/share/zshireki/zshireki.plugin.zsh"` +
 		"\n# <<< zshireki <<<\n"
 	if !strings.HasSuffix(string(raw), wantBlock) || strings.Contains(string(raw), "export PATH=") {
 		t.Fatalf(".zshrc must end with the source-only block:\n%s", string(raw))
@@ -585,37 +590,59 @@ source "$ZSH/oh-my-zsh.sh"
 	}
 
 	out := runZshirekiSetup(t, homeDir, nil)
-	if !strings.Contains(out, "removed zsh-history-enquirer from plugins=(...)") {
+	if !strings.Contains(out, "replaced zsh-history-enquirer with zshireki in plugins=(...)") {
 		t.Fatalf("setup output missing legacy migration notice:\n%s", out)
 	}
 	updated, err := os.ReadFile(zshrcPath)
 	if err != nil {
 		t.Fatalf("read OMZ .zshrc: %v", err)
 	}
-	if strings.Contains(string(updated), "zsh-history-enquirer\n") || !strings.Contains(string(updated), "plugins=(\n  git\n)") {
-		t.Fatalf("plugins=(...) not migrated:\n%s", string(updated))
+	if !strings.Contains(string(updated), "plugins=(\n  zshireki\n  git\n)") {
+		t.Fatalf("legacy plugins entry not replaced in place:\n%s", string(updated))
 	}
-	assertSourceBlockAfter(t, string(updated), `source "$ZSH/oh-my-zsh.sh"`)
+	assertZshirekiIntegration(t, string(updated), "oh-my-zsh", "")
 
 	verifyCtrlRConfirmInAutoSetupShell(t, homeDir, nil)
 }
 
-// assertSourceBlockAfter checks .zshrc activates zshireki only through the
-// managed `source` block, placed after the framework load statement anchor.
-func assertSourceBlockAfter(t *testing.T, zshrc, anchor string) {
+// assertZshirekiIntegration checks .zshrc loads zshireki with the framework's
+// own syntax: a plugins=(...) entry for Oh My Zsh (no managed block), a managed
+// `zinit light "<dir>"` after anchor for zinit, `antigen bundle "<dir>"` before
+// `antigen apply` for antigen, and a plain source after anchor otherwise.
+// No variant may fork, copy or clone.
+func assertZshirekiIntegration(t *testing.T, zshrc, framework, anchor string) {
 	t.Helper()
 	blockIdx := strings.Index(zshrc, "# >>> zshireki >>>")
-	anchorIdx := strings.Index(zshrc, anchor)
-	if blockIdx < 0 || anchorIdx < 0 || blockIdx < anchorIdx {
-		t.Fatalf("managed block (idx=%d) must follow %q (idx=%d):\n%s", blockIdx, anchor, anchorIdx, zshrc)
+	if framework == "oh-my-zsh" {
+		if blockIdx >= 0 || !regexp.MustCompile(`plugins=\([^)]*\bzshireki\b`).MatchString(zshrc) {
+			t.Fatalf("Oh My Zsh .zshrc must list zshireki in plugins=(...) without a managed block:\n%s", zshrc)
+		}
+		return
+	}
+	if blockIdx < 0 {
+		t.Fatalf(".zshrc has no managed block:\n%s", zshrc)
 	}
 	block := zshrc[blockIdx:]
-	if !strings.Contains(block, "]] && source ") {
-		t.Fatalf("managed block does not source the widget:\n%s", block)
+	block = block[:strings.Index(block, "# <<< zshireki <<<")]
+	want := map[string]string{"zinit": `zinit light "`, "antigen": `antigen bundle "`}[framework]
+	if want == "" {
+		want = "]] && source "
 	}
-	for _, forbidden := range []string{"zinit snippet", "antigen bundle", "init zsh", "$("} {
+	if !strings.Contains(block, want) {
+		t.Fatalf("managed block lacks %q:\n%s", want, block)
+	}
+	for _, forbidden := range []string{"zinit snippet", "--no-local-clone", "init zsh", "$("} {
 		if strings.Contains(block, forbidden) {
 			t.Fatalf("managed block contains %q:\n%s", forbidden, block)
 		}
+	}
+	if framework == "antigen" {
+		if applyIdx := strings.Index(zshrc, "\nantigen apply"); applyIdx < 0 || blockIdx > applyIdx {
+			t.Fatalf("antigen block must precede antigen apply:\n%s", zshrc)
+		}
+		return
+	}
+	if anchorIdx := strings.Index(zshrc, anchor); anchorIdx < 0 || blockIdx < anchorIdx {
+		t.Fatalf("managed block must follow %q:\n%s", anchor, zshrc)
 	}
 }

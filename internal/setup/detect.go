@@ -2,7 +2,6 @@ package setup
 
 import (
 	"os"
-	"slices"
 	"strings"
 )
 
@@ -160,8 +159,9 @@ func hasOhMyZshRef(content string) bool {
 	return false
 }
 
+// hasZinitRef reports a sourced zinit.zsh or any statement run through the
+// zinit (or zi) command, whatever its first argument (light-mode, ice, …).
 func hasZinitRef(content string) bool {
-	zinitSubcmds := []string{"light", "load", "ice", "snippet", "wait", "turbo"}
 	for _, ln := range splitLineSpans(content) {
 		code := strings.TrimSpace(stripInlineComment(ln.text))
 		if code == "" {
@@ -170,11 +170,8 @@ func hasZinitRef(content string) bool {
 		if strings.Contains(code, "zinit.zsh") {
 			return true
 		}
-		fields := strings.Fields(code)
-		for i := range len(fields) - 1 {
-			if fields[i] == zinitCommand && slices.Contains(zinitSubcmds, fields[i+1]) {
-				return true
-			}
+		if fields := strings.Fields(code); len(fields) >= 2 && isZinitCommand(fields[0]) {
+			return true
 		}
 	}
 	return false

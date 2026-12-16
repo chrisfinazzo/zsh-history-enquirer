@@ -92,9 +92,12 @@ type Result struct {
 	WasSymlink         bool
 }
 
+// fileWrite replaces path atomically with data, or with a symlink to
+// linkTarget when linkTarget is set.
 type fileWrite struct {
-	path string
-	data []byte
+	path       string
+	linkTarget string
+	data       []byte
 }
 
 // Run applies or removes zshireki's Zsh configuration idempotently while
@@ -153,37 +156,65 @@ func runInstall(opts *Options, res *Result, homeDir, existing string) (Result, e
 	}
 
 	base := legacy.updated
-	res.Manager = detectFramework(base)
-	base, res.RemovedPluginEntry = removeOMZPlugin(base, pluginToken)
+	in := chooseIntegration(opts, homeDir, base, plugin.path)
+	res.Manager, res.Note = in.manager, in.note
 
 	block := findManagedBlock(base)
 	blockText := ""
 	if block.found {
 		blockText = base[block.start:block.end]
 	}
-	res.PathDir = keptLegacyPathDir(opts, stableExec, blockText, homeDir)
+	// A manual activation outside the block stays user-owned.
+	userManaged := hasUnmanagedReference(base) && (!block.found || !blockHasActivation(blockText))
 
+	var writes []fileWrite
+	if in.manager == ManagerOhMyZsh && !userManaged {
+		base = insertOMZPlugin(base, findPluginsDecl(base), pluginToken)
+		link, err := planOMZLink(in.omzCustom, plugin.path)
+		if err != nil {
+			block, missing := manualBlock(opts, homeDir, stableExec, existing, plugin)
+			res.Action = ActionManualRequired
+			res.Guidance = renderGuidance(&guidanceInput{
+				reason:        reasonConflict,
+				cause:         err,
+				zshrcPath:     res.ZshrcPath,
+				resolved:      res.ResolvedTarget,
+				wasSymlink:    res.WasSymlink,
+				block:         block,
+				missingWidget: missing,
+			})
+			return *res, nil //nolint:nilerr // a foreign file in the plugin slot is reported as manual-required guidance
+		}
+		if link != nil {
+			writes = append(writes, *link)
+		}
+	} else {
+		var removed bool
+		base, removed = removeOMZPlugin(base, pluginToken)
+		res.RemovedPluginEntry = removed && omzTokenPresent(existing)
+	}
+
+	res.PathDir = keptLegacyPathDir(opts, stableExec, blockText, homeDir)
 	var body []string
 	if res.PathDir != "" {
 		body = append(body, renderPathLine(res.PathDir, homeDir))
 	}
-	var writes []fileWrite
-	// A manual activation outside the block stays user-owned; the block then
-	// only carries the PATH line, also on re-runs.
-	userManaged := hasUnmanagedReference(base) && (!block.found || !blockHasActivation(blockText))
 	if userManaged {
 		res.Note = "existing zshireki configuration found"
 	} else {
-		body = append(body, sourceLine(plugin.path, homeDir))
+		if line := in.activationLine(plugin.path, homeDir); line != "" {
+			body = append(body, line)
+		}
 		if plugin.writeFallback {
 			if script := []byte(shell.ZshInitScript()); fileContentDiffers(plugin.path, script) {
-				writes = append(writes, fileWrite{path: plugin.path, data: script})
+				// The widget must exist before a link or block points at it.
+				writes = append([]fileWrite{{path: plugin.path, data: script}}, writes...)
 			}
 		}
 	}
 
-	updated := placeManagedBlock(base, body)
-	cleanup := planLeftoverCleanup(opts, homeDir, plugin.path)
+	updated := in.placeBlock(base, body)
+	cleanup := planLeftoverCleanup(opts, homeDir, plugin.path, in.manager == ManagerOhMyZsh && !userManaged)
 	if dir := legacyOMZPluginDir(opts, homeDir); isDir(dir) {
 		// Only the symlink the old npm postinstall created is removed.
 		if holdsOnlyLegacyPluginLink(dir) {
@@ -194,7 +225,7 @@ func runInstall(opts *Options, res *Result, homeDir, existing string) (Result, e
 	}
 	res.LegacyHints = legacyResidueHints(opts, homeDir)
 
-	if updated == existing && len(writes) == 0 && len(cleanup.remove) == 0 {
+	if updated == existing && len(writes) == 0 && len(cleanup.remove)+len(cleanup.links) == 0 {
 		res.Action = ActionAlreadyConfigured
 		res.Kept = cleanup.kept
 		return *res, nil
@@ -213,7 +244,7 @@ func runInstall(opts *Options, res *Result, homeDir, existing string) (Result, e
 
 	res.LegacyChanges = legacy.changes
 	res.Action = ActionInstalled
-	if findManagedBlock(existing).found || hasUnmanagedReference(existing) || omzTokenPresent(existing) || len(cleanup.remove) > 0 {
+	if findManagedBlock(existing).found || hasUnmanagedReference(existing) || omzTokenPresent(existing) || len(cleanup.remove)+len(cleanup.links) > 0 {
 		res.Action = ActionUpdated
 	}
 	return *res, nil
@@ -233,8 +264,8 @@ func runUninstall(opts *Options, res *Result, homeDir, existing string, exists b
 			res.RemovedPluginEntry = true
 		}
 	}
-	cleanup := planLeftoverCleanup(opts, homeDir, "")
-	if !changed && len(cleanup.remove) == 0 {
+	cleanup := planLeftoverCleanup(opts, homeDir, "", false)
+	if !changed && len(cleanup.remove)+len(cleanup.links) == 0 {
 		res.Action = ActionSkipped
 		res.Note = "zshireki configuration not found"
 		if !exists {
@@ -278,7 +309,13 @@ func applyWrites(opts *Options, writes []fileWrite) error {
 		return nil
 	}
 	for _, w := range writes {
-		if err := atomicWriteFile(w.path, w.data); err != nil {
+		var err error
+		if w.linkTarget != "" {
+			err = atomicSymlink(w.path, w.linkTarget)
+		} else {
+			err = atomicWriteFile(w.path, w.data)
+		}
+		if err != nil {
 			return err
 		}
 	}

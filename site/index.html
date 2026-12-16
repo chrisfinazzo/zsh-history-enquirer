@@ -1182,11 +1182,11 @@
 
                 <div id="shell-panel-brew" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-brew" data-tab-panel="brew">
                   <div class="code-row is-multiline">
-                    <code><span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">${HOMEBREW_PREFIX:-/opt/homebrew}</span><span class="tok-path">/share/zshireki/zshireki.zsh</span><span class="tok-str">"</span></code>
+                    <code><span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">${HOMEBREW_PREFIX:-/opt/homebrew}</span><span class="tok-path">/share/zshireki/zshireki.plugin.zsh</span><span class="tok-str">"</span></code>
                     <button
                       class="copy-btn"
                       type="button"
-                      data-copy='source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"'
+                      data-copy='source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.plugin.zsh"'
                     >Copy</button>
                   </div>
                   <p class="panel-note">
@@ -1196,11 +1196,11 @@
 
                 <div id="shell-panel-plugin" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-plugin" data-tab-panel="plugin" hidden>
                   <div class="code-row is-multiline">
-                    <code><span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">$HOME</span><span class="tok-path">/.local/share/zshireki/zshireki.zsh</span><span class="tok-str">"</span></code>
+                    <code><span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">$HOME</span><span class="tok-path">/.local/share/zshireki/zshireki.plugin.zsh</span><span class="tok-str">"</span></code>
                     <button
                       class="copy-btn"
                       type="button"
-                      data-copy='source "$HOME/.local/share/zshireki/zshireki.zsh"'
+                      data-copy='source "$HOME/.local/share/zshireki/zshireki.plugin.zsh"'
                     >Copy</button>
                   </div>
                   <p class="panel-note">
@@ -1211,14 +1211,14 @@
                 <div id="shell-panel-npm" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-npm" data-tab-panel="npm" hidden>
                   <div class="code-row is-multiline">
                     <code><span class="tok-comment"># Run once (or pnpm root -g) to link the bundled static widget:</span>
-<span class="tok-cmd">mkdir</span> <span class="tok-flag">-p</span> <span class="tok-path">~/.config/zshireki</span> <span class="tok-op">&amp;&amp;</span> <span class="tok-cmd">ln</span> <span class="tok-flag">-sf</span> <span class="tok-str">"</span><span class="tok-op">$(</span><span class="tok-cmd">npm</span> <span class="tok-sub">root</span> <span class="tok-flag">-g</span><span class="tok-op">)</span><span class="tok-path">/zshireki/plugin/zshireki.plugin.zsh</span><span class="tok-str">"</span> <span class="tok-path">~/.config/zshireki/zshireki.zsh</span>
+<span class="tok-cmd">mkdir</span> <span class="tok-flag">-p</span> <span class="tok-path">~/.config/zshireki</span> <span class="tok-op">&amp;&amp;</span> <span class="tok-cmd">ln</span> <span class="tok-flag">-sf</span> <span class="tok-str">"</span><span class="tok-op">$(</span><span class="tok-cmd">npm</span> <span class="tok-sub">root</span> <span class="tok-flag">-g</span><span class="tok-op">)</span><span class="tok-path">/zshireki/plugin/zshireki.plugin.zsh</span><span class="tok-str">"</span> <span class="tok-path">~/.config/zshireki/zshireki.plugin.zsh</span>
 
 <span class="tok-comment"># Add to ~/.zshrc (zero subprocess forks at startup):</span>
-<span class="tok-cmd">source</span> <span class="tok-path">~/.config/zshireki/zshireki.zsh</span></code>
+<span class="tok-cmd">source</span> <span class="tok-path">~/.config/zshireki/zshireki.plugin.zsh</span></code>
                     <button
                       class="copy-btn"
                       type="button"
-                      data-copy='mkdir -p ~/.config/zshireki &amp;&amp; ln -sf "$(npm root -g)/zshireki/plugin/zshireki.plugin.zsh" ~/.config/zshireki/zshireki.zsh&#10;# Add to ~/.zshrc:&#10;source ~/.config/zshireki/zshireki.zsh'
+                      data-copy='mkdir -p ~/.config/zshireki &amp;&amp; ln -sf "$(npm root -g)/zshireki/plugin/zshireki.plugin.zsh" ~/.config/zshireki/zshireki.plugin.zsh&#10;# Add to ~/.zshrc:&#10;source ~/.config/zshireki/zshireki.plugin.zsh'
                     >Copy</button>
                   </div>
                   <p class="panel-note">
@@ -1237,7 +1237,7 @@
                     >Copy</button>
                   </div>
                   <p class="panel-note">
-                    Works for every install channel, including GitHub Releases and <code>go install</code>: it sources the installed widget file (writing it to <code>~/.config/zshireki/zshireki.zsh</code> when the binary ships without one), symlink-safe and with zero startup forks. Tip: enable <code>setopt SHARE_HISTORY</code> or <code>INC_APPEND_HISTORY</code> so new commands appear immediately.
+                    Works for every install channel, including GitHub Releases and <code>go install</code>: it sources the installed widget file (writing it to <code>~/.config/zshireki/zshireki.plugin.zsh</code> when the binary ships without one), symlink-safe and with zero startup forks. Tip: enable <code>setopt SHARE_HISTORY</code> or <code>INC_APPEND_HISTORY</code> so new commands appear immediately.
                   </p>
                 </div>
               </div>
@@ -1269,7 +1269,7 @@
                     <button
                       class="copy-btn"
                       type="button"
-                      data-copy="ZSHIREKI_KEYBIND='^[r'&#10;ZSHIREKI_KEYMAPS=(emacs viins vicmd)&#10;source &quot;${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh&quot;"
+                      data-copy="ZSHIREKI_KEYBIND='^[r'&#10;ZSHIREKI_KEYMAPS=(emacs viins vicmd)&#10;source &quot;${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.plugin.zsh&quot;"
                     >Copy</button>
                   </div>
                 </div>
@@ -1277,7 +1277,7 @@
                   <code><span class="tok-comment"># Add before sourcing zshireki in ~/.zshrc</span>
 <span class="tok-var">ZSHIREKI_KEYBIND</span><span class="tok-op">=</span><span class="tok-str">'^[r'</span>
 <span class="tok-var">ZSHIREKI_KEYMAPS</span><span class="tok-op">=(</span><span class="tok-val">emacs</span> <span class="tok-val">viins</span> <span class="tok-val">vicmd</span><span class="tok-op">)</span>
-<span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">${HOMEBREW_PREFIX:-/opt/homebrew}</span><span class="tok-path">/share/zshireki/zshireki.zsh</span><span class="tok-str">"</span></code>
+<span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">${HOMEBREW_PREFIX:-/opt/homebrew}</span><span class="tok-path">/share/zshireki/zshireki.plugin.zsh</span><span class="tok-str">"</span></code>
                 </div>
               </div>
             </div>

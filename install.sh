@@ -574,7 +574,7 @@ main() {
   fi
   share_dir=$(widget_dir_for "$bin_dir")
   exe="$bin_dir/zshireki"
-  widget="$share_dir/zshireki.zsh"
+  widget="$share_dir/zshireki.plugin.zsh"
 
   legacy_dir="$home/.zshireki"
   legacy_exe="$legacy_dir/bin/zshireki"
@@ -624,7 +624,11 @@ main() {
   [ -f "$tmp_dir/extract/plugin/zshireki.plugin.zsh" ] ||
     die "archive $asset does not contain plugin/zshireki.plugin.zsh"
 
-  mkdir -p "$bin_dir" "$share_dir" || die "could not create $bin_dir or $share_dir"
+  # Under a umask such as Debian's 002 a plain mkdir leaves the widget dir group-writable;
+  # plugin managers add it to fpath, and compinit's compaudit then forks `getent` on every
+  # shell start. Directories created here are always 755.
+  (umask 022 && mkdir -p "$bin_dir" "$share_dir") || die "could not create $bin_dir or $share_dir"
+  chmod 755 "$share_dir" 2>/dev/null || true
 
   # Probe the binary from its final directory (TMPDIR may be mounted noexec) before replacing anything.
   probe="$bin_dir/.zshireki.probe.$$"
@@ -636,6 +640,10 @@ main() {
   fi
   mv -f "$probe" "$exe"
   install_file "$tmp_dir/extract/plugin/zshireki.plugin.zsh" "$widget" 644
+  # Earlier builds named the widget zshireki.zsh; drop that copy once it is ours.
+  if [ -f "$share_dir/zshireki.zsh" ] && grep -q _zshireki_widget "$share_dir/zshireki.zsh" 2>/dev/null; then
+    rm -f "$share_dir/zshireki.zsh"
+  fi
   info "Installed ${C_GREEN}$installed_version${C_RESET} at $(display_path "$exe")"
   info "Installed the Zsh widget at $(display_path "$widget")"
 
