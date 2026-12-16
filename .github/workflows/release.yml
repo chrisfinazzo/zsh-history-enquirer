@@ -85,7 +85,6 @@ jobs:
     name: Bump Homebrew Tap
     runs-on: ubuntu-latest
     needs: [release]
-    if: "!contains(github.ref_name, '-')"
     steps:
       - uses: actions/checkout@v4
 

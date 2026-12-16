@@ -371,7 +371,10 @@ tasks:
         fi
         NPM_TAG="latest"
         case "${VER}" in
-          *-*) NPM_TAG="next" ;;
+          *-alpha*) NPM_TAG="alpha" ;;
+          *-beta*)  NPM_TAG="beta" ;;
+          *-rc*)    NPM_TAG="rc" ;;
+          *-*)      NPM_TAG="next" ;;
         esac
 
         PLATFORMS=(darwin-arm64 darwin-x64 linux-arm64 linux-x64)
