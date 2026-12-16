@@ -6,29 +6,32 @@ codes, and ZLE buffer state transitions.
 
 ## Zero-Fork Shell Activation
 
-`~/.zshrc` loads zshireki with exactly one `source` of the installed widget
-file, so loading zshireki adds **zero subprocesses**: no `eval "$(...)"`, no
-command substitution, no `zinit snippet`, and no plugin-manager copies. Other
-lines of the user's `.zshrc`, including their own forks, are not zshireki's to
-change. A forked loader delays the
-first prompt (and any prompt theme) on every shell start. The widget file
-binds the key to `_zshireki_widget`; the binary only runs when that key is
-pressed.
+`~/.zshrc` loads the installed widget file `zshireki.plugin.zsh` in place,
+through the plugin syntax of the framework that loads plugins, or one `source`
+line without a framework. Loading zshireki adds **zero subprocesses**: no
+`eval "$(...)"`, no command substitution, no `zinit snippet`, no copied or
+cloned plugin. Other lines of the user's `.zshrc`, including their own forks,
+are not zshireki's to change. A forked loader delays the first prompt (and any
+prompt theme) on every shell start. The widget file binds the key to
+`_zshireki_widget`; the binary only runs when that key is pressed.
 
 ```zsh
-# Install script (binary in a writable PATH dir such as ~/.local/bin; widget in ~/.local/share/zshireki)
-source "$HOME/.local/share/zshireki/zshireki.zsh"
+# Oh My Zsh: $ZSH_CUSTOM/plugins/zshireki/zshireki.plugin.zsh links to the widget
+plugins=(git zshireki)
 
-# Homebrew (Apple Silicon: /opt/homebrew, Intel: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
-source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
+# Zinit, after Zinit is set up (an absolute path is a local plugin)
+zinit light "$HOME/.local/share/zshireki"
 
-# npm / pnpm global install (literal path; never `$(npm root -g)` in .zshrc)
-source /usr/local/lib/node_modules/zshireki/plugin/zshireki.plugin.zsh
+# Antigen, before antigen apply (a local directory without .git is not cloned)
+antigen bundle "$HOME/.local/share/zshireki"
+
+# No framework (install script, Homebrew, or npm path; literal, never `$(npm root -g)`)
+source "$HOME/.local/share/zshireki/zshireki.plugin.zsh"
 ```
 
 Documentation, the site, setup guidance, and installers describe only two
-ways to activate: source the installed widget file, or run `zshireki setup`
-(which writes that `source` line). `plugin/zshireki.plugin.zsh` and
+ways to activate: load the installed widget file as above, or run
+`zshireki setup` (which writes it). `plugin/zshireki.plugin.zsh` and
 `internal/shell/zshireki.zsh` are byte-for-byte identical pure Zsh scripts;
 `zshireki init zsh` prints the latter for packagers and image builds and is
 never part of `.zshrc` loading.
@@ -45,31 +48,42 @@ writability preflight, so an aborted run changes nothing.
   `os.Lstat` and `filepath.EvalSymlinks` (with bounded `os.Readlink` traversal
   for dangling symlinks) and performs atomic temp-file + `os.Rename` strictly
   on the **resolved target**, never replacing a symlink with a regular file.
-- **One block for every framework**: Oh My Zsh, Zinit, Antigen, and plain
-  Zsh all get the same managed `# >>> zshireki >>> ... # <<< zshireki <<<`
-  block holding exactly one line,
-  `[[ -r "<widget>" ]] && source "<widget>"`. Framework detection (ignoring
-  `#`-commented lines) only decides placement and the reported label: the
-  block goes after the last framework load statement (`source
-  $ZSH/oh-my-zsh.sh`, `antigen apply`/`bundle`, zinit commands including
-  multi-line `for` statements, `zplug load`, `antidote load`), which by default
-  means the end of `.zshrc`, so framework plugins cannot rebind `^R` after
-  zshireki. An existing block that sits before such a statement moves to the
-  end; one already after it is updated in place.
-- **No widget copies**: setup never uses `zinit snippet` (forks `cp` on first
-  load and caches a copy), `antigen bundle`, or `$ZSH_CUSTOM/plugins` with a
-  `plugins=(...)` entry. Copies go stale on upgrade, and Homebrew
-  `post_install` cannot refresh them from its sandbox; sourcing the stable path
-  always loads the installed version.
+- **Framework syntax**: setup picks the framework that actually loads
+  plugins (ignoring `#`-commented lines): Oh My Zsh when `.zshrc` sources
+  `$ZSH/oh-my-zsh.sh`, otherwise zinit (a sourced `zinit.zsh` or any `zinit` /
+  `zi` statement, e.g. zinit loading Oh My Zsh libraries), otherwise antigen
+  (with an `antigen apply`), otherwise none.
+
+  | Framework | Written by setup | Placement |
+  | --- | --- | --- |
+  | Oh My Zsh | `zshireki` appended to `plugins=(...)` (a legacy `zsh-history-enquirer` entry is replaced in place) and `$ZSH_CUSTOM/plugins/zshireki/zshireki.plugin.zsh` as a symlink to the widget; no managed block | n/a |
+  | zinit | managed block `zinit light "<widget dir>"` | after the last zinit / framework load statement (default: end of file) |
+  | antigen | managed block `antigen bundle "<widget dir>"` | right before the first `antigen apply` |
+  | none | managed block `[[ -r "<widget>" ]] && source "<widget>"` | after the last framework load statement (default: end of file) |
+
+  The managed block uses the `# >>> zshireki >>>` / `# <<< zshireki <<<`
+  markers. Framework syntax needs the widget named `zshireki.plugin.zsh`
+  inside its own directory; otherwise, and when Oh My Zsh has no custom
+  directory or no simple `plugins=(...)` list, setup falls back to the plain
+  `source` and says why. A foreign file in the Oh My Zsh plugin slot stops
+  setup with guidance.
+- **No copies, no clones, no forks**: zinit treats an absolute path as a local
+  plugin and uses the directory itself (`zinit.zsh`: `[[ $1 = /* ]]` → user
+  `%`); antigen skips its local clone for an absolute path without its own
+  `.git` (antigen v2.3.0 `-antigen-parse-args`), and `--no-local-clone` is not
+  used because it clones a git-tracked directory. Both were measured with the
+  real frameworks: the widget loads in place and the steady-state fork count of
+  a login shell is unchanged. `zinit snippet` is never used (it copies the file
+  and forks `cp` on first load).
 - **Stable widget paths**: the referenced widget never contains a versioned
   directory.
 
   | Install layout | Executable | Widget referenced from `.zshrc` |
   | --- | --- | --- |
-  | `install.sh` | `<bin-dir>/zshireki`, a directory already on `PATH` (`~/.local/bin`, `~/bin`, or `/usr/local/bin`) | `${XDG_DATA_HOME:-~/.local/share}/zshireki/zshireki.zsh` when `<bin-dir>` is under `$HOME`; `/usr/local/share/zshireki/zshireki.zsh` for `/usr/local/bin` |
-  | Homebrew | `<prefix>/bin/zshireki` → Cellar | `<prefix>/share/zshireki/zshireki.zsh` (else `<prefix>/opt/zshireki/...`) |
+  | `install.sh` | `<bin-dir>/zshireki`, a directory already on `PATH` (`~/.local/bin`, `~/bin`, or `/usr/local/bin`) | `${XDG_DATA_HOME:-~/.local/share}/zshireki/zshireki.plugin.zsh` when `<bin-dir>` is under `$HOME`; `/usr/local/share/zshireki/zshireki.plugin.zsh` for `/usr/local/bin` |
+  | Homebrew | `<prefix>/bin/zshireki` → Cellar | `<prefix>/share/zshireki/zshireki.plugin.zsh` (else `<prefix>/opt/zshireki/...`; `zshireki.zsh` is a compatibility link) |
   | npm global | `<pkg>/bin/zshireki` | `<pkg>/plugin/zshireki.plugin.zsh` |
-  | Other | anywhere | embedded widget written to `$XDG_CONFIG_HOME/zshireki/zshireki.zsh` |
+  | Other | anywhere | embedded widget written to `$XDG_CONFIG_HOME/zshireki/zshireki.plugin.zsh` |
 
   The invoked executable path is taken from `argv[0]` (absolute or looked up in
   `$PATH`) before `os.Executable()`, which resolves symlinks on Linux; Cellar
@@ -128,11 +142,13 @@ writability preflight, so an aborted run changes nothing.
   commented out with the prefix `# [zshireki setup] replaced forked loader:`
   and replaced by the managed block. Any other line running
   `zshireki init zsh` stops setup with guidance.
-- **Setup v2 leftovers**: re-runs replace `zinit snippet` / `antigen bundle`
-  lines inside the managed block, remove `zshireki` from `plugins=(...)`, and
-  delete `$ZSH_CUSTOM/plugins/zshireki/` and
-  `$XDG_CONFIG_HOME/zshireki/plugin/` when the directory holds nothing but the
-  widget file setup copied there; otherwise the directory is kept and reported.
+- **Earlier forms**: re-runs rewrite what earlier releases wrote into the
+  framework syntax above: a copied Oh My Zsh plugin file becomes the link, a
+  `zinit snippet` or an `antigen bundle` of the `$XDG_CONFIG_HOME/zshireki/plugin/`
+  copy points at the installed widget directory, and a plain `source` block
+  becomes the framework's form. Copies (`$ZSH_CUSTOM/plugins/zshireki/`,
+  `$XDG_CONFIG_HOME/zshireki/plugin/`) are deleted only when they hold nothing
+  but the zshireki widget; otherwise they are kept and reported.
 - **Manual-required stop**: when a legacy reference or subprocess loader cannot be edited safely or
   a target is not writable (`EPERM`, `EACCES`, `EROFS`, read-only symlink
   targets), setup writes nothing and prints guidance to `stderr`: the reason,
@@ -158,7 +174,8 @@ writability preflight, so an aborted run changes nothing.
 removes zshireki itself:
 
 1. **`.zshrc` cleanup**: the managed block (including a 2.0.0 PATH line), the
-   `zshireki` entry in `plugins=(...)`, and the setup v2 widget copies.
+   `zshireki` entry in `plugins=(...)`, the Oh My Zsh custom plugin link (and
+   its directory once empty), and earlier widget copies.
    Legacy lines setup commented out stay as they are.
 2. **Files by owner**, decided from the invoked executable:
    - **`install.sh` layout** (binary in `~/.local/bin`, `~/bin`,
@@ -173,7 +190,8 @@ removes zshireki itself:
      `brew uninstall zshireki` or `npm uninstall -g zshireki`.
    - **Other** (e.g. `go install`): the binary is kept and reported.
    - In every layout the embedded widget `setup` wrote to
-     `$XDG_CONFIG_HOME/zshireki/zshireki.zsh` is setup-owned and deleted.
+     `$XDG_CONFIG_HOME/zshireki/zshireki.plugin.zsh` (or the older
+     `zshireki.zsh`) is setup-owned and deleted.
 3. **No half-state**: `.zshrc` is written before any file is deleted. When it
    cannot be (not writable, or a line outside the managed block still sources
    the widget or runs `zshireki init zsh`), nothing is deleted, guidance is

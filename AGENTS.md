@@ -27,17 +27,18 @@ perceptible lag at shell startup or during interactive recall:
 - **Zero JS runtime on the hot path**: Node.js, Bun, or Deno MUST NEVER sit in
   the `zshireki` execution path. Only a lightweight POSIX `#!/bin/sh` `exec`
   shim is permitted for npm/pnpm packaging.
-- **Zero subprocess forks in `~/.zshrc` startup**: activation is one `source`
-  of the installed widget file (install script and Homebrew
-  `<prefix>/share/zshireki/zshireki.zsh`, npm `plugin/zshireki.plugin.zsh`, or the
-  file `zshireki setup` writes). The same line serves Oh My Zsh, Zinit, and
-  Antigen, placed after the framework loads; never `zinit snippet`,
-  `antigen bundle`, `plugins=(...)` copies, `eval "$(...)"`, or command
-  substitutions such as `$(brew --prefix)` in `~/.zshrc`. Docs and guidance
-  only say "source the installed widget file" or "run `zshireki setup`";
-  `zshireki init zsh` is for packagers and image builds. `e2e/s10` enforces
-  that loading zshireki adds zero forks; forks already in the user's own
-  `.zshrc` are out of scope and never edited.
+- **Zero subprocess forks in `~/.zshrc` startup**: zshireki loads the
+  installed widget file `zshireki.plugin.zsh` in place (install.sh
+  `<prefix>/share/zshireki/` or `${XDG_DATA_HOME:-~/.local/share}/zshireki/`,
+  Homebrew `pkgshare`, npm `plugin/`, or the file `zshireki setup` writes),
+  through the framework's own plugin syntax: an Oh My Zsh `plugins=(...)`
+  entry plus a custom plugin symlink, `zinit light "<dir>"`, or
+  `antigen bundle "<dir>"` before `antigen apply`; a plain `source` when no
+  framework is used. Never `zinit snippet`, copied plugin files, clones,
+  `eval "$(...)"`, or command substitutions such as `$(brew --prefix)` in
+  `~/.zshrc`. Docs and guidance only say "load the installed widget file" or
+  "run `zshireki setup`"; `zshireki init zsh` is for packagers and image
+  builds. `e2e/s10` enforces zero forks on setup-generated `.zshrc` files.
 - **Minimal forks inside `_zshireki_widget`**: expand `$PROMPT` / `$PS2`
   in-process with `print -v` (zero subshell fork); the single `zshireki`
   process capture is the only fork per `Ctrl+R` keypress.
