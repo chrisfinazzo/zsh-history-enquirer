@@ -818,3 +818,28 @@ fi
 	requireInstalledFiles(t, homeDir, filepath.Join(homeDir, ".local", "bin"))
 	requireOutputContains(t, run, "zsh-history-enquirer")
 }
+
+// TestS09_InstallerThenUninstallSelfRoundTrip installs with the script, then
+// removes everything with the installed binary: binary, widget and the
+// managed block disappear and .zshrc returns to its pre-install content.
+func TestS09_InstallerThenUninstallSelfRoundTrip(t *testing.T) {
+	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+	before := writeSentinelZshrc(t, homeDir)
+	binDir := filepath.Join(homeDir, ".local", "bin")
+	exe := filepath.Join(binDir, "zshireki")
+	widgetDir := filepath.Join(homeDir, ".local", "share", "zshireki")
+
+	requireInstallerExit(t, runInstaller(t, srv, homeDir, "--version", s09Stable), 0)
+	requireInstalledFiles(t, homeDir, binDir)
+	if !strings.Contains(readZshrc(t, homeDir), s09MarkerStart) {
+		t.Fatalf("install did not configure .zshrc:\n%s", readZshrc(t, homeDir))
+	}
+
+	out, code := runZshireki(t, exe, homeDir, homeLocalPATH(homeDir), "uninstall-self")
+	if code != 0 {
+		t.Fatalf("uninstall-self exit=%d\n%s", code, out)
+	}
+	requireNotExist(t, exe, filepath.Join(widgetDir, "zshireki.zsh"), widgetDir)
+	requireZshrcUnchanged(t, homeDir, before)
+}
