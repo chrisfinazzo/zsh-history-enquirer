@@ -108,6 +108,8 @@ git checkout -B "${BRANCH}"
 
 echo "==> Rendering Formula/zshireki.rb"
 mkdir -p Formula
+# Unquoted heredoc for ${VERSION}/SHA interpolation: escape every backtick and $ meant
+# literally, otherwise the shell executes them on the CI runner.
 cat > Formula/zshireki.rb <<EOF
 class Zshireki < Formula
   desc "Lightweight inline Zsh history search widget replacing Ctrl+R"
@@ -156,7 +158,7 @@ class Zshireki < Formula
         zshireki setup
 
       It uses the plugin syntax of Oh My Zsh, Zinit, or Antigen (or one
-      `source` line in a plain ~/.zshrc), preserves
+      \`source\` line in a plain ~/.zshrc), preserves
       symlinks, and migrates zsh-history-enquirer lines it can edit safely.
       When it cannot edit ~/.zshrc safely, it changes nothing and prints the
       exact lines to add or remove.
@@ -167,7 +169,7 @@ class Zshireki < Formula
       To customize the keybinding (default: ^R), set ZSHIREKI_KEYBIND before sourcing:
         ZSHIREKI_KEYBIND='^[r'
 
-      Before `brew uninstall zshireki`, run `zshireki uninstall-self` to remove its ~/.zshrc block.
+      Before \`brew uninstall zshireki\`, run \`zshireki uninstall-self\` to remove its ~/.zshrc block.
     EOS
   end
 
