@@ -411,7 +411,7 @@ tasks:
             return 0
           fi
           echo "==> Publishing ${pkg}@${ver} from ${pkg_dir} (tag: ${NPM_TAG})"
-          pnpm --dir "${pkg_dir}" publish --access public --no-git-checks --tag "${NPM_TAG}"
+          (cd "${pkg_dir}" && pnpm publish --access public --no-git-checks --tag "${NPM_TAG}")
         }
 
         echo "==> Publishing npm packages for v${VER} (tag: ${NPM_TAG})"
