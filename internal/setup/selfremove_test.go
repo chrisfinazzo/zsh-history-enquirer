@@ -108,7 +108,7 @@ func TestUninstallSelfInstallerLayout(t *testing.T) {
 		execPath := filepath.Join(home, "go", "bin", "zshireki")
 		mustWriteFile(t, execPath, "#!/bin/sh\n", 0o755)
 		mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: filepath.Dir(execPath)})
-		fallback := filepath.Join(home, ".config", "zshireki", "zshireki.zsh")
+		fallback := filepath.Join(home, ".config", "zshireki", "zshireki.plugin.zsh")
 		requirePresent(t, fallback)
 
 		res := mustUninstallSelf(t, &Options{HomeDir: home, ExecutablePath: execPath})
@@ -158,6 +158,43 @@ func TestUninstallSelfInstallerLayout(t *testing.T) {
 		}
 		assertFileContent(t, zshrc, "plugins=(git)\n"+legacyDisabledPrefix+"zinit light zthxxx/zsh-history-enquirer\nexport EDITOR=vim\n")
 		requireGone(t, filepath.Dir(omzCopy))
+	})
+}
+
+func TestUninstallSelfFrameworkIntegrations(t *testing.T) {
+	t.Parallel()
+
+	t.Run("oh-my-zsh entry, link, binary and widget all go", func(t *testing.T) {
+		t.Parallel()
+		home, execPath, widget := frameworkHome(t, true)
+		zshrc := filepath.Join(home, ".zshrc")
+		mustWriteFile(t, zshrc, "plugins=(git)\nsource $ZSH/oh-my-zsh.sh\n", 0o644)
+		mustRun(t, frameworkOpts(home, execPath))
+		requireOMZLink(t, home, widget)
+
+		res := mustUninstallSelf(t, &Options{HomeDir: home, ExecutablePath: execPath})
+		if res.Action != ActionRemoved || !res.RemovedPluginEntry {
+			t.Fatalf("Action=%q RemovedPluginEntry=%v", res.Action, res.RemovedPluginEntry)
+		}
+		assertFileContent(t, zshrc, "plugins=(git)\nsource $ZSH/oh-my-zsh.sh\n")
+		requireGone(t, filepath.Join(home, ".oh-my-zsh", "custom", "plugins", "zshireki"), execPath, widget)
+	})
+
+	t.Run("zinit and antigen blocks are removed", func(t *testing.T) {
+		t.Parallel()
+		for _, rc := range []string{
+			"zinit light zsh-users/zsh-autosuggestions\n",
+			"antigen bundle git\nantigen apply\n",
+		} {
+			home, execPath, widget := frameworkHome(t, false)
+			zshrc := filepath.Join(home, ".zshrc")
+			mustWriteFile(t, zshrc, rc, 0o644)
+			mustRun(t, frameworkOpts(home, execPath))
+
+			mustUninstallSelf(t, &Options{HomeDir: home, ExecutablePath: execPath})
+			assertFileContent(t, zshrc, rc)
+			requireGone(t, execPath, widget)
+		}
 	})
 }
 

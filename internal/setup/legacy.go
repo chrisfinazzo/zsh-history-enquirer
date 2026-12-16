@@ -196,7 +196,9 @@ func planLegacyMigration(content string) legacyPlan {
 
 	updated := applyLineEdits(lines, edits)
 	if declHasLegacy {
-		if stripped, ok := removeOMZPlugin(updated, legacyName); ok {
+		// Swapped in place; setup drops the zshireki entry again when it does not
+		// load zshireki through Oh My Zsh.
+		if stripped, ok := replaceOMZPlugin(updated, legacyName, pluginToken); ok {
 			tokenLine := declFirst
 			for l := declFirst; l <= declLast; l++ {
 				if strings.Contains(stripInlineComment(lines[l].text), legacyName) {

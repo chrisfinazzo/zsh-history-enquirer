@@ -93,9 +93,9 @@ func UninstallSelf(opts *Options) (SelfUninstallResult, error) {
 	out.Layout = layoutName(layout, stableExec, homeDir)
 	out.PackageHint = files.hint
 	out.KeptFiles = files.kept
-	leftovers := planLeftoverCleanup(opts, homeDir, "")
+	leftovers := planLeftoverCleanup(opts, homeDir, "", false)
 
-	if !rcChanged && len(files.files)+len(files.trees)+len(leftovers.remove) == 0 {
+	if !rcChanged && len(files.files)+len(files.trees)+len(leftovers.remove)+len(leftovers.links) == 0 {
 		out.Action = ActionSkipped
 		out.Note = "zshireki configuration and installed files not found"
 		out.Kept = leftovers.kept
@@ -163,7 +163,9 @@ func planSelfFiles(opts *Options, homeDir, stableExec string, layout installLayo
 
 	// The embedded widget `zshireki setup` writes when no widget ships next to
 	// the binary is setup-owned in every layout.
-	p.addWidget(filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, standaloneScript))
+	for _, name := range []string{pluginFileName, standaloneScript} {
+		p.addWidget(filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, name))
+	}
 
 	// 2.0.0 install.sh layout: ~/.zshireki/{bin/zshireki,plugin/zshireki.plugin.zsh}.
 	legacy := filepath.Join(homeDir, ".zshireki")
@@ -188,14 +190,18 @@ func (p *selfFilePlan) planInstallerFiles(opts *Options, homeDir, stableExec str
 		return
 	}
 	binDir := filepath.Dir(stableExec)
-	widget := installerWidgetPath(opts, homeDir, binDir)
-	widgetIsOurs := isZshirekiWidget(widget)
+	widgetDir := installerWidgetDir(opts, homeDir, binDir)
+	// zshireki.plugin.zsh is the current name; zshireki.zsh what earlier builds installed.
+	widgets := []string{filepath.Join(widgetDir, pluginFileName), filepath.Join(widgetDir, standaloneScript)}
+	widgetIsOurs := isZshirekiWidget(widgets[0]) || isZshirekiWidget(widgets[1])
 	if isInstallerBinDir(homeDir, binDir) || widgetIsOurs {
 		p.files = append(p.files, stableExec)
 	} else {
 		p.kept = append(p.kept, stableExec+" (not an install.sh location; remove it yourself if you installed it by hand)")
 	}
-	p.addWidget(widget)
+	for _, w := range widgets {
+		p.addWidget(w)
+	}
 }
 
 // addWidget plans deleting a widget file only when it really is zshireki's
@@ -212,14 +218,14 @@ func (p *selfFilePlan) addWidget(path string) {
 	p.dirs = append(p.dirs, filepath.Dir(path))
 }
 
-// installerWidgetPath mirrors install.sh: a bin dir under $HOME keeps the widget
+// installerWidgetDir mirrors install.sh: a bin dir under $HOME keeps the widget
 // in the XDG data home, system prefixes use <prefix>/share/zshireki.
-func installerWidgetPath(opts *Options, homeDir, binDir string) string {
+func installerWidgetDir(opts *Options, homeDir, binDir string) string {
 	home := filepath.Clean(homeDir)
 	if binDir == home || strings.HasPrefix(binDir, home+string(filepath.Separator)) {
-		return filepath.Join(resolveXDGDataHome(opts, homeDir), pluginToken, standaloneScript)
+		return filepath.Join(resolveXDGDataHome(opts, homeDir), pluginToken)
 	}
-	return filepath.Join(filepath.Dir(binDir), "share", pluginToken, standaloneScript)
+	return filepath.Join(filepath.Dir(binDir), "share", pluginToken)
 }
 
 // isInstallerBinDir reports the directories install.sh picks (plus the 2.0.0

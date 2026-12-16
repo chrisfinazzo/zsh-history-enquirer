@@ -7,23 +7,28 @@ import (
 	"strings"
 )
 
-// leftoverCleanup lists directories setup may delete: widget copies written by
-// the setup v2 framework integrations (Oh My Zsh custom plugin, antigen bundle
-// dir), which go stale on upgrade, and the Oh My Zsh link the old
-// zsh-history-enquirer npm postinstall created.
+// leftoverCleanup lists what setup may delete: widget copies written by the
+// setup v2 framework integrations (Oh My Zsh custom plugin, antigen bundle
+// dir), which go stale on upgrade, the Oh My Zsh link the old
+// zsh-history-enquirer npm postinstall created, and the Oh My Zsh custom
+// plugin link once zshireki no longer loads through Oh My Zsh.
 type leftoverCleanup struct {
-	remove []string
+	remove []string // directories whose validated content is removed with them
+	links  []string // symlinks removed; their directory follows when empty
 	kept   []string
 }
 
-func planLeftoverCleanup(opts *Options, homeDir, activePlugin string) leftoverCleanup {
+// planLeftoverCleanup plans the cleanup. keepOMZ leaves the Oh My Zsh custom
+// plugin directory alone because the Oh My Zsh integration owns it.
+func planLeftoverCleanup(opts *Options, homeDir, activePlugin string, keepOMZ bool) leftoverCleanup {
 	zshCustom := opts.ZshCustom
 	if zshCustom == "" {
 		zshCustom = filepath.Join(homeDir, ".oh-my-zsh", "custom")
 	}
-	candidates := []string{
-		filepath.Join(zshCustom, "plugins", pluginToken),
-		filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, "plugin"),
+	omzDir := filepath.Join(zshCustom, "plugins", pluginToken)
+	candidates := []string{filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, "plugin")}
+	if !keepOMZ {
+		candidates = append(candidates, omzDir)
 	}
 
 	var c leftoverCleanup
@@ -34,9 +39,12 @@ func planLeftoverCleanup(opts *Options, homeDir, activePlugin string) leftoverCl
 		if activePlugin != "" && strings.HasPrefix(activePlugin, dir+string(filepath.Separator)) {
 			continue
 		}
-		if holdsOnlySetupWidget(dir) {
+		switch {
+		case holdsOnlySetupWidget(dir):
 			c.remove = append(c.remove, dir)
-		} else {
+		case dir == omzDir && isOurOMZLink(omzPluginLink(zshCustom)):
+			c.links = append(c.links, omzPluginLink(zshCustom))
+		default:
 			c.kept = append(c.kept, dir)
 		}
 	}
@@ -47,13 +55,17 @@ func planLeftoverCleanup(opts *Options, homeDir, activePlugin string) leftoverCl
 // file setup v2 copied there; anything else means the user owns the directory.
 func holdsOnlySetupWidget(dir string) bool {
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 {
+	if err != nil || len(entries) != 1 || entries[0].Name() != pluginFileName {
 		return false
 	}
-	if entries[0].Name() != pluginFileName || !entries[0].Type().IsRegular() {
+	path := filepath.Join(dir, pluginFileName)
+	if entries[0].Type()&os.ModeSymlink != 0 {
+		return isOurOMZLink(path)
+	}
+	if !entries[0].Type().IsRegular() {
 		return false
 	}
-	data, err := os.ReadFile(filepath.Join(dir, pluginFileName)) //nolint:gosec // G304: fixed widget filename inside a setup-managed directory
+	data, err := os.ReadFile(path) //nolint:gosec // G304: fixed widget filename inside a setup-managed directory
 	return err == nil && bytes.Contains(data, []byte("_zshireki_widget"))
 }
 
@@ -75,6 +87,20 @@ func applyLeftoverCleanup(opts *Options, c leftoverCleanup) (removed, kept []str
 			continue
 		}
 		removed = append(removed, dir)
+	}
+	for _, link := range c.links {
+		if opts.DryRun {
+			removed = append(removed, link)
+			continue
+		}
+		if err := os.Remove(link); err != nil {
+			kept = append(kept, link)
+			continue
+		}
+		removed = append(removed, link)
+		if entries, err := os.ReadDir(filepath.Dir(link)); err == nil && len(entries) == 0 && os.Remove(filepath.Dir(link)) == nil {
+			removed = append(removed, filepath.Dir(link))
+		}
 	}
 	return removed, kept
 }

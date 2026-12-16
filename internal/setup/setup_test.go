@@ -46,7 +46,7 @@ func TestRunMissingAndBareZshrc(t *testing.T) {
 			t.Fatal("WasSymlink = true, want false")
 		}
 
-		wantPlugin := filepath.Join(home, ".config", "zshireki", "zshireki.zsh")
+		wantPlugin := filepath.Join(home, ".config", "zshireki", "zshireki.plugin.zsh")
 		if res.PluginPath != wantPlugin {
 			t.Fatalf("PluginPath = %q, want %q", res.PluginPath, wantPlugin)
 		}
@@ -66,7 +66,7 @@ func TestRunMissingAndBareZshrc(t *testing.T) {
 		if !strings.Contains(got, markerStart) || !strings.Contains(got, markerEnd) {
 			t.Fatalf(".zshrc missing markers:\n%s", got)
 		}
-		if !strings.Contains(got, `source "$HOME/.config/zshireki/zshireki.zsh"`) {
+		if !strings.Contains(got, `source "$HOME/.config/zshireki/zshireki.plugin.zsh"`) {
 			t.Fatalf(".zshrc missing source line:\n%s", got)
 		}
 	})
@@ -393,7 +393,7 @@ func TestRunManualDetectionAndDryRun(t *testing.T) {
 		if _, err := os.Stat(zshrc); !os.IsNotExist(err) {
 			t.Fatalf("dry-run created .zshrc unexpectedly: err=%v", err)
 		}
-		fallback := filepath.Join(home, ".config", "zshireki", "zshireki.zsh")
+		fallback := filepath.Join(home, ".config", "zshireki", "zshireki.plugin.zsh")
 		if _, err := os.Stat(fallback); !os.IsNotExist(err) {
 			t.Fatalf("dry-run created fallback plugin unexpectedly: err=%v", err)
 		}

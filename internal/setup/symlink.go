@@ -147,3 +147,33 @@ func isPermissionError(err error) bool {
 		errors.Is(err, syscall.EACCES) ||
 		errors.Is(err, syscall.EROFS)
 }
+
+// atomicSymlink points path at target by renaming a fresh sibling symlink over
+// it, so readers never see a missing or half-written entry.
+func atomicSymlink(path, target string) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, dirModeConfig); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".zshireki-link-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Remove(tmpName); err != nil {
+		return err
+	}
+	if err := os.Symlink(target, tmpName); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		if rmErr := os.Remove(tmpName); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return errors.Join(err, rmErr)
+		}
+		return err
+	}
+	return nil
+}
