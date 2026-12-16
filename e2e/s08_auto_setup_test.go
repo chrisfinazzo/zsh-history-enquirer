@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -316,8 +317,8 @@ func TestS08_NpmPostinstallHookWithSymlink(t *testing.T) {
 		t.Fatalf("symlink .zshrc: %v", err)
 	}
 
-	// Stage the npm-workspace/zshireki package layout inside a temp directory.
-	pkgDir := filepath.Join(t.TempDir(), "zshireki")
+	// Stage the npm-workspace/zshireki package layout like a global npm install.
+	pkgDir := filepath.Join(t.TempDir(), "lib", "node_modules", "zshireki")
 	copyFileWithMode(t, cfg.BinaryPath, filepath.Join(pkgDir, "bin", "zshireki"), 0o755)
 	copyFileWithMode(t, cfg.PluginPath, filepath.Join(pkgDir, "plugin", "zshireki.plugin.zsh"), 0o644)
 	postinstallSrc := filepath.Join(cfg.NpmScriptsDir, "postinstall.sh")
@@ -363,6 +364,206 @@ func TestS08_NpmPostinstallHookWithSymlink(t *testing.T) {
 	}
 	if !strings.Contains(string(realData), wantPlugin) {
 		t.Fatalf("dotfiles/zshrc missing bundled npm plugin %q:\n%s", wantPlugin, string(realData))
+	}
+	// npm owns PATH for its global bin; setup must not export node_modules dirs.
+	if strings.Contains(string(realData), "export PATH=") {
+		t.Fatalf("dotfiles/zshrc unexpectedly exports PATH for an npm install:\n%s", string(realData))
+	}
+
+	verifyCtrlRConfirmInAutoSetupShell(t, homeDir, nil)
+}
+
+// s08MinimalPath omits /usr/local/bin, where the E2E image installs the
+// reference binary, so only a PATH line written by setup can make zshireki
+// resolvable inside the session.
+const s08MinimalPath = "/usr/sbin:/usr/bin:/sbin:/bin"
+
+// s08LegacyZinitFor mirrors a real-world zinit turbo `for` statement where the
+// multisrc ice line belongs to the legacy plugin entry right below it.
+const s08LegacyZinitFor = `
+zinit light-mode depth=1 wait lucid for \
+    multisrc='*.plugin.zsh' \
+        zthxxx/zsh-history-enquirer \
+    atinit="ZINIT[COMPINIT_OPTS]=-C" \
+        zdharma-continuum/fast-syntax-highlighting \
+    blockf \
+        zsh-users/zsh-completions
+`
+
+// runSetupBinary runs `<binPath> setup <args...>` with an isolated HOME and an
+// explicit PATH, returning stdout, stderr and the exit code.
+func runSetupBinary(t *testing.T, binPath, homeDir, pathEnv string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), binPath, append([]string{"setup"}, args...)...)
+	cmd.Dir = homeDir
+	cmd.Env = []string{
+		"HOME=" + homeDir,
+		"ZDOTDIR=" + homeDir,
+		"PATH=" + pathEnv,
+		"LANG=C.UTF-8",
+		"LC_ALL=C.UTF-8",
+	}
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	code = 0
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("run %s setup %v: %v", binPath, args, err)
+		}
+		code = exitErr.ExitCode()
+	}
+	return outBuf.String(), errBuf.String(), code
+}
+
+// TestS08_InstallerLayoutPathInjectionSurvivesLoginProfile installs the binary
+// outside every default PATH directory (install.sh layout) and checks the
+// PATH line written by `setup --add-path` keeps zshireki reachable in a login
+// shell, after /etc/profile (Alpine resets PATH there) and .zprofile ran.
+func TestS08_InstallerLayoutPathInjectionSurvivesLoginProfile(t *testing.T) {
+	cfg := harness.LoadEnvConfig()
+	homeDir := t.TempDir()
+	installDir := filepath.Join(homeDir, ".zshireki")
+	binPath := filepath.Join(installDir, "bin", "zshireki")
+	copyFileWithMode(t, cfg.BinaryPath, binPath, 0o755)
+	copyFileWithMode(t, cfg.PluginPath, filepath.Join(installDir, "plugin", "zshireki.plugin.zsh"), 0o644)
+
+	zshrcPath := filepath.Join(homeDir, ".zshrc")
+	if err := os.WriteFile(zshrcPath, []byte(s08BaseZshrc(homeDir)), 0o644); err != nil {
+		t.Fatalf("write .zshrc: %v", err)
+	}
+
+	stdout, stderr, code := runSetupBinary(t, binPath, homeDir, s08MinimalPath, "--add-path")
+	if code != 0 || !strings.Contains(stdout, "installed") {
+		t.Fatalf("setup --add-path exit=%d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	raw, err := os.ReadFile(zshrcPath)
+	if err != nil {
+		t.Fatalf("read .zshrc: %v", err)
+	}
+	for _, want := range []string{
+		`export PATH="$HOME/.zshireki/bin:$PATH"`,
+		`source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf(".zshrc missing %q:\n%s", want, string(raw))
+		}
+	}
+
+	s := harness.StartSession(t, harness.SessionOptions{
+		Rows:           24,
+		Cols:           80,
+		HomeDir:        homeDir,
+		PreserveZshrc:  true,
+		PathOverride:   s08MinimalPath,
+		HistoryFixture: "seed.zsh_history",
+	})
+	runShellCommand(t, s, ` [[ $commands[zshireki] == $HOME/.zshireki/bin/zshireki ]] && print PATH_INJECT_OK`, "PATH_INJECT_OK")
+	s.SendKey(harness.KeyCtrlU)
+
+	openPicker(t, s)
+	s.Type("BASIC_RUN_OK_42")
+	s.WaitFor("installer-layout search match", defaultTimeout, func(sc harness.Screen) bool {
+		return strings.Contains(sc.FocusedText(), `echo "BASIC_RUN_OK_42"`)
+	})
+	s.SendKey(harness.KeyEnter)
+	waitPickerClosed(t, s)
+	if zle := s.DumpZLE(defaultTimeout); zle.Buffer != `echo "BASIC_RUN_OK_42"` {
+		t.Fatalf("confirmed BUFFER = %q", zle.Buffer)
+	}
+}
+
+func TestS08_LegacyZinitForBlockStopsWithGuidance(t *testing.T) {
+	cfg := harness.LoadEnvConfig()
+	homeDir := t.TempDir()
+	zshrcPath := filepath.Join(homeDir, ".zshrc")
+	original := s08BaseZshrc(homeDir) + s08LegacyZinitFor
+	if err := os.WriteFile(zshrcPath, []byte(original), 0o644); err != nil {
+		t.Fatalf("write .zshrc: %v", err)
+	}
+	legacyLine := strings.Count(s08BaseZshrc(homeDir), "\n") + 4
+
+	for _, tc := range []struct {
+		args     []string
+		wantCode int
+	}{
+		{wantCode: 2},
+		{args: []string{"--best-effort"}, wantCode: 0},
+	} {
+		stdout, stderr, code := runSetupBinary(t, cfg.BinaryPath, homeDir, "/usr/local/bin:"+s08MinimalPath, tc.args...)
+		if code != tc.wantCode {
+			t.Fatalf("setup %v exit=%d, want %d\nstdout:\n%s\nstderr:\n%s", tc.args, code, tc.wantCode, stdout, stderr)
+		}
+		for _, want := range []string{
+			"manual action required; no files were changed",
+			fmt.Sprintf("%s:%d", zshrcPath, legacyLine),
+			"delete the zthxxx/zsh-history-enquirer entry together with the ice line(s)",
+			"Re-run: zshireki setup",
+			"# >>> zshireki >>>",
+		} {
+			if !strings.Contains(stderr, want) {
+				t.Fatalf("setup %v stderr missing %q:\n%s", tc.args, want, stderr)
+			}
+		}
+		after, err := os.ReadFile(zshrcPath)
+		if err != nil {
+			t.Fatalf("read .zshrc: %v", err)
+		}
+		if string(after) != original {
+			t.Fatalf("setup %v modified .zshrc:\n%s", tc.args, string(after))
+		}
+	}
+}
+
+// TestS08_LegacyOhMyZshEntryAutoMigrated replaces the legacy plugins entry
+// written by the old npm postinstall and verifies Ctrl+R reaches zshireki.
+func TestS08_LegacyOhMyZshEntryAutoMigrated(t *testing.T) {
+	homeDir := t.TempDir()
+	omzDir := filepath.Join(homeDir, ".oh-my-zsh")
+	legacyPlugin := filepath.Join(omzDir, "custom", "plugins", "zsh-history-enquirer", "zsh-history-enquirer.plugin.zsh")
+	if err := os.MkdirAll(filepath.Dir(legacyPlugin), 0o755); err != nil {
+		t.Fatalf("mkdir legacy plugin: %v", err)
+	}
+	// Stand-in for the legacy widget: it would steal ^R if it were still loaded.
+	if err := os.WriteFile(legacyPlugin, []byte("bindkey '^R' history-incremental-search-backward\n"), 0o644); err != nil {
+		t.Fatalf("write legacy plugin stub: %v", err)
+	}
+	omzStub := `ZSH_CUSTOM="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}"
+for _omz_p in "${plugins[@]}"; do
+  if [[ -r "$ZSH_CUSTOM/plugins/${_omz_p}/${_omz_p}.plugin.zsh" ]]; then
+    source "$ZSH_CUSTOM/plugins/${_omz_p}/${_omz_p}.plugin.zsh"
+  fi
+done
+`
+	if err := os.WriteFile(filepath.Join(omzDir, "oh-my-zsh.sh"), []byte(omzStub), 0o644); err != nil {
+		t.Fatalf("write oh-my-zsh.sh stub: %v", err)
+	}
+
+	zshrcPath := filepath.Join(homeDir, ".zshrc")
+	zshrcContent := s08BaseZshrc(homeDir) + `
+export ZSH="$HOME/.oh-my-zsh"
+plugins=(
+  zsh-history-enquirer
+  git
+)
+source "$ZSH/oh-my-zsh.sh"
+`
+	if err := os.WriteFile(zshrcPath, []byte(zshrcContent), 0o644); err != nil {
+		t.Fatalf("write OMZ .zshrc: %v", err)
+	}
+
+	out := runZshirekiSetup(t, homeDir, nil)
+	if !strings.Contains(out, "removed legacy zsh-history-enquirer from plugins=(...)") {
+		t.Fatalf("setup output missing legacy migration notice:\n%s", out)
+	}
+	updated, err := os.ReadFile(zshrcPath)
+	if err != nil {
+		t.Fatalf("read OMZ .zshrc: %v", err)
+	}
+	if strings.Contains(string(updated), "  zsh-history-enquirer") || !strings.Contains(string(updated), "  zshireki\n") {
+		t.Fatalf("plugins=(...) not migrated:\n%s", string(updated))
 	}
 
 	verifyCtrlRConfirmInAutoSetupShell(t, homeDir, nil)
