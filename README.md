@@ -321,28 +321,6 @@ Reproduce locally with:
 go test -bench=. -benchmem ./internal/...
 ```
 
-## Migration
-
-### From `zsh-history-enquirer`
-
-`zshireki` is the complete Go rewrite succeeding `zsh-history-enquirer`. Your existing `$HISTFILE` works as-is with no conversion:
-
-```bash
-# 1. Remove the old Node.js package
-npm uninstall -g zsh-history-enquirer
-# (or: brew uninstall zsh-history-enquirer)
-
-# 2. Remove any `zsh-history-enquirer` plugin/source lines from ~/.zshrc
-
-# 3. Install zshireki and run setup
-brew install zthxxx/tap/zshireki && zshireki setup
-```
-
-### From `fzf` or Built-in `Ctrl+R`
-
-- **Keep `fzf`'s other shortcuts (`Ctrl+T`, `Alt+C`)**: place `zshireki`'s `source` line **after** `eval "$(fzf --zsh)"` in `~/.zshrc` so `zshireki` handles `Ctrl+R` while `fzf` keeps everything else.
-- **Run side-by-side**: set `ZSHIREKI_KEYBIND='^[r'` before sourcing `zshireki` to bind `Alt+R` without touching your existing `Ctrl+R`.
-
 ## Development
 
 All local workflows and CI checks run through [go-task](https://taskfile.dev/):
@@ -361,3 +339,85 @@ See [AGENTS.md](AGENTS.md) for architecture boundaries, invariants, and links to
 ## License
 
 [MIT](LICENSE) © 2026 zthxxx
+
+## Migration
+
+### From `zsh-history-enquirer`
+
+`zshireki` is the Go rewrite of `zsh-history-enquirer`, published from the same repository (renamed from `zthxxx/zsh-history-enquirer`). It reads your existing `$HISTFILE` as-is, with no conversion.
+
+Both widgets bind `Ctrl+R`. Remove the old one first, because a deferred plugin loader such as Zinit `wait` would re-bind `Ctrl+R` to the old widget after `zshireki` loads:
+
+1. Uninstall the old package with the command for your channel below. Do not run commands that rewrite `~/.zshrc` yet.
+2. Install `zshireki` as described in [Install](#install); the install script and package hooks run `zshireki setup`. You can also run `zshireki setup` yourself.
+3. `zshireki setup` migrates the legacy lines it can edit safely and lists every change. When it finds a reference it cannot edit safely, it writes nothing, prints each `file:line` with the edit to make, and exits with code `3`. Make those edits, then run `zshireki setup` again.
+4. Restart the shell with `exec zsh`, and check that `bindkey '^R'` prints `"^R" _zshireki_widget`.
+
+#### What `zshireki setup` migrates automatically
+
+`zshireki setup` handles legacy references that sit on a line of their own:
+
+| Legacy line in `~/.zshrc` | Added by | Action |
+| --- | --- | --- |
+| `zsh-history-enquirer` inside `plugins=(...)` | `npm install -g zsh-history-enquirer` or the old `installer.zsh` one-liner (Oh My Zsh) | Removes the token |
+| `` source `npm root -g`/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh `` | Manual setup without Oh My Zsh | Comments out the line |
+| `antigen bundle zthxxx/zsh-history-enquirer` | Antigen | Comments out the line |
+| `zinit light zthxxx/zsh-history-enquirer` (no ice modifiers) | Zinit | Comments out the line |
+| `zplug "zthxxx/zsh-history-enquirer"` | zplug | Comments out the line |
+| `autoload -U history_enquire` and `history_enquire` | Homebrew | Comments out both lines |
+
+Commented-out lines carry the `# [zshireki setup] disabled legacy:` prefix. Delete them once you have reviewed them.
+
+#### What needs a manual edit
+
+`zshireki setup` does not edit a legacy reference inside a multi-line construct. Typical cases are a Zinit `for` block with ice modifiers, or a reference inside an `if` block or loop:
+
+```zsh
+zinit light-mode depth=1 wait lucid for \
+    multisrc='*.plugin.zsh' \
+        zthxxx/zsh-history-enquirer \
+    zsh-users/zsh-autosuggestions
+```
+
+Delete the `zthxxx/zsh-history-enquirer \` line together with the ice lines directly above it that belong to it (`multisrc='*.plugin.zsh' \` here). If it was the last entry of the block, remove the trailing `\` from the line that is now last. Then run `zshireki setup` again.
+
+#### npm (including the `installer.zsh` one-liner)
+
+The old package's uninstall hook runs `perl -i` over `~/.zshrc`. It deletes every line that contains `zsh-history-enquirer` and replaces a symlinked `~/.zshrc` with a regular file ([#49](https://github.com/zthxxx/zshireki/issues/49)). Skip the hook, and let `zshireki setup` edit `~/.zshrc` instead:
+
+```bash
+npm uninstall -g --ignore-scripts zsh-history-enquirer
+curl -fsSL https://zshireki.zthxxx.me/install | sh
+# Remove the Oh My Zsh plugin link the old package created
+rm -rf "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-history-enquirer"
+```
+
+#### Homebrew
+
+The old Homebrew formula asked you to add `autoload -U history_enquire` and `history_enquire` to `~/.zshrc`.
+
+- **After the Homebrew core rename** (`zsh-history-enquirer` → `zshireki`): `brew upgrade` replaces the old formula with `zshireki`. The formula keeps a `history_enquire` compatibility function, so the existing two lines keep working and now load `zshireki`. Run `zshireki setup` to replace them with the standard configuration.
+- **Before the rename lands**, switch to the tap formula:
+
+  ```bash
+  brew uninstall zsh-history-enquirer
+  brew install zthxxx/tap/zshireki
+  zshireki setup
+  ```
+
+#### Antigen, Zinit, zplug, or a manual `source`
+
+These setups load the plugin script, while the `zsh-history-enquirer` command comes from the npm package. Uninstall that as shown in [npm](#npm-including-the-installerzsh-one-liner), install `zshireki`, and let `zshireki setup` migrate the line. Then remove the cached plugin copy:
+
+```bash
+antigen purge zthxxx/zsh-history-enquirer    # Antigen
+zinit delete zthxxx/zsh-history-enquirer     # Zinit
+zplug clean                                  # zplug
+```
+
+Do not reuse `zthxxx/zsh-history-enquirer` as a plugin-manager source. It now redirects to this repository, which needs the native `zshireki` binary and has no root plugin file. Configure it through `zshireki setup` instead.
+
+### From `fzf` or Built-in `Ctrl+R`
+
+- **Keep `fzf`'s other shortcuts (`Ctrl+T`, `Alt+C`)**: place `zshireki`'s `source` line **after** `eval "$(fzf --zsh)"` in `~/.zshrc` so `zshireki` handles `Ctrl+R` while `fzf` keeps everything else.
+- **Run side-by-side**: set `ZSHIREKI_KEYBIND='^[r'` before sourcing `zshireki` to bind `Alt+R` without touching your existing `Ctrl+R`.

@@ -150,13 +150,15 @@ class Zshireki < Formula
 
   def caveats
     <<~EOS
-      zshireki automatically configures ~/.zshrc when permitted (adapting to
-      Oh My Zsh, Zinit, Antigen, or direct source while preserving symlinks).
-
-      On sandboxed macOS Homebrew where post_install cannot write to $HOME, run:
+      To enable zshireki in ~/.zshrc, run:
         zshireki setup
 
-      Or manually add the following line to your ~/.zshrc (zero subprocess forks at startup):
+      It adapts to Oh My Zsh, Zinit, Antigen, or a plain ~/.zshrc, preserves
+      symlinks, and migrates zsh-history-enquirer lines it can edit safely.
+      When it cannot edit ~/.zshrc safely, it changes nothing and prints the
+      exact lines to add or remove.
+
+      Or add this line to ~/.zshrc manually (zero subprocess forks at startup):
         source "#{opt_pkgshare}/zshireki.zsh"
 
       To customize the keybinding (default: ^R), set ZSHIREKI_KEYBIND before sourcing:
