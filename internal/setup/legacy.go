@@ -190,21 +190,32 @@ func containsLegacyRef(code string) bool {
 // only loads the legacy widget, so commenting out its line cannot change the
 // meaning of any surrounding statement.
 func isSafeLegacyCommand(code string) bool {
-	if strings.ContainsAny(code, ";&|`<>") || strings.Contains(code, "$(") {
+	// A single command only: no lists, pipes, background jobs or redirections,
+	// not even inside command substitutions.
+	if strings.ContainsAny(code, ";&|<>") {
 		return false
 	}
-	fields := strings.Fields(code)
-	if len(fields) == 0 {
+	words, ok := splitShellWords(code)
+	if !ok || len(words) == 0 {
 		return false
 	}
-	last := unquote(fields[len(fields)-1])
-	switch fields[0] {
-	case "source", ".":
-		if len(fields) != 2 {
+	if words[0] == "source" || words[0] == "." {
+		// The old docs suggested `source "$(npm root -g)/zsh-history-enquirer/..."`
+		// and its backtick form; substitutions inside the single path argument
+		// are fine because the whole line is still one command.
+		if len(words) != 2 {
 			return false
 		}
-		target := unquote(fields[1])
+		target := strings.TrimRight(words[1], `"'`)
 		return target == legacyPluginFile || strings.HasSuffix(target, "/"+legacyPluginFile)
+	}
+	if strings.Contains(code, "$(") || strings.ContainsRune(code, '`') {
+		return false
+	}
+
+	fields := words
+	last := unquote(fields[len(fields)-1])
+	switch fields[0] {
 	case antigenCommand:
 		return len(fields) == 3 && fields[1] == "bundle" && unquote(fields[2]) == legacyRepo
 	case "zinit":
@@ -227,6 +238,70 @@ func isSafeLegacyCommand(code string) bool {
 		return len(fields) >= 3 && last == legacyBrewWidget
 	}
 	return false
+}
+
+// splitShellWords splits a command line into shell words, keeping quoted
+// strings, $(...), ${...} and backtick substitutions (which may contain
+// spaces) inside a single word. ok is false for unbalanced input.
+func splitShellWords(line string) (words []string, ok bool) {
+	var (
+		cur                    strings.Builder
+		inSingle, inDouble     bool
+		inBacktick, escaped    bool
+		parenDepth, braceDepth int
+		inWord                 bool
+	)
+	flush := func() {
+		if inWord {
+			words = append(words, cur.String())
+			cur.Reset()
+			inWord = false
+		}
+	}
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		nested := inSingle || inDouble || inBacktick || parenDepth > 0 || braceDepth > 0
+		if !nested && !escaped && (ch == ' ' || ch == '\t') {
+			flush()
+			continue
+		}
+		cur.WriteByte(ch)
+		inWord = true
+		switch {
+		case escaped:
+			escaped = false
+		case inSingle:
+			if ch == '\'' {
+				inSingle = false
+			}
+		case ch == '\\':
+			escaped = true
+		case ch == '`':
+			inBacktick = !inBacktick
+		case inBacktick:
+		case ch == '\'' && !inDouble:
+			inSingle = true
+		case ch == '"':
+			inDouble = !inDouble
+		case ch == '$' && i+1 < len(line) && (line[i+1] == '(' || line[i+1] == '{'):
+			if line[i+1] == '(' {
+				parenDepth++
+			} else {
+				braceDepth++
+			}
+			i++
+			cur.WriteByte(line[i])
+		case ch == ')' && parenDepth > 0:
+			parenDepth--
+		case ch == '}' && braceDepth > 0:
+			braceDepth--
+		}
+	}
+	if inSingle || inDouble || inBacktick || escaped || parenDepth != 0 || braceDepth != 0 {
+		return nil, false
+	}
+	flush()
+	return words, true
 }
 
 func unquote(s string) string {

@@ -81,15 +81,18 @@ writability preflight, so an aborted run changes nothing.
   `zsh-history-enquirer` or the old Homebrew widget `history_enquire` are
   migrated in the same atomic write when they are safe to edit:
   - the `zsh-history-enquirer` entry in a parseable `plugins=(...)` is removed;
-  - a top-level line that is exactly one of `source|. .../zsh-history-enquirer.plugin.zsh`,
+  - a top-level line that is exactly one of `source|. .../zsh-history-enquirer.plugin.zsh`
+    (the single path argument may contain `$(...)`, backticks or `${...}`, as in
+    the old `source "$(npm root -g)/zsh-history-enquirer/..."` docs),
     `antigen bundle zthxxx/zsh-history-enquirer`,
     `zinit light|load zthxxx/zsh-history-enquirer` (no preceding `zinit ice`),
     `zplug "zthxxx/zsh-history-enquirer"`, `autoload [-flags] history_enquire`,
     `history_enquire`, or `bindkey ... history_enquire` is commented out with
     the prefix `# [zshireki setup] disabled legacy:`.
 
-  Any other reference (zinit `for` blocks and ice lines, `&&`/`;` lists,
-  bodies of `if`/loops/functions, continued lines) is left to the user.
+  Any other reference (zinit `for` blocks and ice lines, lines containing `;`,
+  `&`, `|`, `<` or `>` anywhere, bodies of `if`/loops/functions, continued
+  lines) is left to the user.
 - **Manual-required stop**: when a legacy reference cannot be edited safely or
   a target is not writable (`EPERM`, `EACCES`, `EROFS`, read-only symlink
   targets), setup writes nothing and prints guidance to `stderr`: the reason,

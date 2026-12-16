@@ -283,6 +283,10 @@ func TestLegacyAutoMigration(t *testing.T) {
 	}{
 		{name: "source plugin file", line: `source "$HOME/.oh-my-zsh/custom/plugins/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh"`},
 		{name: "dot plugin file", line: `. /usr/local/lib/node_modules/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh`},
+		{name: "npm root substitution", line: `source "$(npm root -g)/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh"`},
+		{name: "npm root backticks", line: "source `npm root -g`/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh"},
+		{name: "unquoted substitution with spaces", line: `. $(npm root -g)/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh`},
+		{name: "parameter expansion", line: `source "${ZSH_CUSTOM:-$ZSH/custom}/plugins/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh"`},
 		{name: "antigen bundle", line: `antigen bundle zthxxx/zsh-history-enquirer`},
 		{name: "zinit light", line: `zinit light zthxxx/zsh-history-enquirer`},
 		{name: "zinit load", line: `zinit load "zthxxx/zsh-history-enquirer"`},
@@ -388,6 +392,10 @@ func TestLegacyUnsafeStopsWithGuidance(t *testing.T) {
 		{name: "inside if body", content: "if [[ -o interactive ]]; then\n  source ~/x/zsh-history-enquirer.plugin.zsh\nfi\n", wantInHint: "line 2"},
 		{name: "inside function body", content: "load_legacy() {\n  zinit light zthxxx/zsh-history-enquirer\n}\n", wantInHint: "line 2"},
 		{name: "semicolon list", content: "zinit ice wait; zinit light zthxxx/zsh-history-enquirer\n", wantInHint: "line 1"},
+		{name: "substitution source in and-list", content: `source "$(npm root -g)/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh" && echo ok` + "\n", wantInHint: "line 1"},
+		{name: "pipe inside substitution", content: `source "$(npm root -g | head -n1)/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh"` + "\n", wantInHint: "line 1"},
+		{name: "substitution source with extra argument", content: `source "$(npm root -g)/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh" extra` + "\n", wantInHint: "line 1"},
+		{name: "substitution source inside for body", content: "for d in a b; do\n  source `npm root -g`/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh\ndone\n", wantInHint: "line 2"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -452,5 +460,28 @@ func TestResolveInvokedExecutable(t *testing.T) {
 	mustWriteFile(t, unrelated, "#!/bin/sh\n", 0o755)
 	if got := ResolveInvokedExecutable(unrelated, ""); got != self {
 		t.Fatalf("unrelated argv0: got %q, want os.Executable %q", got, self)
+	}
+}
+
+func TestSplitShellWords(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		line string
+		want []string
+		ok   bool
+	}{
+		{line: `source "$(npm root -g)/a b/x.zsh"`, want: []string{"source", `"$(npm root -g)/a b/x.zsh"`}, ok: true},
+		{line: ". $(npm root -g)/x.zsh", want: []string{".", "$(npm root -g)/x.zsh"}, ok: true},
+		{line: "source `npm root -g`/x.zsh", want: []string{"source", "`npm root -g`/x.zsh"}, ok: true},
+		{line: `source "${ZSH_CUSTOM:-$ZSH/my custom}/x.zsh"`, want: []string{"source", `"${ZSH_CUSTOM:-$ZSH/my custom}/x.zsh"`}, ok: true},
+		{line: `bindkey -M viins '^R' history_enquire`, want: []string{"bindkey", "-M", "viins", `'^R'`, "history_enquire"}, ok: true},
+		{line: `source "$(npm root -g)/x.zsh`, ok: false},
+		{line: "source $(npm root -g/x.zsh", ok: false},
+	}
+	for _, tc := range cases {
+		got, ok := splitShellWords(tc.line)
+		if ok != tc.ok || (ok && strings.Join(got, "\x00") != strings.Join(tc.want, "\x00")) {
+			t.Fatalf("splitShellWords(%q) = %q, %v; want %q, %v", tc.line, got, ok, tc.want, tc.ok)
+		}
 	}
 }
