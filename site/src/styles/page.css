@@ -529,15 +529,15 @@ a:focus-visible {
 .etym-kanji rt {
   position: absolute;
   left: 50%;
-  bottom: calc(100% + 2px);
+  bottom: calc(100% + 1px);
   transform: translateX(-50%);
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--etym-reki);
-  opacity: 0.88;
+  opacity: 0.94;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -649,12 +649,13 @@ a:focus-visible {
 }
 
 .hero-copy {
-  max-width: 720px;
+  flex: 1 1 680px;
+  max-width: 920px;
 }
 
 .hero h1 {
   margin: 0;
-  font-size: clamp(30px, 3.4vw, 44px);
+  font-size: clamp(32px, 3.5vw, 46px);
   font-weight: 700;
   letter-spacing: -0.036em;
   line-height: 1.12;
@@ -663,47 +664,74 @@ a:focus-visible {
 
 .hero-shortcut {
   margin: 14px 0 0;
-  font-size: 14.5px;
+  font-size: 15.5px;
   font-weight: 500;
   line-height: 1.6;
   color: var(--page-text);
 }
 
 .hero-shortcut kbd {
-  min-height: 23px;
+  min-height: 24px;
   margin: 0 2px;
-  padding: 0 7px;
+  padding: 0 8px;
   vertical-align: 1px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--kb-key-fg);
   background: var(--kb-key-bg);
   border-color: var(--kb-key-border);
   box-shadow: var(--kb-key-shadow);
 }
 
-.hero-shortcut code {
+.shortcut-link {
+  display: inline-flex;
+  align-items: center;
   margin-left: 2px;
-  padding: 1px 6px;
+  text-decoration: none;
+}
+
+.hero-shortcut code {
+  padding: 2px 7px;
   border-radius: var(--radius-xs);
   background: var(--page-surface-elevated);
-  border: 1px solid var(--page-border-strong);
+  border: 1px solid var(--page-accent-border);
   font-family: var(--font-mono);
   font-size: 0.88em;
+  font-weight: 600;
   color: var(--page-accent);
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.shortcut-link:hover code,
+.shortcut-link:focus-visible code {
+  background: var(--page-accent-soft);
+  border-color: var(--page-accent);
+  box-shadow: 0 0 0 2px var(--page-accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .hero-lead {
-  margin: 12px 0 0;
+  margin: 14px 0 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 15px;
-  line-height: 1.58;
+  gap: 5px;
+  font-size: clamp(16.5px, 1.45vw, 19px);
+  line-height: 1.66;
   color: var(--page-secondary);
 }
 
 .lead-line {
   display: block;
+}
+
+.hl-feat {
+  font-weight: 650;
+  color: var(--page-text);
+  text-decoration: underline;
+  text-decoration-color: var(--page-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: none;
 }
 
 .hero-actions {
@@ -1126,11 +1154,15 @@ kbd {
 .compare-tool-name {
   font-family: var(--font-mono);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--page-text);
 }
 
 .compare-card.is-zshireki .compare-tool-name {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
   color: var(--page-accent);
 }
 
@@ -1164,7 +1196,7 @@ kbd {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 1242 / 752;
+  aspect-ratio: 1334 / 656;
   transition: transform 150ms ease;
 }
 
@@ -1536,6 +1568,7 @@ kbd {
 
 /* Full-width Custom keybind strip with explicit ~/.zshrc file-tab window */
 .keybind-config-strip {
+  scroll-margin-top: 32px;
   margin-top: 18px;
   padding: 20px;
   display: grid;
