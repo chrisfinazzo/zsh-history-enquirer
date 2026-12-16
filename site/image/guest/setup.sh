@@ -27,7 +27,13 @@ apk_install() {
   apk update && \
     apk add --no-cache $(sed -e 's/#.*//' "$P/packages.txt")
 }
+enable_community_repo() {
+  if ! grep -q '/community$' /etc/apk/repositories; then
+    sed -n 's#/main$#/community#p' /etc/apk/repositories >> /etc/apk/repositories
+  fi
+}
 cp /etc/apk/repositories /tmp/repositories.default
+enable_community_repo
 if [ -n "${APK_MIRROR:-}" ]; then
   sed -i -E "s#^https?://[^/]+/alpine#${APK_MIRROR%/}/alpine#" /etc/apk/repositories
   cat /etc/apk/repositories
@@ -36,6 +42,7 @@ if ! apk_install; then
   [ -n "${APK_MIRROR:-}" ] || fail "apk failed on official repositories"
   echo "!!! apk failed on $APK_MIRROR; retrying on official repositories"
   cp /tmp/repositories.default /etc/apk/repositories
+  enable_community_repo
   apk_install || fail "apk failed on official repositories too"
 fi
 mv /tmp/repositories.default /etc/apk/repositories
@@ -112,6 +119,7 @@ step "offline tools, jovial, FSH, and zshireki smoke test"
 ip link set eth0 down 2>/dev/null || true
 git --version
 jq --version
+fzf --version
 curl --version | head -n 1
 zshireki --version
 
