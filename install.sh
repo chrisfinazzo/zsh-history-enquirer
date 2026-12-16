@@ -3,15 +3,16 @@
 #
 # Downloads the zshireki release archive for this platform from GitHub Releases,
 # verifies its SHA-256 checksum against the release `checksums.txt`, installs the
-# binary and Zsh widget under ~/.zshireki, then runs `zshireki setup --add-path`
-# so ~/.zshrc puts the binary on PATH and activates the Ctrl+R widget.
+# binary into a writable directory that is already on PATH (never editing PATH),
+# installs the Zsh widget to <prefix>/share/zshireki/zshireki.zsh, then runs
+# `zshireki setup` to activate the Ctrl+R widget in ~/.zshrc.
 # Re-running the installer upgrades an existing installation in place.
 #
 # Usage:
-#   curl -fsSL https://zshireki.zthxxx.me/install | sh
-#   curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --channel beta
-#   curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --version 2.0.0
-#   wget -qO- https://zshireki.zthxxx.me/install | sh
+#   curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh
+#   curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh -s -- --channel beta
+#   curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh -s -- --version 2.0.0
+#   wget -qO- https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh
 #
 # Options:
 #   --channel <stable|beta>  Release channel (default: stable). stable = latest
@@ -19,13 +20,21 @@
 #                            prereleases.
 #   --version <version>      Install an exact version (e.g. 2.0.0 or v2.0.0);
 #                            takes precedence over --channel.
-#   --install-dir <dir>      Installation root (default: ~/.zshireki). The binary
-#                            goes to <dir>/bin and the widget to <dir>/plugin.
+#   --bin-dir <dir>          Install the binary into <dir> instead of choosing one
+#                            from PATH; warns when <dir> is not on PATH.
 #   --no-setup               Install files only; do not run `zshireki setup`.
 #   -h, --help               Show this help.
 #
+# Binary directory, first match wins (must be on PATH and writable; ~/.local/bin
+# may be created when it is on PATH but does not exist yet):
+#   regular user: ~/.local/bin, ~/bin, /usr/local/bin
+#   root:         /usr/local/bin, ~/.local/bin, ~/bin
+# Directories owned by other tools (Homebrew, Cargo, Bun, ...) are never used and
+# sudo is never invoked. When nothing matches, the installer prints PATH and why
+# each candidate was rejected, writes nothing, and exits 1.
+#
 # Environment variables (flags take precedence):
-#   ZSHIREKI_CHANNEL, ZSHIREKI_VERSION, ZSHIREKI_INSTALL, ZSHIREKI_NO_SETUP=1
+#   ZSHIREKI_CHANNEL, ZSHIREKI_VERSION, ZSHIREKI_BIN_DIR, ZSHIREKI_NO_SETUP=1
 #   ZSHIREKI_REPO            GitHub repository (default: zthxxx/zshireki)
 #   ZSHIREKI_DOWNLOAD_BASE   Release download base
 #                            (default: https://github.com/$ZSHIREKI_REPO/releases/download)
@@ -42,25 +51,32 @@
 #
 # Requirements: curl or wget, tar, gzip, and one of sha256sum / shasum / openssl.
 
+# Piped into zsh (`| zsh`), keep POSIX word splitting, globbing and option semantics.
+if [ -n "${ZSH_VERSION:-}" ]; then
+  emulate sh
+fi
+
 set -eu
 
 ZSHIREKI_REPO_DEFAULT="zthxxx/zshireki"
+ZSHIREKI_RAW_URL="https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh"
 
 usage_inline() {
-  cat <<'EOF'
+  cat <<EOF
 zshireki installer
 
 Usage:
-  curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- [options]
+  curl -fsSL $ZSHIREKI_RAW_URL | zsh -s -- [options]
 
 Options:
   --channel <stable|beta>  Release channel (default: stable)
   --version <version>      Install an exact version (e.g. 2.0.0); overrides --channel
-  --install-dir <dir>      Installation root (default: ~/.zshireki)
-  --no-setup               Install files only; do not run `zshireki setup`
+  --bin-dir <dir>          Binary directory (default: first writable of ~/.local/bin,
+                           ~/bin, /usr/local/bin on PATH; /usr/local/bin first for root)
+  --no-setup               Install files only; do not run \`zshireki setup\`
   -h, --help               Show this help
 
-Environment: ZSHIREKI_CHANNEL, ZSHIREKI_VERSION, ZSHIREKI_INSTALL, ZSHIREKI_NO_SETUP=1,
+Environment: ZSHIREKI_CHANNEL, ZSHIREKI_VERSION, ZSHIREKI_BIN_DIR, ZSHIREKI_NO_SETUP=1,
              ZSHIREKI_REPO, ZSHIREKI_DOWNLOAD_BASE, ZSHIREKI_API_BASE, GITHUB_TOKEN
 EOF
 }
@@ -91,6 +107,7 @@ has() { command -v "$1" >/dev/null 2>&1; }
 display_path() {
   case $1 in
     "$HOME"/*) printf '%s/%s' "\$HOME" "${1#"$HOME"/}" ;;
+    "${home_norm:-$HOME}"/*) printf '%s/%s' "\$HOME" "${1#"$home_norm"/}" ;;
     *) printf '%s' "$1" ;;
   esac
 }
@@ -266,11 +283,178 @@ install_file() {
   mv -f "$staged" "$2"
 }
 
+# normalize_path <path>: expand a leading ~, collapse repeated and trailing slashes,
+# and resolve symlinks of the longest existing prefix (macOS /var -> /private/var),
+# so PATH entries and candidates compare equal. Relative or empty input prints nothing.
+normalize_path() {
+  np_path=$1
+  case $np_path in
+    \~) np_path=$HOME ;;
+    \~/*) np_path="$HOME/${np_path#\~/}" ;;
+  esac
+  case $np_path in
+    /*) ;;
+    *) return 0 ;;
+  esac
+  np_path=$(printf '%s\n' "$np_path" | tr -s '/')
+  while [ "$np_path" != / ] && [ "${np_path%/}" != "$np_path" ]; do
+    np_path=${np_path%/}
+  done
+  np_rest=
+  np_base=$np_path
+  while [ "$np_base" != / ] && [ ! -d "$np_base" ]; do
+    np_rest="/${np_base##*/}$np_rest"
+    np_base=${np_base%/*}
+    [ -n "$np_base" ] || np_base=/
+  done
+  np_real=$(CDPATH='' cd -P -- "$np_base" 2>/dev/null && pwd -P) || np_real=$np_base
+  if [ "$np_real" = / ]; then
+    printf '%s\n' "${np_rest:-/}"
+  else
+    printf '%s\n' "$np_real$np_rest"
+  fi
+}
+
+# list_contains <newline-separated list> <item>
+list_contains() {
+  case "
+$1
+" in
+    *"
+$2
+"*) return 0 ;;
+  esac
+  return 1
+}
+
+# normalized_path_entries prints each absolute PATH entry normalized, de-duplicated,
+# in PATH order; empty and relative entries are ignored.
+normalized_path_entries() {
+  npe_list=
+  npe_ifs=$IFS
+  IFS=:
+  set -f
+  for npe_entry in ${PATH:-}; do
+    [ -n "$npe_entry" ] || continue
+    npe_norm=$(normalize_path "$npe_entry")
+    [ -n "$npe_norm" ] || continue
+    list_contains "$npe_list" "$npe_norm" && continue
+    npe_list="${npe_list:+$npe_list
+}$npe_norm"
+  done
+  set +f
+  IFS=$npe_ifs
+  printf '%s\n' "$npe_list"
+}
+
+# can_create_dir <dir>: true when <dir> exists writable, or its deepest existing
+# ancestor is a writable directory so `mkdir -p` would succeed.
+can_create_dir() {
+  ccd_dir=$1
+  while [ ! -e "$ccd_dir" ]; do
+    ccd_dir=$(dirname "$ccd_dir")
+  done
+  [ -d "$ccd_dir" ] && [ -w "$ccd_dir" ] && [ -x "$ccd_dir" ]
+}
+
+# homebrew_owns <dir>: Intel macOS Homebrew uses /usr/local as its prefix.
+homebrew_owns() {
+  [ "$1" = "$(normalize_path /usr/local/bin)" ] || return 1
+  [ -d /usr/local/Homebrew ] || [ -e /usr/local/bin/brew ]
+}
+
+# check_bin_dir <normalized dir>: prints why <dir> cannot be used, or nothing when
+# the binary and <prefix>/share/zshireki can both be written there.
+check_bin_dir() {
+  if ! list_contains "$path_list" "$1"; then
+    printf 'not in PATH'
+    return
+  fi
+  if homebrew_owns "$1"; then
+    printf 'owned by Homebrew'
+    return
+  fi
+  if [ -d "$1" ]; then
+    if ! { [ -w "$1" ] && [ -x "$1" ]; }; then
+      printf 'not writable by %s' "$current_user"
+      return
+    fi
+  elif [ "$1" != "$(normalize_path "$home/.local/bin")" ]; then
+    printf 'does not exist'
+    return
+  elif ! can_create_dir "$1"; then
+    printf 'does not exist and cannot be created by %s' "$current_user"
+    return
+  fi
+  cbd_share="$(dirname "$1")/share/zshireki"
+  if ! can_create_dir "$cbd_share"; then
+    printf '%s is not writable by %s' "$cbd_share" "$current_user"
+  fi
+}
+
+# print_raw_path lists the original PATH entries one per line.
+print_raw_path() {
+  prp_ifs=$IFS
+  IFS=:
+  set -f
+  for prp_entry in ${PATH:-}; do
+    printf '    %s\n' "${prp_entry:-(empty entry)}" >&2
+  done
+  set +f
+  IFS=$prp_ifs
+}
+
+# try_candidate <dir>: selects <dir> (kept in its original spelling for display and
+# ~/.zshrc) when its normalized form passes check_bin_dir, else records the reason.
+try_candidate() {
+  tc_reason=$(check_bin_dir "$(normalize_path "$1")")
+  if [ -z "$tc_reason" ]; then
+    bin_dir=$1
+    return 0
+  fi
+  rejected="$rejected$(printf '    %-36s %s' "$1" "$tc_reason")
+"
+  return 1
+}
+
+# choose_bin_dir sets bin_dir to the first usable candidate, or prints PATH with the
+# reason each candidate was rejected and exits 1 before anything is written.
+choose_bin_dir() {
+  path_list=$(normalized_path_entries)
+  rejected=
+  bin_dir=
+  if [ "$is_root" = 1 ]; then
+    try_candidate /usr/local/bin || try_candidate "$home/.local/bin" || try_candidate "$home/bin" || :
+  else
+    try_candidate "$home/.local/bin" || try_candidate "$home/bin" || try_candidate /usr/local/bin || :
+  fi
+  [ -n "$bin_dir" ] && return 0
+
+  printf '%serror:%s no usable directory on your PATH to install zshireki into.\n' "$C_RED" "$C_RESET" >&2
+  printf 'zshireki installs into a writable directory that is already on PATH and never edits PATH.\n' >&2
+  printf '\nCandidates, in order:\n%s' "$rejected" >&2
+  printf '\nYour PATH, one entry per line:\n' >&2
+  print_raw_path
+  printf '\nTo fix, either:\n' >&2
+  printf '  - add ~/.local/bin to PATH in your shell config, open a new terminal, and re-run the installer, or\n' >&2
+  printf '  - pick a directory explicitly: curl -fsSL %s | zsh -s -- --bin-dir <dir>\n' "$ZSHIREKI_RAW_URL" >&2
+  printf 'Nothing was installed.\n' >&2
+  exit 1
+}
+
+# legacy_has_only_installer_files: the 2.0.0 installer wrote exactly
+# ~/.zshireki/bin/zshireki and ~/.zshireki/plugin/zshireki.plugin.zsh.
+legacy_has_only_installer_files() {
+  lho_extra=$(cd "$legacy_dir" && find . ! -path . ! -path ./bin ! -path ./plugin \
+    ! -path ./bin/zshireki ! -path ./plugin/zshireki.plugin.zsh 2>/dev/null | head -n 1)
+  [ -z "$lho_extra" ]
+}
+
 main() {
   repo=${ZSHIREKI_REPO:-$ZSHIREKI_REPO_DEFAULT}
   channel=${ZSHIREKI_CHANNEL:-stable}
   version=${ZSHIREKI_VERSION:-}
-  install_dir=${ZSHIREKI_INSTALL:-}
+  bin_dir_opt=${ZSHIREKI_BIN_DIR:-}
   no_setup=${ZSHIREKI_NO_SETUP:-}
 
   while [ $# -gt 0 ]; do
@@ -293,14 +477,17 @@ main() {
         version=${1#*=}
         shift
         ;;
-      --install-dir)
-        [ $# -ge 2 ] || die "--install-dir requires a directory"
-        install_dir=$2
+      --bin-dir)
+        [ $# -ge 2 ] || die "--bin-dir requires a directory"
+        bin_dir_opt=$2
         shift 2
         ;;
-      --install-dir=*)
-        install_dir=${1#*=}
+      --bin-dir=*)
+        bin_dir_opt=${1#*=}
         shift
+        ;;
+      --install-dir | --install-dir=*)
+        die "--install-dir was removed: the binary now goes into a directory on PATH; use --bin-dir <dir> to choose it"
         ;;
       --no-setup)
         no_setup=1
@@ -324,15 +511,15 @@ main() {
     1 | true | yes) no_setup=1 ;;
     *) no_setup=0 ;;
   esac
-
-  if [ -z "$install_dir" ]; then
-    [ -n "${HOME:-}" ] || die "HOME is not set; pass --install-dir <dir>"
-    install_dir="$HOME/.zshireki"
+  [ -n "${HOME:-}" ] || die "HOME is not set"
+  home=$HOME
+  while [ "$home" != / ] && [ "${home%/}" != "$home" ]; do
+    home=${home%/}
+  done
+  home_norm=$(normalize_path "$home")
+  if [ -n "${ZSHIREKI_INSTALL:-}" ]; then
+    warn "ZSHIREKI_INSTALL is no longer used; set ZSHIREKI_BIN_DIR to choose the binary directory"
   fi
-  case $install_dir in
-    /*) ;;
-    *) install_dir="$(pwd)/$install_dir" ;;
-  esac
 
   download_base=${ZSHIREKI_DOWNLOAD_BASE:-https://github.com/$repo/releases/download}
   download_base=${download_base%/}
@@ -343,6 +530,47 @@ main() {
   detect_downloader
   has tar || die "tar is required to extract the release archive"
 
+  current_user=$(id -un 2>/dev/null || printf 'uid %s' "$(id -u)")
+  is_root=0
+  [ "$(id -u)" = 0 ] && is_root=1
+
+  bin_dir_on_path=1
+  if [ -n "$bin_dir_opt" ]; then
+    case $bin_dir_opt in
+      \~) bin_dir_opt=$home ;;
+      \~/*) bin_dir_opt="$home/${bin_dir_opt#\~/}" ;;
+      /*) ;;
+      *) bin_dir_opt="$(pwd)/$bin_dir_opt" ;;
+    esac
+    while [ "$bin_dir_opt" != / ] && [ "${bin_dir_opt%/}" != "$bin_dir_opt" ]; do
+      bin_dir_opt=${bin_dir_opt%/}
+    done
+    bin_dir=$bin_dir_opt
+    if [ -d "$bin_dir" ]; then
+      { [ -w "$bin_dir" ] && [ -x "$bin_dir" ]; } || die "--bin-dir $bin_dir is not writable by $current_user"
+    else
+      can_create_dir "$bin_dir" || die "--bin-dir $bin_dir does not exist and cannot be created by $current_user"
+    fi
+    can_create_dir "$(dirname "$bin_dir")/share/zshireki" ||
+      die "$(dirname "$bin_dir")/share/zshireki is not writable by $current_user (needed for the Zsh widget)"
+    list_contains "$(normalized_path_entries)" "$(normalize_path "$bin_dir")" || bin_dir_on_path=0
+  else
+    choose_bin_dir
+  fi
+  share_dir="$(dirname "$bin_dir")/share/zshireki"
+  exe="$bin_dir/zshireki"
+  widget="$share_dir/zshireki.zsh"
+
+  legacy_dir="$home/.zshireki"
+  legacy_exe="$legacy_dir/bin/zshireki"
+  has_legacy=0
+  if [ -f "$legacy_exe" ]; then
+    has_legacy=1
+    case "$(normalize_path "$bin_dir")/" in
+      "$(normalize_path "$legacy_dir")/"*) has_legacy=0 ;;
+    esac
+  fi
+
   resolve_version
   validate_version
 
@@ -350,7 +578,7 @@ main() {
   asset_url="$download_base/v$version/$asset"
   checksums_url="$download_base/v$version/checksums.txt"
 
-  info "Installing ${C_BOLD}zshireki v$version${C_RESET} ($os/$arch) to $(display_path "$install_dir")"
+  info "Installing ${C_BOLD}zshireki v$version${C_RESET} ($os/$arch) into $(display_path "$bin_dir")"
 
   tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/zshireki-install.XXXXXX") || die "could not create a temporary directory"
   trap 'rm -rf "$tmp_dir"' EXIT
@@ -381,12 +609,9 @@ main() {
   [ -f "$tmp_dir/extract/plugin/zshireki.plugin.zsh" ] ||
     die "archive $asset does not contain plugin/zshireki.plugin.zsh"
 
-  bin_dir="$install_dir/bin"
-  plugin_dir="$install_dir/plugin"
-  exe="$bin_dir/zshireki"
-  mkdir -p "$bin_dir" "$plugin_dir" || die "could not create $install_dir"
+  mkdir -p "$bin_dir" "$share_dir" || die "could not create $bin_dir or $share_dir"
 
-  # Probe the binary from the install dir (TMPDIR may be mounted noexec) before replacing anything.
+  # Probe the binary from its final directory (TMPDIR may be mounted noexec) before replacing anything.
   probe="$bin_dir/.zshireki.probe.$$"
   cp "$tmp_dir/extract/zshireki" "$probe"
   chmod 755 "$probe"
@@ -395,31 +620,54 @@ main() {
     die "the downloaded binary cannot run on this system ($os/$arch): $installed_version"
   fi
   mv -f "$probe" "$exe"
-  install_file "$tmp_dir/extract/plugin/zshireki.plugin.zsh" "$plugin_dir/zshireki.plugin.zsh" 644
+  install_file "$tmp_dir/extract/plugin/zshireki.plugin.zsh" "$widget" 644
   info "Installed ${C_GREEN}$installed_version${C_RESET} at $(display_path "$exe")"
+  info "Installed the Zsh widget at $(display_path "$widget")"
 
-  other=$(command -v zshireki 2>/dev/null || true)
-  if [ -n "$other" ] && [ "$other" != "$exe" ]; then
-    warn "another zshireki is installed at $other (e.g. Homebrew or npm).
-         Your shell will prefer $(display_path "$exe") once ~/.zshrc puts it first on PATH;
-         remove the other copy to avoid confusion (brew uninstall zshireki / npm uninstall -g zshireki)."
+  if [ "$bin_dir_on_path" = 0 ]; then
+    warn "$(display_path "$bin_dir") is not on your PATH, so zsh will not find zshireki there.
+         Add it to PATH in your shell config yourself (the installer never edits PATH)."
   fi
   if ! has zsh; then
     warn "zsh was not found on PATH; zshireki is a Zsh widget and needs zsh to be useful."
   fi
 
+  setup_status=0
   if [ "$no_setup" = 1 ]; then
     info "Skipped shell setup (--no-setup). To configure ~/.zshrc later, run:"
-    printf '\n  %s setup --add-path\n\n' "$(display_path "$exe")" >&2
-    exit 0
+    printf '\n  %s setup\n\n' "$(display_path "$exe")" >&2
+  else
+    info "Configuring Zsh: $(display_path "$exe") setup"
+    "$exe" setup || setup_status=$?
   fi
 
-  info "Configuring Zsh: $(display_path "$exe") setup --add-path"
-  setup_status=0
-  "$exe" setup --add-path || setup_status=$?
+  if [ "$has_legacy" = 1 ]; then
+    if [ "$no_setup" = 1 ] || [ "$setup_status" != 0 ]; then
+      warn "the 2.0.0 installation in $(display_path "$legacy_dir") was kept because ~/.zshrc was not updated;
+         its PATH line in ~/.zshrc still takes precedence. Run zshireki setup, then re-run this installer."
+    elif legacy_has_only_installer_files; then
+      rm -rf "$legacy_dir"
+      info "Removed the 2.0.0 installation in $(display_path "$legacy_dir") (zshireki setup dropped its PATH line)"
+    else
+      warn "kept $(display_path "$legacy_dir") because it contains files the installer did not create; remove it yourself."
+    fi
+  fi
+
+  hash -r 2>/dev/null || true
+  resolved=$(command -v zshireki 2>/dev/null || true)
+  if [ -n "$resolved" ] && [ "$bin_dir_on_path" = 1 ]; then
+    resolved_norm=$(normalize_path "$resolved")
+    if [ "$resolved_norm" != "$(normalize_path "$exe")" ] && [ "$resolved_norm" != "$(normalize_path "$legacy_exe")" ]; then
+      warn "another zshireki at $resolved comes earlier on PATH and shadows $(display_path "$exe").
+         Remove it to avoid running a different version (e.g. brew uninstall zshireki / npm uninstall -g zshireki)."
+    fi
+  fi
 
   case $setup_status in
     0)
+      if [ "$no_setup" = 1 ]; then
+        exit 0
+      fi
       printf '\n%szshireki v%s is installed.%s Run %sexec zsh%s or open a new terminal, then press %sCtrl+R%s.\n' \
         "$C_GREEN$C_BOLD" "$version" "$C_RESET" "$C_BOLD" "$C_RESET" "$C_BOLD" "$C_RESET" >&2
       exit 0
@@ -427,15 +675,14 @@ main() {
     3)
       printf '\n%szshireki v%s is installed at %s, but your shell is not configured yet: ~/.zshrc was not changed.%s\n' \
         "$C_YELLOW$C_BOLD" "$version" "$(display_path "$exe")" "$C_RESET" >&2
-      printf 'Apply the manual steps printed above, then run: %s setup --add-path\n' "$(display_path "$exe")" >&2
+      printf 'Apply the manual steps printed above, then run: %s setup\n' "$(display_path "$exe")" >&2
       exit 3
       ;;
     *)
-      printf '\n%szshireki v%s is installed at %s, but "zshireki setup --add-path" failed (exit %s).%s\n' \
+      printf '\n%szshireki v%s is installed at %s, but "zshireki setup" failed (exit %s).%s\n' \
         "$C_RED$C_BOLD" "$version" "$(display_path "$exe")" "$setup_status" "$C_RESET" >&2
-      printf 'The binary itself is installed. Fix the error above and run: %s setup --add-path\n' "$(display_path "$exe")" >&2
-      printf 'If this version does not support --add-path (older releases), re-run the installer with --no-setup,\n' >&2
-      printf 'or install a newer version (--channel beta or --version <newer>).\n' >&2
+      printf 'The binary itself is installed. Fix the error above and run: %s setup\n' "$(display_path "$exe")" >&2
+      printf 'To skip shell setup, re-run the installer with --no-setup.\n' >&2
       exit "$setup_status"
       ;;
   esac
