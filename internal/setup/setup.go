@@ -3,10 +3,10 @@ package setup
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/zthxxx/zshireki/internal/shell"
 )
@@ -28,14 +28,17 @@ const (
 const (
 	// ActionInstalled indicates zshireki configuration was newly added.
 	ActionInstalled = "installed"
-	// ActionUpdated indicates an existing managed zshireki block was updated.
+	// ActionUpdated indicates an existing zshireki configuration was updated.
 	ActionUpdated = "updated"
 	// ActionAlreadyConfigured indicates zshireki was already configured as desired.
 	ActionAlreadyConfigured = "already-configured"
 	// ActionRemoved indicates zshireki configuration was removed by --uninstall.
 	ActionRemoved = "removed"
-	// ActionSkipped indicates setup did not modify files (e.g. --best-effort on EPERM/EROFS or nothing to uninstall).
+	// ActionSkipped indicates --uninstall found nothing to remove.
 	ActionSkipped = "skipped"
+	// ActionManualRequired indicates setup refused to edit files; Result.Guidance
+	// explains the manual steps. No file was written.
+	ActionManualRequired = "manual-required"
 )
 
 // Options controls `zshireki setup` path resolution and execution behavior.
@@ -47,10 +50,14 @@ type Options struct {
 	PluginPath     string
 	ZshrcPath      string
 	ExecutablePath string
-	Uninstall      bool
-	DryRun         bool
-	BestEffort     bool
-	Quiet          bool
+	// PathEnv is the $PATH setup runs with; a standalone executable directory
+	// missing from it gets exported from the managed block.
+	PathEnv    string
+	AddPath    bool
+	Uninstall  bool
+	DryRun     bool
+	BestEffort bool
+	Quiet      bool
 }
 
 // Result reports the outcome and resolved paths of a setup or uninstall run.
@@ -59,137 +66,177 @@ type Result struct {
 	Manager        Manager
 	ZshrcPath      string
 	ResolvedTarget string
-	WasSymlink     bool
 	PluginPath     string
-	Note           string
+	// PathDir is the directory exported on PATH by the managed block, if any.
+	PathDir string
+	Note    string
+	// Guidance holds manual instructions when Action is ActionManualRequired.
+	Guidance      string
+	LegacyChanges []LegacyChange
+	WasSymlink    bool
+}
+
+type fileWrite struct {
+	path string
+	data []byte
 }
 
 // Run applies or removes zshireki's Zsh configuration idempotently while
-// preserving symlinks and adhering to zero-fork shell startup.
+// preserving symlinks and adhering to zero-fork shell startup. Files are only
+// written after every target passed a writability preflight, so a
+// manual-required outcome leaves the filesystem untouched.
 func Run(opts *Options) (Result, error) {
 	if opts == nil {
 		opts = &Options{}
 	}
 	homeDir, err := resolveHomeDir(opts)
 	if err != nil {
-		return maybeSkip(opts, &Result{}, err)
+		return Result{}, err
 	}
 
-	zshrcPath := resolveZshrcPath(opts, homeDir)
-	resolvedTarget, wasSymlink, err := resolveSymlinkTarget(zshrcPath)
+	res := Result{ZshrcPath: resolveZshrcPath(opts, homeDir)}
+	res.ResolvedTarget, res.WasSymlink, err = resolveSymlinkTarget(res.ZshrcPath)
 	if err != nil {
-		return maybeSkip(opts, &Result{
-			ZshrcPath:      zshrcPath,
-			ResolvedTarget: resolvedTarget,
-			WasSymlink:     wasSymlink,
-		}, err)
+		return notWritable(opts, &res, homeDir, err)
 	}
 
-	baseRes := Result{
-		ZshrcPath:      zshrcPath,
-		ResolvedTarget: resolvedTarget,
-		WasSymlink:     wasSymlink,
-	}
-
-	existing, exists, err := readOptionalFile(resolvedTarget)
+	existing, exists, err := readOptionalFile(res.ResolvedTarget)
 	if err != nil {
-		return maybeSkip(opts, &baseRes, err)
+		return notWritable(opts, &res, homeDir, err)
 	}
 
 	if opts.Uninstall {
-		return runUninstall(opts, &baseRes, existing, exists)
+		return runUninstall(opts, &res, existing, exists)
 	}
-	return runInstall(opts, &baseRes, homeDir, existing)
+	return runInstall(opts, &res, homeDir, existing)
 }
 
 func runInstall(opts *Options, res *Result, homeDir, existing string) (Result, error) {
-	block := findManagedBlock(existing)
-	if !block.found && hasUnmanagedReference(existing) {
-		res.Action = ActionAlreadyConfigured
-		res.Manager, _ = detectManager(existing, homeDir, opts.ZshCustom)
-		res.Note = "existing zshireki configuration found"
+	legacy := planLegacyMigration(existing)
+	execPath := resolveExecutablePath(opts)
+	stableExec, layout := classifyExecutable(execPath)
+	plugin := planPluginPath(opts, homeDir, execPath)
+	res.PluginPath = plugin.path
+
+	if len(legacy.unsafe) > 0 {
+		block, initScript := manualBlock(opts, homeDir, stableExec, layout, existing, plugin)
+		res.Action = ActionManualRequired
+		res.Guidance = renderGuidance(&guidanceInput{
+			reason:     reasonLegacy,
+			zshrcPath:  res.ZshrcPath,
+			resolved:   res.ResolvedTarget,
+			wasSymlink: res.WasSymlink,
+			lines:      splitLineSpans(existing),
+			refs:       legacy.unsafe,
+			block:      block,
+			initScript: initScript,
+		})
 		return *res, nil
 	}
 
-	pluginPath, err := resolvePluginPath(opts, homeDir)
-	if err != nil {
-		return maybeSkip(opts, res, err)
-	}
-	res.PluginPath = pluginPath
-
-	manager, omzCustomDir := detectManager(existing, homeDir, opts.ZshCustom)
+	base := legacy.updated
+	manager, omzCustomDir := detectManager(base, homeDir, opts.ZshCustom)
 	res.Manager = manager
 
-	if manager == ManagerOhMyZsh && !block.found {
-		return applyOhMyZsh(opts, res, existing, omzCustomDir)
+	block := findManagedBlock(base)
+	blockText := ""
+	if block.found {
+		blockText = base[block.start:block.end]
 	}
+	res.PathDir = decidePathDir(opts, stableExec, layout, blockText, homeDir)
 
-	desiredBlock, finalPluginPath, err := renderManagedBlock(opts, homeDir, manager, pluginPath)
-	if err != nil {
-		return maybeSkip(opts, res, err)
-	}
-	res.PluginPath = finalPluginPath
+	var writes []fileWrite
+	activation := ""
+	antigen := false
+	// A manual activation outside the block stays user-owned; the block then
+	// only carries the PATH line, also on re-runs.
+	userManaged := hasUnmanagedReference(base) && (!block.found || !blockHasActivation(blockText))
 
-	var updated string
-	action := ActionInstalled
 	switch {
-	case block.found:
-		updated = existing[:block.start] + desiredBlock + existing[block.end:]
-		action = ActionUpdated
+	case userManaged:
+		res.Note = "existing zshireki configuration found"
+	case manager == ManagerOhMyZsh && (!block.found || !blockHasActivation(blockText)):
+		omzPluginPath := filepath.Join(omzCustomDir, "plugins", pluginToken, pluginFileName)
+		content, err := loadPluginContent(plugin.path)
+		if err != nil {
+			return *res, err
+		}
+		if fileContentDiffers(omzPluginPath, content) {
+			writes = append(writes, fileWrite{path: omzPluginPath, data: content})
+		}
+		res.PluginPath = omzPluginPath
+		base = insertOMZPlugin(base, findPluginsDecl(base), pluginToken)
 	case manager == ManagerAntigen:
-		updated = insertBeforeAntigenApply(existing, desiredBlock)
+		pluginDir, write, err := planAntigenPluginDir(opts, homeDir, plugin.path)
+		if err != nil {
+			return *res, err
+		}
+		if write != nil {
+			writes = append(writes, *write)
+		}
+		quotedDir := quoteZshPath(pluginDir, homeDir)
+		activation = "[[ -d " + quotedDir + " ]] && antigen bundle " + quotedDir
+		antigen = true
+		res.PluginPath = filepath.Join(pluginDir, pluginFileName)
 	default:
-		updated = appendManagedBlock(existing, desiredBlock)
+		quoted := quoteZshPath(plugin.path, homeDir)
+		if manager == ManagerZinit {
+			activation = "[[ -r " + quoted + " ]] && zinit snippet " + quoted
+		} else {
+			activation = "[[ -r " + quoted + " ]] && source " + quoted
+		}
+		if plugin.writeFallback {
+			if script := []byte(shell.ZshInitScript()); fileContentDiffers(plugin.path, script) {
+				writes = append(writes, fileWrite{path: plugin.path, data: script})
+			}
+		}
 	}
 
-	if updated == existing {
+	var body []string
+	if res.PathDir != "" {
+		body = append(body, renderPathLine(res.PathDir, homeDir))
+	}
+	if activation != "" {
+		body = append(body, activation)
+	}
+
+	updated := base
+	block = findManagedBlock(base)
+	switch {
+	case len(body) > 0:
+		desired := formatManagedBlock(strings.Join(body, "\n"))
+		switch {
+		case block.found:
+			updated = base[:block.start] + desired + base[block.end:]
+		case antigen:
+			updated = insertBeforeAntigenApply(base, desired)
+		default:
+			updated = appendManagedBlock(base, desired)
+		}
+	case block.found:
+		updated, _ = removeManagedBlock(base)
+	}
+
+	if updated == existing && len(writes) == 0 {
 		res.Action = ActionAlreadyConfigured
 		return *res, nil
 	}
+	if updated != existing {
+		writes = append(writes, fileWrite{path: res.ResolvedTarget, data: []byte(updated)})
+	}
 
-	if !opts.DryRun {
-		if err := atomicWriteFile(res.ResolvedTarget, []byte(updated)); err != nil {
-			return maybeSkip(opts, res, err)
+	if err := applyWrites(opts, writes); err != nil {
+		if isPermissionError(err) {
+			return notWritable(opts, res, homeDir, err)
 		}
+		return *res, err
 	}
 
-	res.Action = action
-	return *res, nil
-}
-
-func applyOhMyZsh(opts *Options, res *Result, existing, omzCustomDir string) (Result, error) {
-	omzPluginPath := filepath.Join(omzCustomDir, "plugins", pluginToken, pluginFileName)
-	pluginContent, err := loadPluginContent(res.PluginPath)
-	if err != nil {
-		return maybeSkip(opts, res, err)
-	}
-
-	pluginChanged := fileContentDiffers(omzPluginPath, pluginContent)
-	if pluginChanged && !opts.DryRun {
-		if err := atomicWriteFile(omzPluginPath, pluginContent); err != nil {
-			return maybeSkip(opts, res, err)
-		}
-	}
-	res.PluginPath = omzPluginPath
-
-	decl := findPluginsDecl(existing)
-	updated := insertOMZPlugin(existing, decl, pluginToken)
-	if updated == existing {
-		if pluginChanged {
-			res.Action = ActionUpdated
-		} else {
-			res.Action = ActionAlreadyConfigured
-		}
-		return *res, nil
-	}
-
-	if !opts.DryRun {
-		if err := atomicWriteFile(res.ResolvedTarget, []byte(updated)); err != nil {
-			return maybeSkip(opts, res, err)
-		}
-	}
-
+	res.LegacyChanges = legacy.changes
 	res.Action = ActionInstalled
+	if findManagedBlock(existing).found || hasUnmanagedReference(existing) || omzTokenPresent(existing) {
+		res.Action = ActionUpdated
+	}
 	return *res, nil
 }
 
@@ -202,7 +249,6 @@ func runUninstall(opts *Options, res *Result, existing string, exists bool) (Res
 
 	updated := existing
 	changed := false
-
 	if stripped, ok := removeManagedBlock(updated); ok {
 		updated = stripped
 		changed = true
@@ -211,21 +257,119 @@ func runUninstall(opts *Options, res *Result, existing string, exists bool) (Res
 		updated = stripped
 		changed = true
 	}
-
 	if !changed {
 		res.Action = ActionSkipped
 		res.Note = "zshireki configuration not found"
 		return *res, nil
 	}
 
-	if !opts.DryRun {
-		if err := atomicWriteFile(res.ResolvedTarget, []byte(updated)); err != nil {
-			return maybeSkip(opts, res, err)
+	if err := applyWrites(opts, []fileWrite{{path: res.ResolvedTarget, data: []byte(updated)}}); err != nil {
+		if isPermissionError(err) {
+			res.Action = ActionManualRequired
+			res.Guidance = renderGuidance(&guidanceInput{
+				reason:     reasonNotWritable,
+				cause:      err,
+				zshrcPath:  res.ZshrcPath,
+				resolved:   res.ResolvedTarget,
+				wasSymlink: res.WasSymlink,
+				uninstall:  true,
+			})
+			return *res, nil
 		}
+		return *res, err
 	}
-
 	res.Action = ActionRemoved
 	return *res, nil
+}
+
+// applyWrites preflights every target for writability before writing any of
+// them (zshrc last), so permission problems never leave partial changes.
+func applyWrites(opts *Options, writes []fileWrite) error {
+	for _, w := range writes {
+		if err := checkWritable(w.path); err != nil {
+			return err
+		}
+	}
+	if opts.DryRun {
+		return nil
+	}
+	for _, w := range writes {
+		if err := atomicWriteFile(w.path, w.data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// notWritable converts a permission or read-only filesystem error into a
+// manual-required result; other errors are returned unchanged.
+func notWritable(opts *Options, res *Result, homeDir string, cause error) (Result, error) {
+	if !isPermissionError(cause) {
+		return *res, cause
+	}
+	execPath := resolveExecutablePath(opts)
+	stableExec, layout := classifyExecutable(execPath)
+	plugin := planPluginPath(opts, homeDir, execPath)
+	block, initScript := manualBlock(opts, homeDir, stableExec, layout, "", plugin)
+	res.Action = ActionManualRequired
+	res.Guidance = renderGuidance(&guidanceInput{
+		reason:     reasonNotWritable,
+		cause:      cause,
+		zshrcPath:  res.ZshrcPath,
+		resolved:   res.ResolvedTarget,
+		wasSymlink: res.WasSymlink,
+		block:      block,
+		initScript: initScript,
+		uninstall:  opts.Uninstall,
+	})
+	return *res, nil
+}
+
+// manualBlock renders the universal direct-source managed block a user can
+// paste by hand, plus the widget path to materialize first when only the
+// embedded fallback is available.
+func manualBlock(opts *Options, homeDir, stableExec string, layout installLayout, existing string, plugin pluginPlan) (block, initScript string) {
+	blockText := ""
+	if b := findManagedBlock(existing); b.found {
+		blockText = existing[b.start:b.end]
+	}
+	var body []string
+	if dir := decidePathDir(opts, stableExec, layout, blockText, homeDir); dir != "" {
+		body = append(body, renderPathLine(dir, homeDir))
+	}
+	quoted := quoteZshPath(plugin.path, homeDir)
+	body = append(body, "[[ -r "+quoted+" ]] && source "+quoted)
+	if plugin.writeFallback && !isReadableFile(plugin.path) {
+		initScript = plugin.path
+	}
+	return formatManagedBlock(strings.Join(body, "\n")), initScript
+}
+
+func resolveExecutablePath(opts *Options) string {
+	if opts.ExecutablePath != "" {
+		return opts.ExecutablePath
+	}
+	p, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+func blockHasActivation(blockText string) bool {
+	for line := range strings.SplitSeq(blockText, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || trimmed == markerStart || trimmed == markerEnd || strings.HasPrefix(trimmed, `[[ ":$PATH:"`) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func omzTokenPresent(content string) bool {
+	decl := findPluginsDecl(content)
+	return decl.found && pluginsContainsToken(content[decl.openParenIdx+1:decl.closeParenIdx], pluginToken)
 }
 
 func resolveHomeDir(opts *Options) (string, error) {
@@ -252,111 +396,23 @@ func resolveXDGConfigHome(opts *Options, homeDir string) string {
 	return filepath.Join(homeDir, ".config")
 }
 
-// resolvePluginPath locates a readable static Zsh widget script in priority
-// order: explicit --plugin -> executable-relative -> embedded fallback file.
-func resolvePluginPath(opts *Options, homeDir string) (string, error) {
-	if opts.PluginPath != "" && isReadableFile(opts.PluginPath) {
-		if filepath.IsAbs(opts.PluginPath) {
-			return filepath.Clean(opts.PluginPath), nil
-		}
-		abs, err := filepath.Abs(opts.PluginPath)
-		if err == nil {
-			return abs, nil
-		}
-		return opts.PluginPath, nil
-	}
-
-	if discovered := discoverPluginNearExecutable(opts.ExecutablePath); discovered != "" {
-		return discovered, nil
-	}
-
-	fallback := filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, standaloneScript)
-	if !opts.DryRun {
-		scriptBytes := []byte(shell.ZshInitScript())
-		if fileContentDiffers(fallback, scriptBytes) {
-			if err := atomicWriteFile(fallback, scriptBytes); err != nil {
-				return "", err
-			}
-		}
-	}
-	return fallback, nil
-}
-
-func discoverPluginNearExecutable(explicitExec string) string {
-	execPath := explicitExec
-	if execPath == "" {
-		var err error
-		execPath, err = os.Executable()
-		if err != nil {
-			return ""
-		}
-	}
-
-	relCandidates := [][]string{
-		{"..", "share", pluginToken, standaloneScript},
-		{"..", "plugin", pluginFileName},
-		{"..", "..", "plugin", pluginFileName},
-	}
-
-	// Prefer paths relative to the symlinked executable first (e.g. Homebrew
-	// /opt/homebrew/bin/zshireki -> /opt/homebrew/share/zshireki/zshireki.zsh)
-	// before falling back to the resolved realpath.
-	searchDirs := []string{filepath.Dir(execPath)}
-	if resolved, err := filepath.EvalSymlinks(execPath); err == nil {
-		resolvedDir := filepath.Dir(resolved)
-		if resolvedDir != searchDirs[0] {
-			searchDirs = append(searchDirs, resolvedDir)
-		}
-	}
-
-	for _, dir := range searchDirs {
-		for _, parts := range relCandidates {
-			candidate := filepath.Clean(filepath.Join(append([]string{dir}, parts...)...))
-			if isReadableFile(candidate) {
-				return candidate
-			}
-		}
-	}
-	return ""
-}
-
-func renderManagedBlock(opts *Options, homeDir string, manager Manager, pluginPath string) (block, finalPluginPath string, err error) {
-	switch manager {
-	case ManagerZinit:
-		quoted := quoteZshDouble(pluginPath)
-		line := fmt.Sprintf("[[ -r %s ]] && zinit snippet %s", quoted, quoted)
-		return formatManagedBlock(line), pluginPath, nil
-	case ManagerAntigen:
-		pluginDir, matErr := resolveAntigenPluginDir(opts, homeDir, pluginPath)
-		if matErr != nil {
-			return "", pluginPath, matErr
-		}
-		quotedDir := quoteZshDouble(pluginDir)
-		line := fmt.Sprintf("[[ -d %s ]] && antigen bundle %s", quotedDir, quotedDir)
-		return formatManagedBlock(line), filepath.Join(pluginDir, pluginFileName), nil
-	default:
-		quoted := quoteZshDouble(pluginPath)
-		line := fmt.Sprintf("[[ -r %s ]] && source %s", quoted, quoted)
-		return formatManagedBlock(line), pluginPath, nil
-	}
-}
-
-func resolveAntigenPluginDir(opts *Options, homeDir, pluginPath string) (string, error) {
-	if filepath.Base(pluginPath) == pluginFileName {
-		return filepath.Dir(pluginPath), nil
+// planAntigenPluginDir returns the directory antigen should bundle. Antigen
+// requires a *.plugin.zsh file, so other widget filenames (e.g. Homebrew's
+// zshireki.zsh) are copied under $XDG_CONFIG_HOME/zshireki/plugin.
+func planAntigenPluginDir(opts *Options, homeDir, pluginPath string) (string, *fileWrite, error) {
+	if filepath.Base(pluginPath) == pluginFileName && isReadableFile(pluginPath) {
+		return filepath.Dir(pluginPath), nil, nil
 	}
 	pluginDir := filepath.Join(resolveXDGConfigHome(opts, homeDir), pluginToken, "plugin")
 	targetFile := filepath.Join(pluginDir, pluginFileName)
 	content, err := loadPluginContent(pluginPath)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if !opts.DryRun && fileContentDiffers(targetFile, content) {
-		if err := atomicWriteFile(targetFile, content); err != nil {
-			return "", err
-		}
+	if fileContentDiffers(targetFile, content) {
+		return pluginDir, &fileWrite{path: targetFile, data: content}, nil
 	}
-	return pluginDir, nil
+	return pluginDir, nil, nil
 }
 
 func loadPluginContent(pluginPath string) ([]byte, error) {
@@ -378,8 +434,8 @@ func fileContentDiffers(path string, want []byte) bool {
 	return !bytes.Equal(got, want)
 }
 
-func formatManagedBlock(bodyLine string) string {
-	return markerStart + "\n" + bodyLine + "\n" + markerEnd
+func formatManagedBlock(body string) string {
+	return markerStart + "\n" + body + "\n" + markerEnd
 }
 
 func appendManagedBlock(existing, block string) string {
@@ -452,26 +508,31 @@ func readOptionalFile(path string) (content string, exists bool, err error) {
 	return string(data), true, nil
 }
 
-func quoteZshDouble(s string) string {
-	var b strings.Builder
-	b.Grow(len(s) + 2)
-	b.WriteByte('"')
-	for i := range len(s) {
-		switch s[i] {
-		case '\\', '"', '$', '`':
-			b.WriteByte('\\')
-		}
-		b.WriteByte(s[i])
+// checkWritable verifies path (or its nearest existing ancestor directory when
+// path does not exist yet) is writable without creating anything.
+func checkWritable(path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return accessWritable(path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	b.WriteByte('"')
-	return b.String()
+	dir := filepath.Dir(path)
+	for {
+		if _, err := os.Stat(dir); err == nil {
+			return accessWritable(dir)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return nil
+		}
+		dir = parent
+	}
 }
 
-func maybeSkip(opts *Options, res *Result, err error) (Result, error) {
-	if opts.BestEffort && isBestEffortSkippable(err) {
-		res.Action = ActionSkipped
-		res.Note = err.Error()
-		return *res, nil
+func accessWritable(path string) error {
+	const wOK = 0x2
+	if err := syscall.Access(path, wOK); err != nil {
+		return &os.PathError{Op: "write", Path: path, Err: err}
 	}
-	return *res, err
+	return nil
 }

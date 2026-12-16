@@ -66,7 +66,7 @@ func TestRunMissingAndBareZshrc(t *testing.T) {
 		if !strings.Contains(got, markerStart) || !strings.Contains(got, markerEnd) {
 			t.Fatalf(".zshrc missing markers:\n%s", got)
 		}
-		if !strings.Contains(got, `source "`+wantPlugin+`"`) {
+		if !strings.Contains(got, `source "$HOME/.config/zshireki/zshireki.zsh"`) {
 			t.Fatalf(".zshrc missing source line:\n%s", got)
 		}
 	})
@@ -545,7 +545,7 @@ func TestRunAntigen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read .zshrc: %v", err)
 		}
-		if !strings.Contains(string(gotBytes), `antigen bundle "`+wantDir+`"`) {
+		if !strings.Contains(string(gotBytes), `antigen bundle "$HOME/.config/zshireki/plugin"`) {
 			t.Fatalf("antigen .zshrc missing materialized dir:\n%s", string(gotBytes))
 		}
 	})
@@ -652,18 +652,19 @@ func TestRunManualDetectionAndDryRun(t *testing.T) {
 	})
 }
 
-func TestRunBestEffortReadOnly(t *testing.T) {
+func TestRunNotWritableRequiresManualAction(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("POSIX non-root permission test")
 	}
 
-	t.Run("read-only target file skipped with best-effort", func(t *testing.T) {
+	t.Run("read-only target file", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.plugin.zsh")
 		zshrc := filepath.Join(home, ".zshrc")
-		if err := os.WriteFile(zshrc, []byte("export PATH=$PATH\n"), 0o444); err != nil {
+		initial := "export PATH=$PATH\n"
+		if err := os.WriteFile(zshrc, []byte(initial), 0o444); err != nil {
 			t.Fatalf("write ro .zshrc: %v", err)
 		}
 		t.Cleanup(func() {
@@ -672,29 +673,30 @@ func TestRunBestEffortReadOnly(t *testing.T) {
 			}
 		})
 
-		// Without --best-effort, must fail.
-		if _, err := Run(&Options{HomeDir: home, PluginPath: pluginPath}); err == nil {
-			t.Fatal("expected error writing read-only .zshrc without --best-effort")
-		}
-
-		// With --best-effort, must skip cleanly with nil error.
-		res, err := Run(&Options{HomeDir: home, PluginPath: pluginPath, BestEffort: true})
-		if err != nil {
-			t.Fatalf("best-effort Run returned error: %v", err)
-		}
-		if res.Action != ActionSkipped || res.Note == "" {
-			t.Fatalf("got Action=%q Note=%q, want skipped with note", res.Action, res.Note)
+		for _, bestEffort := range []bool{false, true} {
+			res, err := Run(&Options{HomeDir: home, PluginPath: pluginPath, BestEffort: bestEffort})
+			if err != nil {
+				t.Fatalf("best-effort=%v Run error = %v", bestEffort, err)
+			}
+			if res.Action != ActionManualRequired {
+				t.Fatalf("best-effort=%v Action = %q, want %q", bestEffort, res.Action, ActionManualRequired)
+			}
+			for _, want := range []string{"no files were changed", zshrc, markerStart, pluginPath, "zshireki setup"} {
+				if !strings.Contains(res.Guidance, want) {
+					t.Fatalf("guidance missing %q:\n%s", want, res.Guidance)
+				}
+			}
+			assertFileContent(t, zshrc, initial)
 		}
 	})
 
-	t.Run("read-only parent dir skipped with best-effort", func(t *testing.T) {
+	t.Run("read-only parent dir writes nothing", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		roDir := filepath.Join(root, "ro")
 		if err := os.MkdirAll(roDir, 0o755); err != nil {
 			t.Fatalf("mkdir ro: %v", err)
 		}
-		pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.plugin.zsh")
 		if err := os.Chmod(roDir, 0o555); err != nil {
 			t.Fatalf("chmod ro: %v", err)
 		}
@@ -704,16 +706,27 @@ func TestRunBestEffortReadOnly(t *testing.T) {
 			}
 		})
 
+		// No --plugin: the embedded fallback would live under the read-only HOME,
+		// so guidance must include the `zshireki init zsh > ...` step.
 		res, err := Run(&Options{
-			HomeDir:    roDir,
-			PluginPath: pluginPath,
-			BestEffort: true,
+			HomeDir:        roDir,
+			ExecutablePath: filepath.Join(root, "nowhere", "zshireki"),
 		})
 		if err != nil {
-			t.Fatalf("best-effort Run on read-only dir error: %v", err)
+			t.Fatalf("Run on read-only dir error: %v", err)
 		}
-		if res.Action != ActionSkipped {
-			t.Fatalf("Action = %q, want %q", res.Action, ActionSkipped)
+		if res.Action != ActionManualRequired {
+			t.Fatalf("Action = %q, want %q", res.Action, ActionManualRequired)
+		}
+		if !strings.Contains(res.Guidance, "zshireki init zsh > ") {
+			t.Fatalf("guidance missing init step:\n%s", res.Guidance)
+		}
+		entries, err := os.ReadDir(roDir)
+		if err != nil {
+			t.Fatalf("read ro dir: %v", err)
+		}
+		if len(entries) != 0 {
+			t.Fatalf("read-only HOME gained entries: %v", entries)
 		}
 	})
 }
@@ -751,4 +764,15 @@ func TestExecutableDiscoveryAndZdotdir(t *testing.T) {
 			t.Fatalf("ZshrcPath = %q, want %q", res.ZshrcPath, wantZshrc)
 		}
 	})
+}
+
+func assertFileContent(t *testing.T, path, want string) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if string(got) != want {
+		t.Fatalf("%s content changed:\n--- want\n%s\n--- got\n%s", path, want, string(got))
+	}
 }

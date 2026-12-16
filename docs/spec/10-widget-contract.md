@@ -28,29 +28,88 @@ installers MUST NOT recommend `eval "$(zshireki init zsh)"` in `~/.zshrc`.
 
 ### Automatic Symlink-Safe Setup (`zshireki setup`)
 
-`zshireki setup` provides idempotent, symlink-safe `~/.zshrc` configuration
-(invoked manually or via best-effort npm/Homebrew post-install hooks):
+`zshireki setup` is the only code path that edits user dotfiles. It runs when
+invoked explicitly, from `install.sh`, or as a best-effort npm global
+`postinstall` / Homebrew `post_install` hook. Every run is idempotent and
+symlink-safe, and every write happens only after all targets pass a
+writability preflight, so an aborted run changes nothing.
 
 - **Symlink preservation**: resolves `$ZDOTDIR/.zshrc` / `~/.zshrc` via
   `os.Lstat` and `filepath.EvalSymlinks` (with bounded `os.Readlink` traversal
   for dangling symlinks) and performs atomic temp-file + `os.Rename` strictly
-  on the **resolved target** — never replacing a symlink with a regular file.
+  on the **resolved target**, never replacing a symlink with a regular file.
 - **Framework adaptation** (ignoring `#`-commented lines):
   1. **Oh My Zsh**: installs `zshireki.plugin.zsh` under
      `${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zshireki/` and adds `zshireki`
      to `plugins=(...)` when parseable (falling back to direct `source` if
      complex/absent).
-  2. **Zinit**: appends a managed `# >>> zshireki >>> ... # <<< zshireki <<<`
-     block invoking `zinit snippet "<pluginPath>"`.
-  3. **Antigen**: inserts a managed `antigen bundle "<pluginDir>"` block
+  2. **Zinit**: managed `# >>> zshireki >>> ... # <<< zshireki <<<` block
+     invoking `zinit snippet "<pluginPath>"`.
+  3. **Antigen**: managed `antigen bundle "<pluginDir>"` block inserted
      immediately before the first non-comment `antigen apply` line (falling
      back to direct `source` if `antigen apply` is absent).
-  4. **Direct / Bare Zsh**: appends a managed `source "<pluginPath>"` block.
-- **Idempotency & Uninstall**: updates existing managed blocks in-place, avoids
-  duplicating manual `zshireki` references, supports `--dry-run`, and removes
-  managed blocks and OMZ `plugins=(...)` entries cleanly via `--uninstall`.
-- **Best-effort safety**: with `--best-effort`, permission/sandbox/read-only
-  errors (`EPERM`, `EACCES`, `EROFS`) skip gracefully with exit code `0`.
+  4. **Direct / any other framework**: managed `source "<pluginPath>"` block
+     appended to the end of `.zshrc`.
+- **Stable widget paths**: the referenced widget never contains a versioned
+  directory.
+
+  | Install layout | Executable | Widget referenced from `.zshrc` |
+  | --- | --- | --- |
+  | `install.sh` | `$ZSHIREKI_INSTALL/bin/zshireki` (default `~/.zshireki`) | `$ZSHIREKI_INSTALL/plugin/zshireki.plugin.zsh` |
+  | Homebrew | `<prefix>/bin/zshireki` → Cellar | `<prefix>/share/zshireki/zshireki.zsh` (else `<prefix>/opt/zshireki/...`) |
+  | npm global | `<pkg>/bin/zshireki` | `<pkg>/plugin/zshireki.plugin.zsh` |
+  | Other | anywhere | embedded widget written to `$XDG_CONFIG_HOME/zshireki/zshireki.zsh` |
+
+  The invoked executable path is taken from `argv[0]` (absolute or looked up in
+  `$PATH`) before `os.Executable()`, which resolves symlinks on Linux; Cellar
+  paths are rewritten to `<prefix>/bin` or `<prefix>/opt/zshireki`. Paths under
+  `$HOME` are written as `"$HOME/..."` so shared dotfiles stay portable.
+- **PATH injection**: the managed block prepends the executable directory with
+  a zero-fork, re-source-safe line:
+
+  ```zsh
+  [[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
+  ```
+
+  The line is rendered when any of these holds: `--add-path` is passed
+  (`install.sh` always passes it); the existing managed block already exports
+  the same directory (upgrades keep it); or a standalone install directory is
+  missing from the `$PATH` setup runs with. Homebrew and npm own `PATH` and are
+  excluded from the last rule. The line lives in `.zshrc`, never `.zshenv`,
+  because Alpine and OpenWrt login shells reset `PATH` in `/etc/profile`.
+- **Legacy `zsh-history-enquirer` migration**: non-comment references to
+  `zsh-history-enquirer` or the old Homebrew widget `history_enquire` are
+  migrated in the same atomic write when they are safe to edit:
+  - the `zsh-history-enquirer` entry in a parseable `plugins=(...)` is removed;
+  - a top-level line that is exactly one of `source|. .../zsh-history-enquirer.plugin.zsh`
+    (the single path argument may contain `$(...)`, backticks or `${...}`, as in
+    the old `source "$(npm root -g)/zsh-history-enquirer/..."` docs),
+    `antigen bundle zthxxx/zsh-history-enquirer`,
+    `zinit light|load zthxxx/zsh-history-enquirer` (no preceding `zinit ice`),
+    `zplug "zthxxx/zsh-history-enquirer"`, `autoload [-flags] history_enquire`,
+    `history_enquire`, or `bindkey ... history_enquire` is commented out with
+    the prefix `# [zshireki setup] disabled legacy:`.
+
+  Any other reference (zinit `for` blocks and ice lines, lines containing `;`,
+  `&`, `|`, `<` or `>` anywhere, bodies of `if`/loops/functions, continued
+  lines) is left to the user.
+- **Manual-required stop**: when a legacy reference cannot be edited safely or
+  a target is not writable (`EPERM`, `EACCES`, `EROFS`, read-only symlink
+  targets), setup writes nothing and prints guidance to `stderr`: the reason,
+  each affected `file:line` with its statement, a concrete edit suggestion
+  (for zinit `for` blocks, which ice lines belong to the legacy entry), the
+  legacy package removal commands, the re-run command, and the complete managed
+  block to paste by hand.
+- **Exit codes**: `0` configured, already configured, removed, or nothing to
+  remove; `2` error (the CLI-wide `ExitError`, including invalid setup flags);
+  `3` manual action required. A dedicated code keeps "manual action" distinct
+  from older binaries rejecting a new flag such as `--add-path` with `2`.
+  `--best-effort` turns `3` into `0` and still prints the guidance, so
+  package-manager installs never fail.
+- **Idempotency & uninstall**: re-runs update the managed block in place,
+  never duplicate manual `zshireki` references, and support `--dry-run`;
+  `--uninstall` removes the managed block (including the PATH line) and the
+  OMZ `plugins=(...)` entry.
 
 Interactive `zshireki` search invocations MUST NEVER modify `~/.zshrc` or any
 other user configuration file.

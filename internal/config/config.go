@@ -10,6 +10,10 @@ const (
 	ExitCancel = 1
 	// ExitError signals a CLI usage or runtime error.
 	ExitError = 2
+	// ExitManualAction signals that `zshireki setup` changed nothing and printed
+	// manual guidance. It differs from ExitError so callers such as install.sh can
+	// tell it apart from older binaries rejecting unknown setup flags.
+	ExitManualAction = 3
 )
 
 // Action selects the top-level execution mode requested by CLI invocation.
@@ -32,6 +36,7 @@ const (
 type SetupOptions struct {
 	PluginPath string
 	ZshrcPath  string
+	AddPath    bool
 	Uninstall  bool
 	DryRun     bool
 	BestEffort bool
