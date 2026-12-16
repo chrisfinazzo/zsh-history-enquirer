@@ -970,11 +970,11 @@
               </div>
               <div class="agent-install-body">
                 <div class="code-row is-multiline">
-                  <code><span class="tok-cmd">Read</span> <span class="tok-path">https://github.com/zthxxx/zshireki/blob/main/README.md</span> and install the <span class="tok-str">`zshireki`</span> Zsh history search widget for me.</code>
+                  <code>Install the <span class="tok-str">`zshireki`</span> Zsh history search widget for me: run <span class="tok-str">`</span><span class="tok-cmd">curl</span> <span class="tok-flag">-fsSL</span> <span class="tok-path">https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh</span> <span class="tok-op">|</span> <span class="tok-cmd">zsh</span><span class="tok-str">`</span> and follow any manual steps it prints. Docs: <span class="tok-path">https://github.com/zthxxx/zshireki/blob/main/README.md</span></code>
                   <button
                     class="copy-btn"
                     type="button"
-                    data-copy="Read https://github.com/zthxxx/zshireki/blob/main/README.md and install the `zshireki` Zsh history search widget for me."
+                    data-copy="Install the `zshireki` Zsh history search widget for me: run `curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh` and follow any manual steps it prints. Docs: https://github.com/zthxxx/zshireki/blob/main/README.md"
                   >Copy</button>
                 </div>
               </div>
@@ -989,13 +989,25 @@
                 </div>
                 <div class="panel-tabs" role="tablist" aria-label="Installation method">
                   <button
-                    id="binary-tab-brew"
+                    id="binary-tab-script"
                     class="panel-tab is-active"
                     type="button"
                     role="tab"
                     aria-selected="true"
-                    aria-controls="binary-panel-brew"
+                    aria-controls="binary-panel-script"
                     tabindex="0"
+                    data-tab-target="script"
+                  >
+                    Install script
+                  </button>
+                  <button
+                    id="binary-tab-brew"
+                    class="panel-tab"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="binary-panel-brew"
+                    tabindex="-1"
                     data-tab-target="brew"
                   >
                     Homebrew
@@ -1038,7 +1050,22 @@
                   </button>
                 </div>
 
-                <div id="binary-panel-brew" class="panel-body" role="tabpanel" aria-labelledby="binary-tab-brew" data-tab-panel="brew">
+                <div id="binary-panel-script" class="panel-body" role="tabpanel" aria-labelledby="binary-tab-script" data-tab-panel="script">
+                  <div class="code-row is-multiline">
+                    <code><span class="tok-cmd">curl</span> <span class="tok-flag">-fsSL</span> <span class="tok-path">https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh</span> <span class="tok-op">|</span> <span class="tok-cmd">zsh</span>
+<span class="tok-comment"># or: wget -qO- https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh</span></code>
+                    <button
+                      class="copy-btn"
+                      type="button"
+                      data-copy="curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh"
+                    >Copy</button>
+                  </div>
+                  <p class="panel-note">
+                    Installs the static binary into a writable directory already on your <code>$PATH</code> (<code>~/.local/bin</code>, <code>~/bin</code>, or <code>/usr/local/bin</code> for root) without editing <code>PATH</code> or using <code>sudo</code>, then runs <code>zshireki setup</code>. Pass options with <code>| zsh -s -- --channel beta</code> (also <code>--version</code> and <code>--bin-dir</code>).
+                  </p>
+                </div>
+
+                <div id="binary-panel-brew" class="panel-body" role="tabpanel" aria-labelledby="binary-tab-brew" data-tab-panel="brew" hidden>
                   <div class="code-row is-multiline">
                     <code><span class="tok-cmd">brew</span> <span class="tok-sub">install</span> <span class="tok-path">zthxxx/tap/zshireki</span>
 <span class="tok-comment"># If macOS Homebrew sandbox skips ~/.zshrc:</span>
@@ -1169,16 +1196,15 @@
 
                 <div id="shell-panel-plugin" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-plugin" data-tab-panel="plugin" hidden>
                   <div class="code-row is-multiline">
-                    <code><span class="tok-op">[[</span> <span class="tok-str">":</span><span class="tok-var">$PATH</span><span class="tok-str">:"</span> <span class="tok-op">==</span> <span class="tok-str">*":</span><span class="tok-var">$HOME</span><span class="tok-path">/.zshireki/bin</span><span class="tok-str">:"*</span> <span class="tok-op">]]</span> <span class="tok-op">||</span> <span class="tok-cmd">export</span> <span class="tok-val">PATH</span><span class="tok-op">=</span><span class="tok-str">"</span><span class="tok-var">$HOME</span><span class="tok-path">/.zshireki/bin</span><span class="tok-str">:</span><span class="tok-var">$PATH</span><span class="tok-str">"</span>
-<span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">$HOME</span><span class="tok-path">/.zshireki/plugin/zshireki.plugin.zsh</span><span class="tok-str">"</span></code>
+                    <code><span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">$HOME</span><span class="tok-path">/.local/share/zshireki/zshireki.zsh</span><span class="tok-str">"</span></code>
                     <button
                       class="copy-btn"
                       type="button"
-                      data-copy='[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"&#10;source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"'
+                      data-copy='source "$HOME/.local/share/zshireki/zshireki.zsh"'
                     >Copy</button>
                   </div>
                   <p class="panel-note">
-                    For the quick installer layout (<code>~/.zshireki</code>). The same plain <code>source</code> works with Oh My Zsh, Zinit, and Antigen: place it after the framework loads. No <code>zinit snippet</code>, <code>antigen bundle</code>, or <code>plugins=(...)</code> entry, so nothing forks or caches a stale copy.
+                    For the install script with the binary in <code>~/.local/bin</code>; the widget always sits in <code>share/zshireki/</code> next to the chosen bin directory (<code>~/share/zshireki</code> for <code>~/bin</code>, <code>/usr/local/share/zshireki</code> for <code>/usr/local/bin</code>). The same plain <code>source</code> works with Oh My Zsh, Zinit, and Antigen: place it after the framework loads. No <code>zinit snippet</code>, <code>antigen bundle</code>, or <code>plugins=(...)</code> entry, so nothing forks or caches a stale copy.
                   </p>
                 </div>
 

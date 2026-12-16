@@ -341,7 +341,7 @@ tasks:
           -e E2E_INSTALL_SCRIPT="/e2e/install.sh" \
           -e E2E_ARTIFACT_DIR="/e2e/artifacts" \
           "$IMAGE" \
-          /e2e/harness.test -test.v -test.count=1)
+          sh -c 'trap "exit 0" TERM; while :; do sleep 1; done')
 
         docker cp -L "$BIN_PATH" "${cid}:/usr/local/bin/zshireki"
         docker cp -L plugin "${cid}:/e2e/plugin"
@@ -354,8 +354,11 @@ tasks:
         docker cp -L install.sh "${cid}:/e2e/install.sh"
         docker cp -L "$HARNESS_PATH" "${cid}:/e2e/harness.test"
 
+        docker start "$cid" >/dev/null
         rc=0
-        docker start -a "$cid" || rc=$?
+        docker exec "$cid" /e2e/harness.test -test.v -test.count=1 || rc=$?
+        # Second pass as root: the installer must pick /usr/local/bin for root users.
+        docker exec -u root "$cid" /e2e/harness.test -test.v -test.count=1 -test.run '^TestS09_InstallerRoot' || rc=$?
         exit "$rc"
 
   ci:release:prepare-npm:

@@ -77,8 +77,8 @@ container):
 
 | Container Base | C Library | Verified Target |
 | --- | --- | --- |
-| Debian (`debian:bookworm-slim` + `zsh` + `curl`) | glibc | Standard Linux desktop/server environments; installer via `dash` + `curl` |
-| Alpine (`alpine:3` + `zsh`) | musl | Minimal containers, Alpine, OpenWrt-class static compatibility; installer via BusyBox `ash` + `wget` |
+| Debian (`debian:bookworm-slim` + `zsh` + `curl`) | glibc | Standard Linux desktop/server environments; installer run by `zsh` with `curl` |
+| Alpine (`alpine:3` + `zsh`) | musl | Minimal containers, Alpine, OpenWrt-class static compatibility; installer run by `zsh` with BusyBox `wget`; root pass installs into `/usr/local/bin` |
 
 This verifies in one pass that:
 
@@ -113,7 +113,7 @@ under a per-test artifact directory (uploaded on CI failure):
 | Input hygiene | `Home`/`End` jump list (not cursor); `Ctrl+D` no-op on empty; `F1`–`F12` & unbound `Alt+<key>` never cancel; paste strips `\r`/`\n`/`\t`/`\x03`/`\x1b` |
 | `NO_COLOR` & mouse copy hygiene | `NO_COLOR=1` / `--no-color` emits 0 SGR bytes; no trailing right-padding spaces; zero idle bytes after render |
 | Adaptive footer | `width < 64` hides right hint; `height <= 10` or `H_list <= 4` hides entire footer |
-| Install script (`install.sh`) | Stable / beta / pinned resolution against a local release server; drafts skipped; redirect fallback; checksum mismatch leaves the install untouched; `--no-setup` leaves `~/.zshrc` untouched; installed binary reachable from a fresh `zsh -il` whose `PATH` excludes the install dir; re-run upgrades without duplicate blocks; setup exit `3` (manual step) propagated |
+| Install script (`install.sh`) | Run by `zsh`; stable / beta / pinned resolution against a local release server; drafts skipped; redirect and Atom fallbacks; checksum mismatch leaves the install untouched; bin directory chosen from `PATH` (`~/.local/bin`, `~/bin` only, `/usr/local/bin` for root) with no `PATH` line in `~/.zshrc`; no usable directory prints `PATH` and installs nothing; `--bin-dir` off `PATH` warns; 2.0.0 `~/.zshireki` layout migrated; login `zsh` finds the binary and `Ctrl+R` works; re-run upgrades without duplicate blocks; setup exit `3` propagated |
 
 ## `act`-Compatible CI Execution
 

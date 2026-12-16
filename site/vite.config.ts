@@ -22,8 +22,9 @@ const PRELOAD_FONTS = [
   { file: 'fonts/HackNerdFontMono-Bold.ttf', type: 'font/ttf' },
 ] as const
 
-// Repository-root installer published verbatim so `curl -fsSL https://zshireki.zthxxx.me/install | sh`
-// serves the same script as the GitHub release asset.
+// Repository-root installer published verbatim; the documented entry point is the GitHub raw
+// URL, and these routes keep `curl -fsSL https://zshireki.zthxxx.me/install | sh` from the
+// 2.0.0 documentation serving the current script.
 const INSTALL_SCRIPT_SOURCE = fileURLToPath(new URL('../install.sh', import.meta.url))
 const INSTALL_SCRIPT_ROUTES = ['install', 'install.sh'] as const
 

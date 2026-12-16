@@ -28,8 +28,8 @@ perceptible lag at shell startup or during interactive recall:
   the `zshireki` execution path. Only a lightweight POSIX `#!/bin/sh` `exec`
   shim is permitted for npm/pnpm packaging.
 - **Zero subprocess forks in `~/.zshrc` startup**: activation is one `source`
-  of the installed widget file (`$ZSHIREKI_INSTALL/plugin/zshireki.plugin.zsh`,
-  Homebrew `pkgshare/zshireki.zsh`, npm `plugin/zshireki.plugin.zsh`, or the
+  of the installed widget file (install script and Homebrew
+  `<prefix>/share/zshireki/zshireki.zsh`, npm `plugin/zshireki.plugin.zsh`, or the
   file `zshireki setup` writes). The same line serves Oh My Zsh, Zinit, and
   Antigen, placed after the framework loads; never `zinit snippet`,
   `antigen bundle`, `plugins=(...)` copies, `eval "$(...)"`, or command

@@ -16,7 +16,7 @@ binds the key to `_zshireki_widget`; the binary only runs when that key is
 pressed.
 
 ```zsh
-# Quick installer (<prefix>/share/zshireki, e.g. ~/.local, same layout as Homebrew)
+# Install script (binary in a writable PATH dir such as ~/.local/bin; widget in ~/.local/share/zshireki)
 source "$HOME/.local/share/zshireki/zshireki.zsh"
 
 # Homebrew (Apple Silicon: /opt/homebrew, Intel: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
@@ -66,7 +66,7 @@ writability preflight, so an aborted run changes nothing.
 
   | Install layout | Executable | Widget referenced from `.zshrc` |
   | --- | --- | --- |
-  | `install.sh` | `<prefix>/bin/zshireki` (a directory already on `PATH`, e.g. `~/.local/bin`) | `<prefix>/share/zshireki/zshireki.zsh`, the Homebrew layout |
+  | `install.sh` | `<bin-dir>/zshireki`, a directory already on `PATH` (`~/.local/bin`, `~/bin`, or `/usr/local/bin`) | `${XDG_DATA_HOME:-~/.local/share}/zshireki/zshireki.zsh` when `<bin-dir>` is under `$HOME`; `/usr/local/share/zshireki/zshireki.zsh` for `/usr/local/bin` |
   | Homebrew | `<prefix>/bin/zshireki` → Cellar | `<prefix>/share/zshireki/zshireki.zsh` (else `<prefix>/opt/zshireki/...`) |
   | npm global | `<pkg>/bin/zshireki` | `<pkg>/plugin/zshireki.plugin.zsh` |
   | Other | anywhere | embedded widget written to `$XDG_CONFIG_HOME/zshireki/zshireki.zsh` |

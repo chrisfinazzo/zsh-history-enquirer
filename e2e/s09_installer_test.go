@@ -26,14 +26,16 @@ import (
 
 // Fake release catalogue served to install.sh. The newest entry is a draft
 // (must be skipped), followed by a prerelease newer than the latest stable.
+// s09BasePATH deliberately omits /usr/local/bin: on a developer host it may be
+// writable, and the installer must never write outside the test's temp dirs.
+const s09BasePATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
 const (
 	s09Repo         = "zthxxx/zshireki"
 	s09Draft        = "9.3.0"
 	s09Beta         = "9.2.0-beta.1"
 	s09Stable       = "9.1.0"
 	s09OlderStable  = "9.0.0"
-	s09SystemPATH   = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-	s09MinimalPATH  = "/usr/sbin:/usr/bin:/sbin:/bin"
 	s09MarkerStart  = "# >>> zshireki >>>"
 	s09InstallerTTL = 90 * time.Second
 )
@@ -291,20 +293,34 @@ type installerRun struct {
 	exitCode int
 }
 
-// runInstaller executes install.sh with POSIX `sh` (dash on Debian, busybox ash on
-// Alpine) against the fake release server inside an isolated HOME.
+// homeLocalPATH is the PATH of a typical user whose shell already lists ~/.local/bin.
+func homeLocalPATH(homeDir string) string {
+	return filepath.Join(homeDir, ".local", "bin") + ":" + s09BasePATH
+}
+
+// runInstaller executes install.sh with `zsh` (as `curl ... | zsh` does) against the
+// fake release server inside an isolated HOME whose PATH contains ~/.local/bin.
 func runInstaller(t *testing.T, srv *fakeReleaseServer, homeDir string, args ...string) installerRun {
 	t.Helper()
+	return runInstallerWithPath(t, srv, homeDir, homeLocalPATH(homeDir), args...)
+}
+
+func runInstallerWithPath(t *testing.T, srv *fakeReleaseServer, homeDir, pathEnv string, args ...string) installerRun {
+	t.Helper()
 	cfg := harness.LoadEnvConfig()
+	zshPath, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Fatalf("locate zsh: %v", err)
+	}
 	cmdArgs := append([]string{cfg.InstallScript}, args...)
 	ctx, cancel := context.WithTimeout(t.Context(), s09InstallerTTL)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", cmdArgs...)
+	cmd := exec.CommandContext(ctx, zshPath, cmdArgs...)
 	cmd.Dir = homeDir
 	cmd.Env = []string{
 		"HOME=" + homeDir,
 		"ZDOTDIR=" + homeDir,
-		"PATH=" + s09SystemPATH,
+		"PATH=" + pathEnv,
 		"LANG=C.UTF-8",
 		"LC_ALL=C.UTF-8",
 		"NO_COLOR=1",
@@ -335,6 +351,15 @@ func requireInstallerExit(t *testing.T, run installerRun, want int) {
 	}
 }
 
+func requireOutputContains(t *testing.T, run installerRun, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(run.output, want) {
+			t.Fatalf("installer output lacks %q:\n%s", want, run.output)
+		}
+	}
+}
+
 func requireDownloaded(t *testing.T, srv *fakeReleaseServer, want string) {
 	t.Helper()
 	got := srv.downloadedVersions()
@@ -343,9 +368,20 @@ func requireDownloaded(t *testing.T, srv *fakeReleaseServer, want string) {
 	}
 }
 
-func requireInstalledFiles(t *testing.T, installDir string) {
+func requireNotExist(t *testing.T, paths ...string) {
 	t.Helper()
-	exe := filepath.Join(installDir, "bin", "zshireki")
+	for _, p := range paths {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Fatalf("%s must not exist (lstat err=%v)", p, err)
+		}
+	}
+}
+
+// requireInstalledFiles checks <binDir>/zshireki runs and <prefix>/share/zshireki/zshireki.zsh
+// matches the release widget, with no staging files left behind in binDir.
+func requireInstalledFiles(t *testing.T, binDir string) {
+	t.Helper()
+	exe := filepath.Join(binDir, "zshireki")
 	info, err := os.Stat(exe)
 	if err != nil {
 		t.Fatalf("installed binary missing: %v", err)
@@ -361,20 +397,21 @@ func requireInstalledFiles(t *testing.T, installDir string) {
 	if err != nil {
 		t.Fatalf("read E2E plugin: %v", err)
 	}
-	gotPlugin, err := os.ReadFile(filepath.Join(installDir, "plugin", "zshireki.plugin.zsh"))
+	widget := filepath.Join(filepath.Dir(binDir), "share", "zshireki", "zshireki.zsh")
+	gotPlugin, err := os.ReadFile(widget)
 	if err != nil {
-		t.Fatalf("installed plugin missing: %v", err)
+		t.Fatalf("installed widget missing: %v", err)
 	}
 	if !bytes.Equal(gotPlugin, wantPlugin) {
-		t.Fatalf("installed plugin differs from release plugin")
+		t.Fatalf("installed widget %s differs from the release plugin", widget)
 	}
-	entries, err := os.ReadDir(filepath.Join(installDir, "bin"))
+	entries, err := os.ReadDir(binDir)
 	if err != nil {
 		t.Fatalf("read bin dir: %v", err)
 	}
 	for _, e := range entries {
-		if e.Name() != "zshireki" {
-			t.Fatalf("unexpected leftover file in bin dir: %s", e.Name())
+		if strings.HasPrefix(e.Name(), ".zshireki") {
+			t.Fatalf("staging file left in bin dir: %s", e.Name())
 		}
 	}
 }
@@ -388,14 +425,28 @@ func writeSentinelZshrc(t *testing.T, homeDir string) []byte {
 	return content
 }
 
-func requireZshrcUnchanged(t *testing.T, homeDir string, want []byte) {
+func readZshrc(t *testing.T, homeDir string) string {
 	t.Helper()
-	got, err := os.ReadFile(filepath.Join(homeDir, ".zshrc"))
+	raw, err := os.ReadFile(filepath.Join(homeDir, ".zshrc"))
 	if err != nil {
 		t.Fatalf("read .zshrc: %v", err)
 	}
-	if !bytes.Equal(got, want) {
+	return string(raw)
+}
+
+func requireZshrcUnchanged(t *testing.T, homeDir string, want []byte) {
+	t.Helper()
+	if got := readZshrc(t, homeDir); got != string(want) {
 		t.Fatalf(".zshrc was modified:\n--- want\n%s\n--- got\n%s", want, got)
+	}
+}
+
+// requireNoPathLine asserts setup left PATH alone: the installer only uses directories
+// that are already on PATH.
+func requireNoPathLine(t *testing.T, rc string) {
+	t.Helper()
+	if strings.Contains(rc, `":$PATH:"`) || strings.Contains(rc, "export PATH") {
+		t.Fatalf(".zshrc must not modify PATH:\n%s", rc)
 	}
 }
 
@@ -407,11 +458,9 @@ func TestS09_InstallerStableChannelNoSetup(t *testing.T) {
 	run := runInstaller(t, srv, homeDir, "--no-setup")
 	requireInstallerExit(t, run, 0)
 	requireDownloaded(t, srv, s09Stable)
-	requireInstalledFiles(t, filepath.Join(homeDir, ".zshireki"))
+	requireInstalledFiles(t, filepath.Join(homeDir, ".local", "bin"))
 	requireZshrcUnchanged(t, homeDir, rc)
-	if !strings.Contains(run.output, "zshireki v"+s09Stable) {
-		t.Fatalf("installer output does not mention v%s:\n%s", s09Stable, run.output)
-	}
+	requireOutputContains(t, run, "zshireki v"+s09Stable)
 }
 
 func TestS09_InstallerStableFallsBackToLatestRedirect(t *testing.T) {
@@ -419,10 +468,10 @@ func TestS09_InstallerStableFallsBackToLatestRedirect(t *testing.T) {
 	srv.setLatestMode(s09LatestAPIError)
 	homeDir := t.TempDir()
 
-	run := runInstaller(t, srv, homeDir, "--no-setup", "--install-dir", filepath.Join(homeDir, "custom-root"))
+	run := runInstaller(t, srv, homeDir, "--no-setup")
 	requireInstallerExit(t, run, 0)
 	requireDownloaded(t, srv, s09Stable)
-	requireInstalledFiles(t, filepath.Join(homeDir, "custom-root"))
+	requireInstalledFiles(t, filepath.Join(homeDir, ".local", "bin"))
 }
 
 func TestS09_InstallerStableWithoutStableReleaseSuggestsBeta(t *testing.T) {
@@ -432,15 +481,11 @@ func TestS09_InstallerStableWithoutStableReleaseSuggestsBeta(t *testing.T) {
 
 	run := runInstaller(t, srv, homeDir, "--no-setup")
 	requireInstallerExit(t, run, 1)
-	if !strings.Contains(run.output, "--channel beta") {
-		t.Fatalf("missing --channel beta suggestion:\n%s", run.output)
-	}
+	requireOutputContains(t, run, "--channel beta")
 	if got := srv.downloadedVersions(); len(got) != 0 {
 		t.Fatalf("unexpected downloads %v", got)
 	}
-	if _, err := os.Stat(filepath.Join(homeDir, ".zshireki")); !os.IsNotExist(err) {
-		t.Fatalf("install dir must not be created when no version resolves (stat err=%v)", err)
-	}
+	requireNotExist(t, filepath.Join(homeDir, ".local"))
 }
 
 func TestS09_InstallerBetaChannelPicksNewestPrerelease(t *testing.T) {
@@ -450,7 +495,7 @@ func TestS09_InstallerBetaChannelPicksNewestPrerelease(t *testing.T) {
 	run := runInstaller(t, srv, homeDir, "--channel", "beta", "--no-setup")
 	requireInstallerExit(t, run, 0)
 	requireDownloaded(t, srv, s09Beta)
-	requireInstalledFiles(t, filepath.Join(homeDir, ".zshireki"))
+	requireInstalledFiles(t, filepath.Join(homeDir, ".local", "bin"))
 }
 
 func TestS09_InstallerBetaFallsBackToReleasesAtom(t *testing.T) {
@@ -461,7 +506,7 @@ func TestS09_InstallerBetaFallsBackToReleasesAtom(t *testing.T) {
 	run := runInstaller(t, srv, homeDir, "--channel", "beta", "--no-setup")
 	requireInstallerExit(t, run, 0)
 	requireDownloaded(t, srv, s09Beta)
-	requireInstalledFiles(t, filepath.Join(homeDir, ".zshireki"))
+	requireInstalledFiles(t, filepath.Join(homeDir, ".local", "bin"))
 }
 
 func TestS09_InstallerPinnedVersion(t *testing.T) {
@@ -473,7 +518,7 @@ func TestS09_InstallerPinnedVersion(t *testing.T) {
 			run := runInstaller(t, srv, homeDir, "--channel", "beta", "--version", arg, "--no-setup")
 			requireInstallerExit(t, run, 0)
 			requireDownloaded(t, srv, s09OlderStable)
-			requireInstalledFiles(t, filepath.Join(homeDir, ".zshireki"))
+			requireInstalledFiles(t, filepath.Join(homeDir, ".local", "bin"))
 			for _, p := range srv.requests() {
 				if strings.HasPrefix(p, "/api/") {
 					t.Fatalf("--version must not query the releases API, got request %s", p)
@@ -486,10 +531,10 @@ func TestS09_InstallerPinnedVersion(t *testing.T) {
 func TestS09_InstallerChecksumMismatchLeavesInstallUntouched(t *testing.T) {
 	srv := newFakeReleaseServer(t)
 	homeDir := t.TempDir()
-	installDir := filepath.Join(homeDir, ".zshireki")
+	binDir := filepath.Join(homeDir, ".local", "bin")
 
 	requireInstallerExit(t, runInstaller(t, srv, homeDir, "--version", s09OlderStable, "--no-setup"), 0)
-	exe := filepath.Join(installDir, "bin", "zshireki")
+	exe := filepath.Join(binDir, "zshireki")
 	before, err := os.Stat(exe)
 	if err != nil {
 		t.Fatalf("stat installed binary: %v", err)
@@ -498,9 +543,7 @@ func TestS09_InstallerChecksumMismatchLeavesInstallUntouched(t *testing.T) {
 	srv.setCorrupt(s09Stable)
 	run := runInstaller(t, srv, homeDir, "--version", s09Stable, "--no-setup")
 	requireInstallerExit(t, run, 1)
-	if !strings.Contains(run.output, "SHA-256 mismatch") {
-		t.Fatalf("missing checksum mismatch error:\n%s", run.output)
-	}
+	requireOutputContains(t, run, "SHA-256 mismatch")
 	after, err := os.Stat(exe)
 	if err != nil {
 		t.Fatalf("installed binary removed after checksum failure: %v", err)
@@ -508,12 +551,111 @@ func TestS09_InstallerChecksumMismatchLeavesInstallUntouched(t *testing.T) {
 	if !os.SameFile(before, after) {
 		t.Fatalf("installed binary was replaced despite checksum mismatch")
 	}
-	requireInstalledFiles(t, installDir)
+	requireInstalledFiles(t, binDir)
 }
 
-// The following cases call `zshireki setup --add-path` (contract §2.3/§2.6; exit 3 = manual step required).
+func TestS09_InstallerUsesHomeBinWhenOnlyItIsOnPath(t *testing.T) {
+	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+	homeBin := filepath.Join(homeDir, "bin")
+	if err := os.MkdirAll(homeBin, 0o755); err != nil {
+		t.Fatalf("mkdir ~/bin: %v", err)
+	}
 
-func TestS09_InstallerFullSetupPutsBinaryOnPathAndActivatesCtrlR(t *testing.T) {
+	run := runInstallerWithPath(t, srv, homeDir, homeBin+":"+s09BasePATH, "--no-setup")
+	requireInstallerExit(t, run, 0)
+	requireInstalledFiles(t, homeBin)
+	requireNotExist(t, filepath.Join(homeDir, ".local"))
+}
+
+func TestS09_InstallerNoUsableDirPrintsPathAndInstallsNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions")
+	}
+	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+	// ~/bin is on PATH but read-only; ~/.local/bin and /usr/local/bin are not on PATH.
+	homeBin := filepath.Join(homeDir, "bin")
+	if err := os.MkdirAll(homeBin, 0o555); err != nil {
+		t.Fatalf("mkdir ~/bin: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(homeBin, 0o755) })
+	pathEnv := homeBin + "/:" + s09BasePATH + "::relative/dir"
+
+	run := runInstallerWithPath(t, srv, homeDir, pathEnv, "--no-setup")
+	requireInstallerExit(t, run, 1)
+	requireOutputContains(t, run,
+		"no usable directory on your PATH",
+		filepath.Join(homeDir, ".local", "bin"),
+		"not in PATH",
+		"not writable by",
+		"Your PATH, one entry per line:",
+		"    "+homeBin+"/\n",
+		"    /usr/sbin\n",
+		"    (empty entry)\n",
+		"    relative/dir\n",
+		"--bin-dir",
+		"Nothing was installed.",
+	)
+	if got := srv.downloadedVersions(); len(got) != 0 {
+		t.Fatalf("must fail before downloading, got %v", got)
+	}
+	requireNotExist(t, filepath.Join(homeDir, ".local"), filepath.Join(homeDir, "share"))
+	if entries, err := os.ReadDir(homeBin); err != nil || len(entries) != 0 {
+		t.Fatalf("~/bin must stay empty (entries=%v err=%v)", entries, err)
+	}
+}
+
+func TestS09_InstallerExplicitBinDirOffPathWarns(t *testing.T) {
+	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+	toolsBin := filepath.Join(homeDir, "tools", "bin")
+
+	run := runInstaller(t, srv, homeDir, "--bin-dir", toolsBin, "--no-setup")
+	requireInstallerExit(t, run, 0)
+	requireInstalledFiles(t, toolsBin)
+	requireOutputContains(t, run, "is not on your PATH")
+	requireNotExist(t, filepath.Join(homeDir, ".local"))
+}
+
+func TestS09_InstallerRejectsRemovedInstallDirFlag(t *testing.T) {
+	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+
+	run := runInstaller(t, srv, homeDir, "--install-dir", filepath.Join(homeDir, "x"))
+	requireInstallerExit(t, run, 1)
+	requireOutputContains(t, run, "--bin-dir")
+	requireNotExist(t, filepath.Join(homeDir, "x"), filepath.Join(homeDir, ".local"))
+}
+
+// TestS09_InstallerRootPrefersUsrLocalBin runs only in the root pass of ci:e2e:run.
+func TestS09_InstallerRootPrefersUsrLocalBin(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root (root pass of task ci:e2e:run)")
+	}
+	const usrLocalBin = "/usr/local/bin"
+	exe := filepath.Join(usrLocalBin, "zshireki")
+	original, origErr := os.ReadFile(exe)
+	t.Cleanup(func() {
+		_ = os.RemoveAll("/usr/local/share/zshireki")
+		if origErr == nil {
+			_ = os.WriteFile(exe, original, 0o755)
+		} else {
+			_ = os.Remove(exe)
+		}
+	})
+
+	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+	pathEnv := filepath.Join(homeDir, ".local", "bin") + ":" + usrLocalBin + ":" + s09BasePATH
+
+	run := runInstallerWithPath(t, srv, homeDir, pathEnv, "--no-setup")
+	requireInstallerExit(t, run, 0)
+	requireInstalledFiles(t, usrLocalBin)
+	requireNotExist(t, filepath.Join(homeDir, ".local"))
+}
+
+func TestS09_InstallerFullSetupFindsBinaryWithoutPathLineAndActivatesCtrlR(t *testing.T) {
 	srv := newFakeReleaseServer(t)
 	homeDir := t.TempDir()
 	writeSentinelZshrc(t, homeDir)
@@ -522,26 +664,23 @@ func TestS09_InstallerFullSetupPutsBinaryOnPathAndActivatesCtrlR(t *testing.T) {
 	requireInstallerExit(t, run, 0)
 	requireDownloaded(t, srv, s09Stable)
 
-	rc, err := os.ReadFile(filepath.Join(homeDir, ".zshrc"))
-	if err != nil {
-		t.Fatalf("read .zshrc: %v", err)
+	rc := readZshrc(t, homeDir)
+	if strings.Count(rc, s09MarkerStart) != 1 || !strings.Contains(rc, ".local/share/zshireki/zshireki.zsh") {
+		t.Fatalf(".zshrc lacks a single managed block sourcing the installed widget:\n%s", rc)
 	}
-	if strings.Count(string(rc), s09MarkerStart) != 1 || !strings.Contains(string(rc), ".zshireki/bin") {
-		t.Fatalf(".zshrc lacks a single managed block with the installer PATH entry:\n%s", rc)
-	}
+	requireNoPathLine(t, rc)
 
-	// The session PATH excludes the install dir (and the harness binary dir), so the
-	// binary is only reachable through the PATH line written by `setup --add-path`.
+	// A login shell whose own PATH lists ~/.local/bin finds the binary with no PATH edits.
 	s := harness.StartSession(t, harness.SessionOptions{
 		Rows:           24,
 		Cols:           100,
 		HomeDir:        homeDir,
 		PreserveZshrc:  true,
-		PathOverride:   s09MinimalPATH,
+		PathOverride:   homeLocalPATH(homeDir),
 		HistoryFixture: "seed.zsh_history",
 	})
 	runShellCommand(t, s,
-		`[[ ${commands[zshireki]} == $HOME/.zshireki/bin/zshireki ]] && print S09_PATH_OK || print S09_PATH_BAD`,
+		`[[ ${commands[zshireki]} == $HOME/.local/bin/zshireki ]] && print S09_PATH_OK || print S09_PATH_BAD`,
 		"S09_PATH_OK")
 
 	openPicker(t, s)
@@ -560,17 +699,14 @@ func TestS09_InstallerRerunUpgradesWithoutDuplicateBlock(t *testing.T) {
 	srv := newFakeReleaseServer(t)
 	homeDir := t.TempDir()
 	writeSentinelZshrc(t, homeDir)
-	exe := filepath.Join(homeDir, ".zshireki", "bin", "zshireki")
+	exe := filepath.Join(homeDir, ".local", "bin", "zshireki")
 
 	requireInstallerExit(t, runInstaller(t, srv, homeDir, "--version", s09OlderStable), 0)
 	first, err := os.Stat(exe)
 	if err != nil {
 		t.Fatalf("stat first install: %v", err)
 	}
-	rcFirst, err := os.ReadFile(filepath.Join(homeDir, ".zshrc"))
-	if err != nil {
-		t.Fatalf("read .zshrc: %v", err)
-	}
+	rcFirst := readZshrc(t, homeDir)
 
 	run := runInstaller(t, srv, homeDir)
 	requireInstallerExit(t, run, 0)
@@ -581,19 +717,81 @@ func TestS09_InstallerRerunUpgradesWithoutDuplicateBlock(t *testing.T) {
 	if os.SameFile(first, second) {
 		t.Fatalf("re-running the installer did not replace the binary")
 	}
-	rcSecond, err := os.ReadFile(filepath.Join(homeDir, ".zshrc"))
-	if err != nil {
-		t.Fatalf("read .zshrc: %v", err)
-	}
-	if !bytes.Equal(rcFirst, rcSecond) {
+	rcSecond := readZshrc(t, homeDir)
+	if rcFirst != rcSecond {
 		t.Fatalf("upgrade changed .zshrc:\n--- first\n%s\n--- second\n%s", rcFirst, rcSecond)
 	}
-	if n := strings.Count(string(rcSecond), s09MarkerStart); n != 1 {
+	if n := strings.Count(rcSecond, s09MarkerStart); n != 1 {
 		t.Fatalf(".zshrc has %d managed blocks after upgrade, want 1:\n%s", n, rcSecond)
 	}
+	requireNoPathLine(t, rcSecond)
 	if got := srv.downloadedVersions(); len(got) != 2 || got[1] != s09Stable {
 		t.Fatalf("downloaded versions = %v, want [%s %s]", got, s09OlderStable, s09Stable)
 	}
+}
+
+// s09LegacyBlock is what `zshireki setup --add-path` wrote for the 2.0.0 installer layout.
+const s09LegacyBlock = `# >>> zshireki >>>
+[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
+[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+# <<< zshireki <<<
+`
+
+// writeLegacyLayout recreates a 2.0.0 install: ~/.zshireki/{bin,plugin} plus its
+// managed .zshrc block, and returns the PATH such a user's shell exports.
+func writeLegacyLayout(t *testing.T, homeDir string) string {
+	t.Helper()
+	cfg := harness.LoadEnvConfig()
+	legacy := filepath.Join(homeDir, ".zshireki")
+	copyFileWithMode(t, cfg.BinaryPath, filepath.Join(legacy, "bin", "zshireki"), 0o755)
+	copyFileWithMode(t, cfg.PluginPath, filepath.Join(legacy, "plugin", "zshireki.plugin.zsh"), 0o644)
+	rc := s08BaseZshrc(homeDir) + "\n" + s09LegacyBlock
+	if err := os.WriteFile(filepath.Join(homeDir, ".zshrc"), []byte(rc), 0o644); err != nil {
+		t.Fatalf("write legacy .zshrc: %v", err)
+	}
+	return filepath.Join(legacy, "bin") + ":" + homeLocalPATH(homeDir)
+}
+
+func TestS09_InstallerMigratesLegacyZshirekiLayout(t *testing.T) {
+	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+	pathEnv := writeLegacyLayout(t, homeDir)
+
+	run := runInstallerWithPath(t, srv, homeDir, pathEnv, "--version", s09Stable)
+	requireInstallerExit(t, run, 0)
+	requireOutputContains(t, run, "Removed the 2.0.0 installation")
+	requireInstalledFiles(t, filepath.Join(homeDir, ".local", "bin"))
+	requireNotExist(t, filepath.Join(homeDir, ".zshireki"))
+
+	rc := readZshrc(t, homeDir)
+	if strings.Contains(rc, ".zshireki") {
+		t.Fatalf(".zshrc still references the 2.0.0 layout:\n%s", rc)
+	}
+	if strings.Count(rc, s09MarkerStart) != 1 || !strings.Contains(rc, ".local/share/zshireki/zshireki.zsh") {
+		t.Fatalf(".zshrc lacks a single managed block sourcing the new widget:\n%s", rc)
+	}
+	requireNoPathLine(t, rc)
+	if strings.Contains(run.output, "shadows") {
+		t.Fatalf("the removed 2.0.0 binary must not be reported as shadowing:\n%s", run.output)
+	}
+}
+
+func TestS09_InstallerKeepsLegacyDirWithForeignFiles(t *testing.T) {
+	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+	pathEnv := writeLegacyLayout(t, homeDir)
+	foreign := filepath.Join(homeDir, ".zshireki", "notes.txt")
+	if err := os.WriteFile(foreign, []byte("keep me\n"), 0o644); err != nil {
+		t.Fatalf("write foreign file: %v", err)
+	}
+
+	run := runInstallerWithPath(t, srv, homeDir, pathEnv, "--version", s09Stable)
+	requireInstallerExit(t, run, 0)
+	requireOutputContains(t, run, "kept $HOME/.zshireki")
+	if _, err := os.Stat(foreign); err != nil {
+		t.Fatalf("foreign file removed: %v", err)
+	}
+	requireNoPathLine(t, readZshrc(t, homeDir))
 }
 
 func TestS09_InstallerPropagatesManualSetupExitCode(t *testing.T) {
@@ -613,8 +811,6 @@ zinit light-mode depth=1 wait lucid for \
 	run := runInstaller(t, srv, homeDir, "--version", s09Stable)
 	requireInstallerExit(t, run, 3)
 	requireZshrcUnchanged(t, homeDir, []byte(legacy))
-	requireInstalledFiles(t, filepath.Join(homeDir, ".zshireki"))
-	if !strings.Contains(run.output, "zsh-history-enquirer") {
-		t.Fatalf("manual guidance should reference the legacy plugin:\n%s", run.output)
-	}
+	requireInstalledFiles(t, filepath.Join(homeDir, ".local", "bin"))
+	requireOutputContains(t, run, "zsh-history-enquirer")
 }
