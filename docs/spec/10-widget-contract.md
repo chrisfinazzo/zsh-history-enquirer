@@ -146,10 +146,39 @@ writability preflight, so an aborted run changes nothing.
   from older binaries rejecting a new flag such as `--add-path` with `2`.
   `--best-effort` turns `3` into `0` and still prints the guidance, so
   package-manager installs never fail.
-- **Idempotency & uninstall**: re-runs update the managed block in place,
-  never duplicate manual `zshireki` references, and support `--dry-run`;
-  `--uninstall` removes the managed block (including a 2.0.0 PATH line), the
-  `zshireki` entry in `plugins=(...)`, and the setup v2 widget copies.
+- **Idempotency**: re-runs update the managed block in place, never duplicate
+  manual `zshireki` references, and support `--dry-run`. The hidden
+  `setup --uninstall` alias (kept for the 2.0.0 npm `preuninstall` hook) only
+  performs the `.zshrc` cleanup of `uninstall-self` below and deletes no
+  installed file.
+
+### Self-Uninstall (`zshireki uninstall-self`)
+
+`zshireki uninstall-self [--zshrc <path>] [--dry-run] [--best-effort] [--quiet]`
+removes zshireki itself:
+
+1. **`.zshrc` cleanup**: the managed block (including a 2.0.0 PATH line), the
+   `zshireki` entry in `plugins=(...)`, and the setup v2 widget copies.
+   Legacy lines setup commented out stay as they are.
+2. **Files by owner**, decided from the invoked executable:
+   - **`install.sh` layout** (binary in `~/.local/bin`, `~/bin`,
+     `/usr/local/bin`, or a `--bin-dir` whose installer widget sits next to
+     it): deletes the binary and the widget (`$XDG_DATA_HOME/zshireki/` for a
+     bin dir under `$HOME`, otherwise `<prefix>/share/zshireki/`), plus the
+     `zshireki` directory once empty. A file is deleted only when it is a
+     regular file holding the zshireki widget. The 2.0.0
+     `~/.zshireki` directory is deleted when it holds exactly
+     `bin/zshireki` and `plugin/zshireki.plugin.zsh`.
+   - **Homebrew / npm**: nothing is deleted; the output ends with
+     `brew uninstall zshireki` or `npm uninstall -g zshireki`.
+   - **Other** (e.g. `go install`): the binary is kept and reported.
+   - In every layout the embedded widget `setup` wrote to
+     `$XDG_CONFIG_HOME/zshireki/zshireki.zsh` is setup-owned and deleted.
+3. **No half-state**: `.zshrc` is written before any file is deleted. When it
+   cannot be (not writable, or a line outside the managed block still sources
+   the widget or runs `zshireki init zsh`), nothing is deleted, guidance is
+   printed, and the exit code is `3` (`0` with `--best-effort`). Other exit
+   codes follow `setup`.
 
 Interactive `zshireki` search invocations MUST NEVER modify `~/.zshrc` or any
 other user configuration file.
