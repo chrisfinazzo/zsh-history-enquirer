@@ -26,10 +26,12 @@ Usage:
   zshireki [flags] [-- <query>]
   zshireki init zsh
   zshireki setup [flags]
+  zshireki uninstall-self [flags]
 
 Commands:
-  init zsh    Print the Zsh widget script (for packagers; never eval it in .zshrc)
-  setup       Configure ~/.zshrc to source the installed widget file (symlink-safe, idempotent)
+  init zsh        Print the Zsh widget script (for packagers; never eval it in .zshrc)
+  setup           Configure ~/.zshrc to source the installed widget file (symlink-safe, idempotent)
+  uninstall-self  Remove zshireki: its ~/.zshrc block, and the binary and widget for install.sh installs
 
 Flags:
   -f, --history-file <path>   Path to Zsh history file (default $HISTFILE or ~/.zsh_history)
@@ -43,7 +45,6 @@ Flags:
 Setup Flags (zshireki setup):
       --plugin <path>         Explicit path to static Zsh widget script
       --zshrc <path>          Explicit path to target .zshrc (default $ZDOTDIR/.zshrc or ~/.zshrc)
-      --uninstall             Remove zshireki configuration from .zshrc
       --dry-run               Preview changes without writing any files
       --best-effort           Exit 0 when manual action is required (guidance is still printed)
       --quiet                 Suppress informational output
@@ -56,7 +57,19 @@ Setup Behavior:
   disabled automatically; anything else stops setup without writing files and
   prints step-by-step manual guidance (also when .zshrc is not writable).
 
-Setup Exit Codes:
+Uninstall Flags (zshireki uninstall-self):
+      --zshrc <path>          Explicit path to target .zshrc (default $ZDOTDIR/.zshrc or ~/.zshrc)
+      --dry-run               Preview removals without changing anything
+      --best-effort           Exit 0 when manual action is required (guidance is still printed)
+      --quiet                 Suppress informational output
+
+Uninstall Behavior:
+  Removes the managed ~/.zshrc block (and setup leftovers), then deletes the
+  binary and widget of an install.sh installation. Homebrew and npm keep their
+  files and print the package-manager uninstall command. Nothing is deleted
+  when ~/.zshrc cannot be cleaned first.
+
+Setup Exit Codes (setup and uninstall-self):
   0  configured, already configured, removed, or nothing to remove
   2  error (including invalid setup flags)
   3  manual action required; no files were changed (0 with --best-effort)
@@ -84,6 +97,9 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 	}
 	if len(args) > 0 && args[0] == "setup" {
 		return parseSetupArgs(args[1:], stderr)
+	}
+	if len(args) > 0 && args[0] == "uninstall-self" {
+		return parseUninstallSelfArgs(args[1:], stderr)
 	}
 
 	fs := pflag.NewFlagSet("zshireki", pflag.ContinueOnError)
@@ -215,7 +231,11 @@ func parseSetupArgs(rest []string, stderr io.Writer) (config.Options, error) {
 	if err := fs.MarkHidden("add-path"); err != nil {
 		return config.Options{}, err
 	}
+	// Hidden alias kept for the 2.0.0 npm preuninstall hook: .zshrc cleanup only.
 	uninstall := fs.Bool("uninstall", false, "remove zshireki configuration from .zshrc")
+	if err := fs.MarkHidden("uninstall"); err != nil {
+		return config.Options{}, err
+	}
 	dryRun := fs.Bool("dry-run", false, "preview changes without writing files")
 	bestEffort := fs.Bool("best-effort", false, "exit 0 when manual action is required")
 	quiet := fs.Bool("quiet", false, "suppress informational output")
@@ -254,21 +274,56 @@ func parseSetupArgs(rest []string, stderr io.Writer) (config.Options, error) {
 	}, nil
 }
 
-func executeSetup(opts *config.SetupOptions, streams tty.IOStreams) int {
-	if opts == nil {
-		opts = &config.SetupOptions{}
+func parseUninstallSelfArgs(rest []string, stderr io.Writer) (config.Options, error) {
+	fs := pflag.NewFlagSet("zshireki uninstall-self", pflag.ContinueOnError)
+	if stderr == nil {
+		fs.SetOutput(io.Discard)
+	} else {
+		fs.SetOutput(stderr)
 	}
+	zshrcPath := fs.String("zshrc", "", "explicit path to target .zshrc")
+	dryRun := fs.Bool("dry-run", false, "preview removals without changing anything")
+	bestEffort := fs.Bool("best-effort", false, "exit 0 when manual action is required")
+	quiet := fs.Bool("quiet", false, "suppress informational output")
+	showHelp := fs.BoolP("help", "h", false, "print help message and exit")
+	if err := fs.Parse(rest); err != nil {
+		return config.Options{}, err
+	}
+	if *showHelp {
+		return config.Options{Action: config.ActionHelp, Limit: config.DefaultLimit}, nil
+	}
+	if len(fs.Args()) > 0 {
+		return config.Options{}, fmt.Errorf("unexpected arguments for \"uninstall-self\": %s", strings.Join(fs.Args(), " "))
+	}
+	if fs.Changed("zshrc") && *zshrcPath == "" {
+		return config.Options{}, fmt.Errorf("--zshrc must not be empty")
+	}
+	return config.Options{
+		Action: config.ActionUninstallSelf,
+		Limit:  config.DefaultLimit,
+		Setup: &config.SetupOptions{
+			ZshrcPath:  *zshrcPath,
+			DryRun:     *dryRun,
+			BestEffort: *bestEffort,
+			Quiet:      *quiet,
+		},
+	}, nil
+}
+
+// setupEnvOptions builds the setup options shared by setup and uninstall-self
+// from the process environment.
+func setupEnvOptions(opts *config.SetupOptions) *setup.Options {
 	pathEnv := os.Getenv("PATH")
 	argv0 := ""
 	if len(os.Args) > 0 {
 		argv0 = os.Args[0]
 	}
-	res, err := setup.Run(&setup.Options{
+	return &setup.Options{
 		HomeDir:          os.Getenv("HOME"),
 		Zdotdir:          os.Getenv("ZDOTDIR"),
 		XDGConfigHome:    os.Getenv("XDG_CONFIG_HOME"),
-		ZshCustom:        os.Getenv("ZSH_CUSTOM"),
 		XDGDataHome:      os.Getenv("XDG_DATA_HOME"),
+		ZshCustom:        os.Getenv("ZSH_CUSTOM"),
 		AntigenDir:       os.Getenv("ADOTDIR"),
 		HomebrewPrefixes: setup.DefaultHomebrewPrefixes(),
 		PluginPath:       opts.PluginPath,
@@ -279,7 +334,65 @@ func executeSetup(opts *config.SetupOptions, streams tty.IOStreams) int {
 		DryRun:           opts.DryRun,
 		BestEffort:       opts.BestEffort,
 		Quiet:            opts.Quiet,
-	})
+	}
+}
+
+func executeUninstallSelf(opts *config.SetupOptions, streams tty.IOStreams) int {
+	if opts == nil {
+		opts = &config.SetupOptions{}
+	}
+	res, err := setup.UninstallSelf(setupEnvOptions(opts))
+	if err != nil {
+		fmt.Fprintf(streams.Stderr, "zshireki uninstall-self: %v\n", err)
+		return config.ExitError
+	}
+	prefix := "zshireki uninstall-self: "
+	if opts.DryRun {
+		prefix = "[dry-run] zshireki uninstall-self: "
+	}
+	if res.Action == setup.ActionManualRequired {
+		fmt.Fprint(streams.Stderr, res.Guidance)
+		if opts.BestEffort {
+			return config.ExitConfirm
+		}
+		return config.ExitManualAction
+	}
+	if opts.Quiet {
+		return config.ExitConfirm
+	}
+	removedVerb, deletedVerb := "removed", "deleted"
+	if opts.DryRun {
+		removedVerb, deletedVerb = "would remove", "would delete"
+	}
+	if res.Action == setup.ActionSkipped {
+		fmt.Fprintf(streams.Stdout, "%snothing to remove (%s)\n", prefix, res.Note)
+	} else {
+		fmt.Fprintf(streams.Stdout, "%s%s the zshireki configuration from %s\n", prefix, removedVerb, res.ZshrcPath)
+	}
+	if res.RemovedPluginEntry {
+		fmt.Fprintf(streams.Stdout, "%s%s zshireki from plugins=(...)\n", prefix, removedVerb)
+	}
+	for _, p := range append(append([]string{}, res.Removed...), res.Deleted...) {
+		fmt.Fprintf(streams.Stdout, "%s%s %s\n", prefix, deletedVerb, p)
+	}
+	for _, k := range append(append([]string{}, res.Kept...), res.KeptFiles...) {
+		fmt.Fprintf(streams.Stdout, "%skept %s\n", prefix, k)
+	}
+	if res.PackageHint != "" {
+		fmt.Fprintf(streams.Stdout, "%s%s installation: its files belong to the package manager; finish with:\n    %s\n",
+			prefix, res.Layout, res.PackageHint)
+	}
+	if res.Action == setup.ActionRemoved && !opts.DryRun {
+		fmt.Fprintf(streams.Stdout, "%srestart your shell (exec zsh) to apply\n", prefix)
+	}
+	return config.ExitConfirm
+}
+
+func executeSetup(opts *config.SetupOptions, streams tty.IOStreams) int {
+	if opts == nil {
+		opts = &config.SetupOptions{}
+	}
+	res, err := setup.Run(setupEnvOptions(opts))
 	if err != nil {
 		fmt.Fprintf(streams.Stderr, "zshireki setup: %v\n", err)
 		return config.ExitError
@@ -399,6 +512,8 @@ func Execute(args []string, streams tty.IOStreams) int {
 		return config.ExitConfirm
 	case config.ActionSetup:
 		return executeSetup(opts.Setup, streams)
+	case config.ActionUninstallSelf:
+		return executeUninstallSelf(opts.Setup, streams)
 	case config.ActionSearch:
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 		defer stop()

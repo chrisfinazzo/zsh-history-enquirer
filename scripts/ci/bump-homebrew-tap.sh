@@ -163,6 +163,8 @@ class Zshireki < Formula
 
       To customize the keybinding (default: ^R), set ZSHIREKI_KEYBIND before sourcing:
         ZSHIREKI_KEYBIND='^[r'
+
+      Before `brew uninstall zshireki`, run `zshireki uninstall-self` to remove its ~/.zshrc block.
     EOS
   end
 

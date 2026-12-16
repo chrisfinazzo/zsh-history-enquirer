@@ -29,11 +29,16 @@ type guidanceInput struct {
 	reason        manualReason
 	wasSymlink    bool
 	uninstall     bool
+	selfRemove    bool
 }
 
 func renderGuidance(in *guidanceInput) string {
 	var b strings.Builder
-	b.WriteString("zshireki setup: manual action required; no files were changed.\n\n")
+	command := "zshireki setup"
+	if in.selfRemove {
+		command = "zshireki uninstall-self"
+	}
+	fmt.Fprintf(&b, "%s: manual action required; no files were changed.\n\n", command)
 
 	hasLegacy, hasForked := false, false
 	for _, ref := range in.refs {
@@ -78,7 +83,11 @@ func renderGuidance(in *guidanceInput) string {
 	}
 
 	if in.uninstall {
-		next("Make %s writable and re-run: zshireki setup --uninstall", in.resolved)
+		rerun := "zshireki setup --uninstall"
+		if in.selfRemove {
+			rerun = "zshireki uninstall-self (no file was deleted)"
+		}
+		next("Make %s writable and re-run: %s", in.resolved, rerun)
 		next("Or remove by hand the lines between %q and %q, and the zshireki entry in plugins=(...) if present.",
 			markerStart, markerEnd)
 		return b.String()

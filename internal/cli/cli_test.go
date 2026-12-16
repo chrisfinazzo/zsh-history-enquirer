@@ -518,7 +518,8 @@ func TestExecuteSetupIsolated(t *testing.T) {
 		t.Fatalf("zshrc unexpectedly exports PATH:\n%s", string(content))
 	}
 
-	// Quiet uninstall removes configuration without stdout/stderr noise.
+	// The hidden `setup --uninstall` alias (2.0.0 npm preuninstall) still cleans
+	// .zshrc quietly.
 	stdout.Reset()
 	stderr.Reset()
 	code = Execute(
@@ -580,6 +581,51 @@ func TestExecuteSetupFlagsAndExitCodes(t *testing.T) {
 		if err != nil || string(got) != legacy {
 			t.Fatalf("%v modified zshrc (err=%v):\n%s", tc.args, err, string(got))
 		}
+	}
+}
+
+func TestExecuteUninstallSelf(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Execute([]string{"--help"}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr}); code != 0 {
+		t.Fatalf("--help exit = %d", code)
+	}
+	help := stdout.String()
+	if !strings.Contains(help, "zshireki uninstall-self [flags]") || strings.Contains(help, "--uninstall ") {
+		t.Fatalf("help must list uninstall-self and hide setup --uninstall:\n%s", help)
+	}
+
+	opts, err := ParseArgs([]string{"uninstall-self", "--dry-run", "--quiet", "--zshrc", "/tmp/x"}, io.Discard)
+	if err != nil || opts.Action != config.ActionUninstallSelf || opts.Setup == nil ||
+		!opts.Setup.DryRun || !opts.Setup.Quiet || opts.Setup.ZshrcPath != "/tmp/x" {
+		t.Fatalf("ParseArgs(uninstall-self ...) = %+v (%+v), %v", opts, opts.Setup, err)
+	}
+	if _, err := ParseArgs([]string{"uninstall-self", "extra"}, io.Discard); err == nil {
+		t.Fatal("uninstall-self must reject positional arguments")
+	}
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	zshrc := filepath.Join(home, ".zshrc")
+	block := "# >>> zshireki >>>\nsource /nowhere/zshireki.zsh\n# <<< zshireki <<<\n"
+	if err := os.WriteFile(zshrc, []byte("export EDITOR=vim\n\n"+block), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code := Execute([]string{"uninstall-self", "--dry-run"}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr})
+	if code != 0 || !strings.Contains(stdout.String(), "would remove the zshireki configuration") {
+		t.Fatalf("dry-run exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = Execute([]string{"uninstall-self"}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr})
+	got, readErr := os.ReadFile(zshrc)
+	if code != 0 || readErr != nil || string(got) != "export EDITOR=vim\n" {
+		t.Fatalf("uninstall-self exit=%d rc=%q stderr=%q", code, got, stderr.String())
 	}
 }
 
