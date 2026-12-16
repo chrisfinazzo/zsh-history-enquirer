@@ -255,7 +255,15 @@ zshireki setup
 - **No `PATH` changes**: every install channel puts the binary in a directory that is already on your `PATH` (the quick installer picks a writable one such as `~/.local/bin`, with the widget in `${XDG_DATA_HOME:-~/.local/share}/zshireki/`, or `/usr/local/share/zshireki/` for `/usr/local/bin`), so the block only sources the widget. A `PATH` line left by the 2.0.0 installer (`~/.zshireki/bin`) is kept only while that directory still holds the running `zshireki` and is missing from `PATH`; otherwise re-running removes it.
 - **Cleanup of earlier setups**: re-running removes what earlier `zshireki` betas added (`zinit snippet` or `antigen bundle` lines in the block, `zshireki` in `plugins=(...)`, and copied widget directories that contain nothing else).
 
-Preview changes with `zshireki setup --dry-run`, remove managed entries cleanly with `zshireki setup --uninstall`, or skip the npm post-install hook with `ZSHIREKI_NO_POSTINSTALL=1`.
+Preview changes with `zshireki setup --dry-run`, or skip the npm post-install hook with `ZSHIREKI_NO_POSTINSTALL=1`.
+
+#### Uninstall
+
+```bash
+zshireki uninstall-self            # add --dry-run to preview
+```
+
+`zshireki uninstall-self` removes the managed block from `~/.zshrc` (plus entries earlier betas added) and keeps legacy lines that setup commented out. For a quick-installer installation it then deletes the binary and the widget file it installed (checking that the widget really is zshireki's), and the 2.0.0 `~/.zshireki` directory when it holds only the installer's files. Homebrew and npm installations keep their files: finish with `brew uninstall zshireki` or `npm uninstall -g zshireki` (the npm uninstall hook runs `uninstall-self` for you). When `~/.zshrc` cannot be cleaned (it is read-only, or still loads zshireki outside the managed block), it deletes nothing, prints what to change, and exits with code `3`.
 
 #### Manual Setup (Fallback)
 
@@ -325,7 +333,8 @@ bindkey '^X^R' _zshireki_widget
 ### CLI Options
 
 ```text
-zshireki setup [--plugin <path>] [--zshrc <path>] [--uninstall] [--dry-run] [--best-effort] [--quiet]
+zshireki setup [--plugin <path>] [--zshrc <path>] [--dry-run] [--best-effort] [--quiet]
+zshireki uninstall-self [--zshrc <path>] [--dry-run] [--best-effort] [--quiet]
 zshireki init zsh   # print the widget script for packagers; do not eval it in ~/.zshrc
 zshireki [flags] [-- <query>]
 ```

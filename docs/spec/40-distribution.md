@@ -110,7 +110,8 @@ shell startup, and forks the user's own `.zshrc` already has are left as they ar
   and exits `0` so `brew install` never fails.
 - Formula `caveats` recommend running `zshireki setup`, with the manual
   `source "#{opt_pkgshare}/zshireki.zsh"` line and optional `ZSHIREKI_KEYBIND`
-  customization as the fallback.
+  customization as the fallback, and ask to run `zshireki uninstall-self`
+  before `brew uninstall zshireki`, because Homebrew has no uninstall hook.
 
 ### 3. npm / pnpm
 
@@ -124,7 +125,9 @@ shell startup, and forks the user's own `.zshrc` already has are left as they ar
   latency on every `Ctrl+R` invocation—and ships the static
   `plugin/zshireki.plugin.zsh` widget alongside it.
 - Ships POSIX `scripts/postinstall.sh` and `scripts/preuninstall.sh` hooks that
-  run `zshireki setup --best-effort` / `--uninstall` on global installs only
+  run `zshireki setup --best-effort` / `zshireki uninstall-self --best-effort`
+  (which recognizes the npm layout and leaves package files to npm) on global
+  installs only
   (`npm_config_global=true`), skipping automatically in CI (`CI=true`/`1`) or
   when `ZSHIREKI_NO_POSTINSTALL=1` is set so local workspace installs never
   modify developer dotfiles. `--best-effort` prints the manual-edit guidance

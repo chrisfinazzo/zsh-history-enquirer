@@ -26,6 +26,9 @@ const (
 	ActionInitZsh
 	// ActionSetup configures or removes zshireki integration in ~/.zshrc.
 	ActionSetup
+	// ActionUninstallSelf removes zshireki's ~/.zshrc block and, for install.sh
+	// layouts, its binary and widget.
+	ActionUninstallSelf
 	// ActionVersion prints build version information.
 	ActionVersion
 	// ActionHelp prints CLI usage documentation.

@@ -58,10 +58,12 @@ perceptible lag at shell startup or during interactive recall:
    emit zero idle frames, keep `NO_COLOR` / `--no-color` at 0 SGR bytes, and
    use the single-space quit view (`tea.NewView(" ")`) so exit never erases
    row `R-1`.
-5. **Dotfiles change only through `zshireki setup`**: `install.sh`, the npm
-   global `postinstall`, and Homebrew `post_install` delegate to it (package
+5. **Dotfiles change only through `zshireki setup` and `zshireki uninstall-self`**:
+   `install.sh`, the npm global `postinstall`, and Homebrew `post_install`
+   delegate to `setup`, the npm `preuninstall` to `uninstall-self` (package
    hooks with `--best-effort`); no other installer, hook, or runtime path may
-   touch `~/.zshrc`. Setup stays symlink-safe and idempotent, writes nothing
+   touch `~/.zshrc`. `uninstall-self` deletes only files install.sh or setup
+   created, and only after `~/.zshrc` no longer references them. Setup stays symlink-safe and idempotent, writes nothing
    unless every edit is provably safe, and otherwise stops with exit code `3`
    and step-by-step manual guidance. Every channel activates via zero-fork
    `source` of the static Zsh widget file.
