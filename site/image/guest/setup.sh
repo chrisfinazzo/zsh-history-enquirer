@@ -124,6 +124,7 @@ step "offline tools, jovial, FSH, and zshireki smoke test"
 ip link set eth0 down 2>/dev/null || true
 git --version
 jq --version
+htop --version
 fzf --version
 curl --version | head -n 1
 zshireki --version

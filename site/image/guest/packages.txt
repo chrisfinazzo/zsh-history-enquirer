@@ -4,6 +4,7 @@ fzf
 git
 curl
 jq
+htop
 ncurses-terminfo-base
 ncurses-terminfo
 ncurses
