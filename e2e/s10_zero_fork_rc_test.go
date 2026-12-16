@@ -99,8 +99,8 @@ func zshirekiRcLines(rc string) map[int]bool {
 }
 
 // startTracedSession wraps homeDir/.zshrc in the zero-fork guard, boots a real
-// login shell on it and returns the trace of the .zshrc load.
-func startTracedSession(t *testing.T, homeDir, pluginPath string) (*harness.Session, zfTrace) {
+// login shell on it with pathEnv and returns the trace of the .zshrc load.
+func startTracedSession(t *testing.T, homeDir, pluginPath, pathEnv string) (*harness.Session, zfTrace) {
 	t.Helper()
 	zshrcPath := filepath.Join(homeDir, ".zshrc")
 	rc, err := os.ReadFile(zshrcPath)
@@ -117,7 +117,7 @@ func startTracedSession(t *testing.T, homeDir, pluginPath string) (*harness.Sess
 		Cols:           80,
 		HomeDir:        homeDir,
 		PreserveZshrc:  true,
-		PathOverride:   s08MinimalPath,
+		PathOverride:   pathEnv,
 		HistoryFixture: "seed.zsh_history",
 	})
 	text, err := os.ReadFile(filepath.Join(homeDir, zfTraceFile))
@@ -182,9 +182,11 @@ antigen apply
 		t.Run(fw.name, func(t *testing.T) {
 			cfg := harness.LoadEnvConfig()
 			homeDir := t.TempDir()
-			installDir := filepath.Join(homeDir, ".zshireki")
-			binPath := filepath.Join(installDir, "bin", "zshireki")
-			pluginPath := filepath.Join(installDir, "plugin", "zshireki.plugin.zsh")
+			// install.sh layout: binary in a PATH directory, widget in share/.
+			prefix := filepath.Join(homeDir, ".local")
+			binPath := filepath.Join(prefix, "bin", "zshireki")
+			pluginPath := filepath.Join(prefix, "share", "zshireki", "zshireki.zsh")
+			sessionPath := filepath.Dir(binPath) + ":" + s08MinimalPath
 			copyFileWithMode(t, cfg.BinaryPath, binPath, 0o755)
 			copyFileWithMode(t, cfg.PluginPath, pluginPath, 0o644)
 			if fw.name == "oh-my-zsh" {
@@ -201,7 +203,7 @@ antigen apply
 			if err := os.WriteFile(zshrcPath, []byte(s08BaseZshrc(homeDir)+fw.stub), 0o644); err != nil {
 				t.Fatalf("write .zshrc: %v", err)
 			}
-			stdout, stderr, code := runSetupBinary(t, binPath, homeDir, s08MinimalPath, "--add-path")
+			stdout, stderr, code := runSetupBinary(t, binPath, homeDir, sessionPath)
 			if code != 0 {
 				t.Fatalf("setup exit=%d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 			}
@@ -211,7 +213,7 @@ antigen apply
 			}
 			assertSourceBlockAfter(t, string(generated), fw.anchor)
 
-			s, trace := startTracedSession(t, homeDir, pluginPath)
+			s, trace := startTracedSession(t, homeDir, pluginPath, sessionPath)
 			if forked := trace.forked(true); len(forked) > 0 {
 				t.Fatalf("loading zshireki forked %d time(s):\n%s\n\nfull trace:\n%s",
 					len(forked), strings.Join(forked, "\n"), trace.text)
@@ -243,7 +245,7 @@ antigen apply
 		if err := os.WriteFile(filepath.Join(homeDir, ".zshrc"), []byte(rc), 0o644); err != nil {
 			t.Fatalf("write .zshrc: %v", err)
 		}
-		_, trace := startTracedSession(t, homeDir, cfg.PluginPath)
+		_, trace := startTracedSession(t, homeDir, cfg.PluginPath, s08MinimalPath)
 		forked := trace.forked(true)
 		if len(forked) == 0 || !strings.Contains(strings.Join(forked, "\n"), "init zsh") {
 			t.Fatalf("guard missed the forked loader; forked records=%q\nfull trace:\n%s", forked, trace.text)

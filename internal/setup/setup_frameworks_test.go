@@ -49,12 +49,11 @@ func TestEveryFrameworkGetsTheSameSourceBlockAfterItLoads(t *testing.T) {
 			zshrc := filepath.Join(home, ".zshrc")
 			mustWriteFile(t, zshrc, tc.content, 0o644)
 
-			res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath, AddPath: true})
+			res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
 			if res.Action != ActionInstalled || res.Manager != tc.want {
 				t.Fatalf("Action=%q Manager=%q, want installed/%q", res.Action, res.Manager, tc.want)
 			}
 			want := tc.content + "\n" + markerStart + "\n" +
-				`[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"` + "\n" +
 				`[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"` + "\n" +
 				markerEnd + "\n"
 			assertFileContent(t, zshrc, want)
@@ -63,7 +62,7 @@ func TestEveryFrameworkGetsTheSameSourceBlockAfterItLoads(t *testing.T) {
 				t.Fatalf("setup wrote into $ZSH_CUSTOM: %v (err=%v)", entries, err)
 			}
 
-			res = mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath, AddPath: true})
+			res = mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
 			if res.Action != ActionAlreadyConfigured {
 				t.Fatalf("rerun Action = %q, want already-configured", res.Action)
 			}

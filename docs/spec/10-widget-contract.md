@@ -16,8 +16,8 @@ binds the key to `_zshireki_widget`; the binary only runs when that key is
 pressed.
 
 ```zsh
-# Quick installer (default ~/.zshireki)
-source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+# Quick installer (<prefix>/share/zshireki, e.g. ~/.local, same layout as Homebrew)
+source "$HOME/.local/share/zshireki/zshireki.zsh"
 
 # Homebrew (Apple Silicon: /opt/homebrew, Intel: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
 source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
@@ -47,7 +47,7 @@ writability preflight, so an aborted run changes nothing.
   on the **resolved target**, never replacing a symlink with a regular file.
 - **One block for every framework**: Oh My Zsh, Zinit, Antigen, and plain
   Zsh all get the same managed `# >>> zshireki >>> ... # <<< zshireki <<<`
-  block: the optional PATH line, then
+  block holding exactly one line,
   `[[ -r "<widget>" ]] && source "<widget>"`. Framework detection (ignoring
   `#`-commented lines) only decides placement and the reported label: the
   block goes after the last framework load statement (`source
@@ -66,7 +66,7 @@ writability preflight, so an aborted run changes nothing.
 
   | Install layout | Executable | Widget referenced from `.zshrc` |
   | --- | --- | --- |
-  | `install.sh` | `$ZSHIREKI_INSTALL/bin/zshireki` (default `~/.zshireki`) | `$ZSHIREKI_INSTALL/plugin/zshireki.plugin.zsh` |
+  | `install.sh` | `<prefix>/bin/zshireki` (a directory already on `PATH`, e.g. `~/.local/bin`) | `<prefix>/share/zshireki/zshireki.zsh`, the Homebrew layout |
   | Homebrew | `<prefix>/bin/zshireki` → Cellar | `<prefix>/share/zshireki/zshireki.zsh` (else `<prefix>/opt/zshireki/...`) |
   | npm global | `<pkg>/bin/zshireki` | `<pkg>/plugin/zshireki.plugin.zsh` |
   | Other | anywhere | embedded widget written to `$XDG_CONFIG_HOME/zshireki/zshireki.zsh` |
@@ -75,35 +75,53 @@ writability preflight, so an aborted run changes nothing.
   `$PATH`) before `os.Executable()`, which resolves symlinks on Linux; Cellar
   paths are rewritten to `<prefix>/bin` or `<prefix>/opt/zshireki`. Paths under
   `$HOME` are written as `"$HOME/..."` so shared dotfiles stay portable.
-- **PATH injection**: the managed block prepends the executable directory with
-  a zero-fork, re-source-safe line:
-
-  ```zsh
-  [[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
-  ```
-
-  The line is rendered when any of these holds: `--add-path` is passed
-  (`install.sh` always passes it); the existing managed block already exports
-  the same directory (upgrades keep it); or a standalone install directory is
-  missing from the `$PATH` setup runs with. Homebrew and npm own `PATH` and are
-  excluded from the last rule. The line lives in `.zshrc`, never `.zshenv`,
-  because Alpine and OpenWrt login shells reset `PATH` in `/etc/profile`.
-- **Legacy `zsh-history-enquirer` migration**: non-comment references to
-  `zsh-history-enquirer` or the old Homebrew widget `history_enquire` are
-  migrated in the same atomic write when they are safe to edit:
-  - the `zsh-history-enquirer` entry in a parseable `plugins=(...)` is removed;
-  - a top-level line that is exactly one of `source|. .../zsh-history-enquirer.plugin.zsh`
-    (the single path argument may contain `$(...)`, backticks or `${...}`, as in
-    the old `source "$(npm root -g)/zsh-history-enquirer/..."` docs),
+- **No PATH changes**: setup never writes a PATH line. Install channels place
+  the binary in a directory already on `PATH`. A PATH line left in the managed
+  block by the 2.0.0 installer layout (`~/.zshireki/bin`) is kept only while
+  that directory still holds the running `zshireki` and is missing from the
+  `$PATH` setup runs with; otherwise re-runs drop it. `--add-path` is accepted
+  and ignored so the 2.0.0 `install.sh` keeps working with newer binaries.
+- **Legacy `zsh-history-enquirer` migration**: references to
+  `zsh-history-enquirer` or the old Homebrew widget `history_enquire` are found
+  statement by statement (continuations, quotes spanning lines, heredocs) and
+  migrated in the same atomic write:
+  - the `zsh-history-enquirer` entry in a parseable `plugins=(...)`, single- or
+    multi-line, is removed;
+  - a top-level single-command line is commented out with the prefix
+    `# [zshireki setup] disabled legacy:`: `source|. .../zsh-history-enquirer.plugin.zsh`
+    (the path may contain `$(...)`, backticks or `${...}`),
     `antigen bundle zthxxx/zsh-history-enquirer`,
-    `zinit light|load zthxxx/zsh-history-enquirer` (no preceding `zinit ice`),
-    `zplug "zthxxx/zsh-history-enquirer"`, `autoload [-flags] history_enquire`,
-    `history_enquire`, or `bindkey ... history_enquire` is commented out with
-    the prefix `# [zshireki setup] disabled legacy:`.
+    `zinit light|load zthxxx/zsh-history-enquirer`,
+    `zinit snippet …zsh-history-enquirer…`, `zplug "zthxxx/zsh-history-enquirer"`,
+    `zgen load` / `zgenom load zthxxx/zsh-history-enquirer`,
+    `autoload [-flags] history_enquire`, `history_enquire`, and
+    `bindkey ... history_enquire`;
+  - consecutive `zinit ice …` lines directly above a legacy
+    `zinit light|load` are commented out with it, because an ice applies to
+    the next zinit command;
+  - in a `zinit … for` statement the entry is the plugin ID
+    `zthxxx/zsh-history-enquirer` plus the ices since the previous plugin ID
+    or `for` (plugin IDs carry no `=` or quotes and look like `user/repo`,
+    `OMZ::…`, `PZT::…` or a URL). Lines holding only entry words are deleted,
+    shared lines lose just those words, a removed last entry takes the new last
+    line's trailing `\` with it, and a statement left without plugin IDs is
+    commented out line by line. The rewrite is re-lexed and accepted only when
+    its words equal the original words minus the entry and the statement still
+    ends on its last line;
+  - a `zthxxx/zsh-history-enquirer` line inside an `antigen bundles` heredoc is
+    deleted (heredocs cannot hold comments).
 
-  Any other reference (zinit `for` blocks and ice lines, lines containing `;`,
-  `&`, `|`, `<` or `>` anywhere, bodies of `if`/loops/functions, continued
-  lines) is left to the user.
+  setup stops instead when a legacy reference sits inside an `if`, loop or
+  function body, is part of a `;` / `&&` / `||` / `|` list, lives in a
+  `zinit … for` statement whose rewrite does not re-lex cleanly, or appears in
+  another command's heredoc.
+- **Legacy leftovers outside `.zshrc`**: `$ZSH_CUSTOM/plugins/zsh-history-enquirer/`
+  is deleted when it holds nothing but the symlink to
+  `zsh-history-enquirer.plugin.zsh` the old npm postinstall created, and kept
+  and reported otherwise. An antigen cache, a zinit clone, the old npm package,
+  and an old Homebrew keg are never deleted; setup prints `antigen purge`,
+  `zinit delete`, `npm uninstall -g --ignore-scripts` or `brew uninstall` only
+  for the leftovers it actually finds.
 - **Subprocess loader migration**: a top-level line that is exactly
   `eval "$(zshireki init zsh)"`, its backtick form, or
   `source <(zshireki init zsh)` (optionally with a path to the binary) is
@@ -119,9 +137,9 @@ writability preflight, so an aborted run changes nothing.
   a target is not writable (`EPERM`, `EACCES`, `EROFS`, read-only symlink
   targets), setup writes nothing and prints guidance to `stderr`: the reason,
   each affected `file:line` with its statement, a concrete edit suggestion
-  (for zinit `for` blocks, which ice lines belong to the legacy entry), the
-  legacy package removal commands, the re-run command, and the complete managed
-  block to paste by hand.
+  (for zinit `for` blocks, which ice lines belong to the legacy entry), cleanup
+  commands for the legacy leftovers found, the re-run command, and the
+  complete managed block to paste by hand.
 - **Exit codes**: `0` configured, already configured, removed, or nothing to
   remove; `2` error (the CLI-wide `ExitError`, including invalid setup flags);
   `3` manual action required. A dedicated code keeps "manual action" distinct
@@ -130,7 +148,7 @@ writability preflight, so an aborted run changes nothing.
   package-manager installs never fail.
 - **Idempotency & uninstall**: re-runs update the managed block in place,
   never duplicate manual `zshireki` references, and support `--dry-run`;
-  `--uninstall` removes the managed block (including the PATH line), the
+  `--uninstall` removes the managed block (including a 2.0.0 PATH line), the
   `zshireki` entry in `plugins=(...)`, and the setup v2 widget copies.
 
 Interactive `zshireki` search invocations MUST NEVER modify `~/.zshrc` or any

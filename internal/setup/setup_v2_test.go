@@ -57,110 +57,111 @@ func mustRun(t *testing.T, opts *Options) Result {
 	return res
 }
 
-func TestPathInjectionRules(t *testing.T) {
+// prefixLayout creates the install.sh layout <prefix>/bin/zshireki +
+// <prefix>/share/zshireki/zshireki.zsh, identical to Homebrew's.
+func prefixLayout(t *testing.T, prefix string) (execPath, pluginPath string) {
+	t.Helper()
+	execPath = filepath.Join(prefix, "bin", "zshireki")
+	mustWriteFile(t, execPath, "#!/bin/sh\n", 0o755)
+	pluginPath = createTestPlugin(t, filepath.Join(prefix, "share", "zshireki"), standaloneScript)
+	return execPath, pluginPath
+}
+
+func TestSetupNeverAddsPath(t *testing.T) {
 	t.Parallel()
 
-	homePathLine := `[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"`
-
-	t.Run("add-path renders $HOME-relative PATH and installer plugin", func(t *testing.T) {
+	t.Run("installer prefix layout sources share/zshireki without a PATH line", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
-		execPath, pluginPath := installerLayout(t, filepath.Join(home, ".zshireki"))
+		execPath, pluginPath := prefixLayout(t, filepath.Join(home, ".local"))
 
-		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath, AddPath: true})
-		if res.Action != ActionInstalled || res.PathDir != filepath.Dir(execPath) || res.PluginPath != pluginPath {
+		// Even with the bin directory missing from PATH, setup leaves PATH alone.
+		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
+		if res.Action != ActionInstalled || res.PathDir != "" || res.PluginPath != pluginPath {
 			t.Fatalf("got Action=%q PathDir=%q PluginPath=%q", res.Action, res.PathDir, res.PluginPath)
 		}
-		want := markerStart + "\n" + homePathLine + "\n" +
-			`[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"` +
+		want := markerStart + "\n" +
+			`[[ -r "$HOME/.local/share/zshireki/zshireki.zsh" ]] && source "$HOME/.local/share/zshireki/zshireki.zsh"` +
 			"\n" + markerEnd + "\n"
 		assertFileContent(t, filepath.Join(home, ".zshrc"), want)
 	})
 
-	t.Run("directory missing from PATH is exported, present one is not", func(t *testing.T) {
-		t.Parallel()
-		root := t.TempDir()
-		execPath, _ := installerLayout(t, filepath.Join(root, "opt", "zshireki"))
-
-		homeMissing := t.TempDir()
-		res := mustRun(t, &Options{HomeDir: homeMissing, ExecutablePath: execPath, PathEnv: systemPath})
-		if res.PathDir != filepath.Dir(execPath) {
-			t.Fatalf("PathDir = %q, want %q", res.PathDir, filepath.Dir(execPath))
-		}
-		// Outside $HOME the directory is rendered as an absolute path.
-		if got := readString(t, filepath.Join(homeMissing, ".zshrc")); !strings.Contains(got, renderPathLine(filepath.Dir(execPath), "")) {
-			t.Fatalf(".zshrc missing absolute PATH line:\n%s", got)
-		}
-
-		homePresent := t.TempDir()
-		res = mustRun(t, &Options{
-			HomeDir:        homePresent,
-			ExecutablePath: execPath,
-			PathEnv:        systemPath + ":" + filepath.Dir(execPath),
-		})
-		if res.PathDir != "" {
-			t.Fatalf("PathDir = %q, want empty when already on PATH", res.PathDir)
-		}
-		if got := readString(t, filepath.Join(homePresent, ".zshrc")); strings.Contains(got, "export PATH=") {
-			t.Fatalf(".zshrc unexpectedly exports PATH:\n%s", got)
-		}
-	})
-
-	t.Run("rerun keeps PATH line once the directory is on PATH", func(t *testing.T) {
+	t.Run("manual activation outside the block needs no block", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
-		execPath, _ := installerLayout(t, filepath.Join(home, ".zshireki"))
+		execPath, _ := prefixLayout(t, filepath.Join(home, ".local"))
 		zshrc := filepath.Join(home, ".zshrc")
-		mustWriteFile(t, zshrc, "export EDITOR=vim\n", 0o644)
-
-		mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath, AddPath: true})
-		first := readString(t, zshrc)
-
-		// Upgrade run from a shell that already sourced the PATH line.
-		res := mustRun(t, &Options{
-			HomeDir:        home,
-			ExecutablePath: execPath,
-			PathEnv:        filepath.Dir(execPath) + ":" + systemPath,
-		})
-		if res.Action != ActionAlreadyConfigured || res.PathDir != filepath.Dir(execPath) {
-			t.Fatalf("rerun Action=%q PathDir=%q, want already-configured with PATH kept", res.Action, res.PathDir)
-		}
-		assertFileContent(t, zshrc, first)
-		if strings.Count(first, markerStart) != 1 || strings.Count(first, homePathLine) != 1 {
-			t.Fatalf("duplicate managed content:\n%s", first)
-		}
-	})
-
-	t.Run("manual activation keeps a PATH-only block across re-runs", func(t *testing.T) {
-		t.Parallel()
-		home := t.TempDir()
-		execPath, _ := installerLayout(t, filepath.Join(home, ".zshireki"))
-		zshrc := filepath.Join(home, ".zshrc")
-		manual := "source ~/.zshireki/plugin/zshireki.plugin.zsh\n"
+		manual := "source ~/.local/share/zshireki/zshireki.zsh\n"
 		mustWriteFile(t, zshrc, manual, 0o644)
 
-		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath, AddPath: true})
-		if res.Action != ActionUpdated {
-			t.Fatalf("Action = %q, want updated", res.Action)
-		}
-		want := manual + "\n" + markerStart + "\n" + homePathLine + "\n" + markerEnd + "\n"
-		assertFileContent(t, zshrc, want)
-
-		res = mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
+		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
 		if res.Action != ActionAlreadyConfigured {
-			t.Fatalf("rerun Action = %q, want already-configured", res.Action)
+			t.Fatalf("Action = %q, want already-configured", res.Action)
 		}
-		assertFileContent(t, zshrc, want)
+		assertFileContent(t, zshrc, manual)
 	})
+}
 
-	t.Run("uninstall removes the PATH line with the block", func(t *testing.T) {
+func TestLegacyInstallerPathLine(t *testing.T) {
+	t.Parallel()
+
+	oldPathLine := `[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"`
+	oldSource := `[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"`
+	oldBlock := markerStart + "\n" + oldPathLine + "\n" + oldSource + "\n" + markerEnd + "\n"
+
+	t.Run("kept while the old bin dir holds the running binary and is off PATH", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		execPath, _ := installerLayout(t, filepath.Join(home, ".zshireki"))
 		zshrc := filepath.Join(home, ".zshrc")
-		mustWriteFile(t, zshrc, "export EDITOR=vim\n", 0o644)
+		mustWriteFile(t, zshrc, oldBlock, 0o644)
 
-		mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, AddPath: true})
+		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
+		if res.Action != ActionAlreadyConfigured || res.PathDir != filepath.Dir(execPath) {
+			t.Fatalf("Action=%q PathDir=%q", res.Action, res.PathDir)
+		}
+		assertFileContent(t, zshrc, oldBlock)
+	})
+
+	t.Run("dropped once the old bin dir is on PATH", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		execPath, _ := installerLayout(t, filepath.Join(home, ".zshireki"))
+		zshrc := filepath.Join(home, ".zshrc")
+		mustWriteFile(t, zshrc, oldBlock, 0o644)
+
+		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: filepath.Dir(execPath) + ":" + systemPath})
+		if res.Action != ActionUpdated || res.PathDir != "" {
+			t.Fatalf("Action=%q PathDir=%q", res.Action, res.PathDir)
+		}
+		assertFileContent(t, zshrc, markerStart+"\n"+oldSource+"\n"+markerEnd+"\n")
+	})
+
+	t.Run("dropped when the running binary lives elsewhere", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		installerLayout(t, filepath.Join(home, ".zshireki"))
+		execPath, _ := prefixLayout(t, filepath.Join(home, ".local"))
+		zshrc := filepath.Join(home, ".zshrc")
+		mustWriteFile(t, zshrc, oldBlock, 0o644)
+
+		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
+		if res.PathDir != "" {
+			t.Fatalf("PathDir = %q, want the stale line dropped", res.PathDir)
+		}
+		want := markerStart + "\n" +
+			`[[ -r "$HOME/.local/share/zshireki/zshireki.zsh" ]] && source "$HOME/.local/share/zshireki/zshireki.zsh"` +
+			"\n" + markerEnd + "\n"
+		assertFileContent(t, zshrc, want)
+	})
+
+	t.Run("uninstall removes the block with its PATH line", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		execPath, _ := installerLayout(t, filepath.Join(home, ".zshireki"))
+		zshrc := filepath.Join(home, ".zshrc")
+		mustWriteFile(t, zshrc, "export EDITOR=vim\n\n"+oldBlock, 0o644)
+
 		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, Uninstall: true})
 		if res.Action != ActionRemoved {
 			t.Fatalf("Action = %q, want removed", res.Action)
@@ -330,20 +331,6 @@ func TestLegacyAutoMigration(t *testing.T) {
 	})
 }
 
-// zinitForBlock mirrors a real-world zinit turbo `for` statement where an ice
-// line (multisrc) belongs to the legacy plugin entry below it.
-const zinitForBlock = `source ~/.zinit/bin/zinit.zsh
-
-## https://github.com/zthxxx/zsh-history-enquirer
-zinit light-mode depth=1 wait lucid for \
-    multisrc='*.plugin.zsh' \
-        zthxxx/zsh-history-enquirer \
-    atinit="ZINIT[COMPINIT_OPTS]=-C" \
-        zdharma-continuum/fast-syntax-highlighting \
-    blockf \
-        zsh-users/zsh-completions
-`
-
 func TestLegacyUnsafeStopsWithGuidance(t *testing.T) {
 	t.Parallel()
 
@@ -352,11 +339,6 @@ func TestLegacyUnsafeStopsWithGuidance(t *testing.T) {
 		content    string
 		wantInHint string
 	}{
-		{name: "zinit for block with ice", content: zinitForBlock, wantInHint: "lines 5-6: in the zinit `for` statement starting at line 4"},
-		{name: "zinit for block last entry", content: "zinit wait lucid for \\\n    zsh-users/zsh-completions \\\n    zthxxx/zsh-history-enquirer\n",
-			wantInHint: "also remove the trailing backslash from line 2"},
-		{name: "zinit for block only entry", content: "zinit wait lucid for \\\n    zthxxx/zsh-history-enquirer\n", wantInHint: "delete the whole statement"},
-		{name: "zinit ice on previous line", content: "zinit ice wait lucid\nzinit light zthxxx/zsh-history-enquirer\n", wantInHint: "lines 1-2: delete both"},
 		{name: "conditional source", content: "[[ -f ~/x/zsh-history-enquirer.plugin.zsh ]] && source ~/x/zsh-history-enquirer.plugin.zsh\n", wantInHint: "line 1"},
 		{name: "inside if body", content: "if [[ -o interactive ]]; then\n  source ~/x/zsh-history-enquirer.plugin.zsh\nfi\n", wantInHint: "line 2"},
 		{name: "inside function body", content: "load_legacy() {\n  zinit light zthxxx/zsh-history-enquirer\n}\n", wantInHint: "line 2"},
@@ -365,6 +347,7 @@ func TestLegacyUnsafeStopsWithGuidance(t *testing.T) {
 		{name: "pipe inside substitution", content: `source "$(npm root -g | head -n1)/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh"` + "\n", wantInHint: "line 1"},
 		{name: "substitution source with extra argument", content: `source "$(npm root -g)/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh" extra` + "\n", wantInHint: "line 1"},
 		{name: "substitution source inside for body", content: "for d in a b; do\n  source `npm root -g`/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh\ndone\n", wantInHint: "line 2"},
+		{name: "zinit for block with list operator", content: "zinit wait lucid for \\\n    zthxxx/zsh-history-enquirer \\\n    zsh-users/zsh-completions; echo done\n", wantInHint: "lines 1-3"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -374,7 +357,7 @@ func TestLegacyUnsafeStopsWithGuidance(t *testing.T) {
 			zshrc := filepath.Join(home, ".zshrc")
 			mustWriteFile(t, zshrc, tc.content, 0o644)
 
-			res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath, AddPath: true})
+			res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath})
 			if res.Action != ActionManualRequired {
 				t.Fatalf("Action = %q, want manual-required", res.Action)
 			}
@@ -383,15 +366,17 @@ func TestLegacyUnsafeStopsWithGuidance(t *testing.T) {
 				"no files were changed",
 				zshrc + ":",
 				tc.wantInHint,
-				"npm uninstall -g zsh-history-enquirer",
 				"Re-run: zshireki setup",
 				markerStart,
-				`export PATH="$HOME/.zshireki/bin:$PATH"`,
 				`source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"`,
 			} {
 				if !strings.Contains(res.Guidance, want) {
 					t.Fatalf("guidance missing %q:\n%s", want, res.Guidance)
 				}
+			}
+			// No leftover is present in the temp HOME, so no cleanup command is suggested.
+			if strings.Contains(res.Guidance, "npm uninstall") || strings.Contains(res.Guidance, "brew uninstall") {
+				t.Fatalf("guidance suggests cleanup for leftovers that do not exist:\n%s", res.Guidance)
 			}
 		})
 	}
@@ -400,12 +385,13 @@ func TestLegacyUnsafeStopsWithGuidance(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		zshrc := filepath.Join(home, ".zshrc")
-		mustWriteFile(t, zshrc, zinitForBlock, 0o644)
+		content := "if true; then\n  zinit light zthxxx/zsh-history-enquirer\nfi\n"
+		mustWriteFile(t, zshrc, content, 0o644)
 		res := mustRun(t, &Options{HomeDir: home, BestEffort: true})
 		if res.Action != ActionManualRequired {
 			t.Fatalf("Action = %q, want manual-required", res.Action)
 		}
-		assertFileContent(t, zshrc, zinitForBlock)
+		assertFileContent(t, zshrc, content)
 	})
 }
 

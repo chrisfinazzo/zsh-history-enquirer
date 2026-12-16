@@ -12,6 +12,7 @@ const (
 
 	antigenCommand   = "antigen"
 	zinitCommand     = "zinit"
+	loadSubcommand   = "load"
 	pluginFileName   = "zshireki.plugin.zsh"
 	pluginToken      = "zshireki"
 	standaloneScript = "zshireki.zsh"

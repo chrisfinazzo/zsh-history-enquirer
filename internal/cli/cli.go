@@ -43,7 +43,6 @@ Flags:
 Setup Flags (zshireki setup):
       --plugin <path>         Explicit path to static Zsh widget script
       --zshrc <path>          Explicit path to target .zshrc (default $ZDOTDIR/.zshrc or ~/.zshrc)
-      --add-path              Export this executable's directory on PATH from .zshrc
       --uninstall             Remove zshireki configuration from .zshrc
       --dry-run               Preview changes without writing any files
       --best-effort           Exit 0 when manual action is required (guidance is still printed)
@@ -51,7 +50,8 @@ Setup Flags (zshireki setup):
 
 Setup Behavior:
   Writes one managed block that sources the installed widget file (no
-  subprocess at shell startup), placed after Oh My Zsh / Zinit / Antigen load.
+  subprocess at shell startup, no PATH changes), placed after Oh My Zsh /
+  Zinit / Antigen load.
   Legacy zsh-history-enquirer entries and single-line subprocess loaders are
   disabled automatically; anything else stops setup without writing files and
   prints step-by-step manual guidance (also when .zshrc is not writable).
@@ -209,7 +209,12 @@ func parseSetupArgs(rest []string, stderr io.Writer) (config.Options, error) {
 
 	pluginPath := fs.String("plugin", "", "explicit path to static Zsh widget script")
 	zshrcPath := fs.String("zshrc", "", "explicit path to target .zshrc")
-	addPath := fs.Bool("add-path", false, "export this executable's directory on PATH from .zshrc")
+	// Accepted and ignored: the 2.0.0 install.sh passes --add-path, and setup no
+	// longer writes PATH lines (installers place the binary on PATH instead).
+	fs.Bool("add-path", false, "deprecated no-op")
+	if err := fs.MarkHidden("add-path"); err != nil {
+		return config.Options{}, err
+	}
 	uninstall := fs.Bool("uninstall", false, "remove zshireki configuration from .zshrc")
 	dryRun := fs.Bool("dry-run", false, "preview changes without writing files")
 	bestEffort := fs.Bool("best-effort", false, "exit 0 when manual action is required")
@@ -241,7 +246,6 @@ func parseSetupArgs(rest []string, stderr io.Writer) (config.Options, error) {
 		Setup: &config.SetupOptions{
 			PluginPath: *pluginPath,
 			ZshrcPath:  *zshrcPath,
-			AddPath:    *addPath,
 			Uninstall:  *uninstall,
 			DryRun:     *dryRun,
 			BestEffort: *bestEffort,
@@ -260,19 +264,21 @@ func executeSetup(opts *config.SetupOptions, streams tty.IOStreams) int {
 		argv0 = os.Args[0]
 	}
 	res, err := setup.Run(&setup.Options{
-		HomeDir:        os.Getenv("HOME"),
-		Zdotdir:        os.Getenv("ZDOTDIR"),
-		XDGConfigHome:  os.Getenv("XDG_CONFIG_HOME"),
-		ZshCustom:      os.Getenv("ZSH_CUSTOM"),
-		PluginPath:     opts.PluginPath,
-		ZshrcPath:      opts.ZshrcPath,
-		ExecutablePath: setup.ResolveInvokedExecutable(argv0, pathEnv),
-		PathEnv:        pathEnv,
-		AddPath:        opts.AddPath,
-		Uninstall:      opts.Uninstall,
-		DryRun:         opts.DryRun,
-		BestEffort:     opts.BestEffort,
-		Quiet:          opts.Quiet,
+		HomeDir:          os.Getenv("HOME"),
+		Zdotdir:          os.Getenv("ZDOTDIR"),
+		XDGConfigHome:    os.Getenv("XDG_CONFIG_HOME"),
+		ZshCustom:        os.Getenv("ZSH_CUSTOM"),
+		XDGDataHome:      os.Getenv("XDG_DATA_HOME"),
+		AntigenDir:       os.Getenv("ADOTDIR"),
+		HomebrewPrefixes: setup.DefaultHomebrewPrefixes(),
+		PluginPath:       opts.PluginPath,
+		ZshrcPath:        opts.ZshrcPath,
+		ExecutablePath:   setup.ResolveInvokedExecutable(argv0, pathEnv),
+		PathEnv:          pathEnv,
+		Uninstall:        opts.Uninstall,
+		DryRun:           opts.DryRun,
+		BestEffort:       opts.BestEffort,
+		Quiet:            opts.Quiet,
 	})
 	if err != nil {
 		fmt.Fprintf(streams.Stderr, "zshireki setup: %v\n", err)
@@ -314,41 +320,51 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 		fmt.Fprintf(streams.Stdout, "%s%s in %s (sourced after %s loads)\n", prefix, res.Action, targetDesc, res.Manager)
 	}
 	if res.PathDir != "" {
-		fmt.Fprintf(streams.Stdout, "%sPATH includes %s\n", prefix, res.PathDir)
+		fmt.Fprintf(streams.Stdout, "%skept the PATH line for %s (2.0.0 installer layout)\n", prefix, res.PathDir)
 	}
 	if res.RemovedPluginEntry {
 		fmt.Fprintf(streams.Stdout, "%sremoved zshireki from plugins=(...) in %s\n", prefix, res.ResolvedTarget)
 	}
 	for _, dir := range res.Removed {
-		fmt.Fprintf(streams.Stdout, "%sremoved stale widget copy %s\n", prefix, dir)
+		fmt.Fprintf(streams.Stdout, "%sremoved leftover %s\n", prefix, dir)
 	}
 	for _, dir := range res.Kept {
-		fmt.Fprintf(streams.Stdout, "%skept %s (contains files not written by zshireki setup; remove it if unused)\n", prefix, dir)
+		fmt.Fprintf(streams.Stdout, "%skept %s (holds files setup did not create; remove it if unused)\n", prefix, dir)
 	}
-	legacyPackage := false
 	for _, ch := range res.LegacyChanges {
-		switch ch.Kind {
-		case setup.LegacyKindPluginEntry:
-			legacyPackage = true
-			fmt.Fprintf(streams.Stdout, "%sremoved legacy zsh-history-enquirer from plugins=(...) at %s:%d\n",
-				prefix, res.ResolvedTarget, ch.Line)
-		case setup.LegacyKindForkedLoader:
-			fmt.Fprintf(streams.Stdout, "%sreplaced subprocess loader %s:%d: %s\n",
-				prefix, res.ResolvedTarget, ch.Line, strings.TrimSpace(ch.Before))
-		default:
-			legacyPackage = true
-			fmt.Fprintf(streams.Stdout, "%sdisabled legacy line %s:%d: %s\n",
-				prefix, res.ResolvedTarget, ch.Line, strings.TrimSpace(ch.Before))
-		}
+		reportLegacyChange(streams, prefix, res.ResolvedTarget, ch)
 	}
-	if legacyPackage {
-		fmt.Fprintf(streams.Stdout, "%sif still installed, remove the legacy package: "+
-			"npm uninstall -g zsh-history-enquirer (or brew uninstall zsh-history-enquirer)\n", prefix)
+	if len(res.LegacyHints) > 0 {
+		fmt.Fprintf(streams.Stdout, "%szsh-history-enquirer leftovers found; clean them up with:\n", prefix)
+		for _, hint := range res.LegacyHints {
+			fmt.Fprintf(streams.Stdout, "    %s\n", hint)
+		}
 	}
 	if !opts.DryRun && (res.Action == setup.ActionInstalled || res.Action == setup.ActionUpdated || res.Action == setup.ActionRemoved) {
 		fmt.Fprintf(streams.Stdout, "%srestart your shell (exec zsh) to apply\n", prefix)
 	}
 	return config.ExitConfirm
+}
+
+func reportLegacyChange(streams tty.IOStreams, prefix, file string, ch setup.LegacyChange) {
+	where := fmt.Sprintf("%s:%d", file, ch.Line)
+	if ch.EndLine > ch.Line {
+		where = fmt.Sprintf("%s:%d-%d", file, ch.Line, ch.EndLine)
+	}
+	switch ch.Kind {
+	case setup.LegacyKindPluginEntry:
+		fmt.Fprintf(streams.Stdout, "%sremoved zsh-history-enquirer from plugins=(...) at %s\n", prefix, where)
+	case setup.LegacyKindForkedLoader:
+		fmt.Fprintf(streams.Stdout, "%sreplaced subprocess loader at %s: %s\n", prefix, where, strings.TrimSpace(ch.Before))
+	case setup.LegacyKindZinitEntry:
+		fmt.Fprintf(streams.Stdout, "%sremoved the zthxxx/zsh-history-enquirer entry and its ices from the zinit for statement at %s\n", prefix, where)
+	case setup.LegacyKindZinitStatement:
+		fmt.Fprintf(streams.Stdout, "%scommented out the zinit for statement at %s (it only loaded zsh-history-enquirer)\n", prefix, where)
+	case setup.LegacyKindHeredocLine:
+		fmt.Fprintf(streams.Stdout, "%sremoved zthxxx/zsh-history-enquirer from the antigen bundles heredoc at %s\n", prefix, where)
+	default:
+		fmt.Fprintf(streams.Stdout, "%sdisabled legacy line at %s: %s\n", prefix, where, strings.TrimSpace(ch.Before))
+	}
 }
 
 // Execute runs the zshireki CLI with the provided arguments and I/O streams,
