@@ -45,42 +45,63 @@ GoReleaser v2 (.goreleaser.yaml)
 ## Install Script (`install.sh`)
 
 The installer only downloads and places files; all `~/.zshrc` editing is
-delegated to the installed binary (`zshireki setup --add-path`), so the
-framework detection, legacy migration, and manual-guidance logic live in one
-tested Go implementation instead of being duplicated in shell.
+delegated to the installed binary (`zshireki setup`), so framework handling,
+legacy migration, and manual guidance live in one tested Go implementation.
+It installs into a directory that is already on `PATH` instead of adding one,
+so `~/.zshrc` never carries a `PATH` line.
 
 ```text
-curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- [--channel beta | --version X.Y.Z]
+curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh -s -- [--channel beta | --version X.Y.Z | --bin-dir DIR]
       │
+      ├──► emulate sh (when run by zsh)
       ├──► uname -s / -m (+ sysctl.proc_translated on macOS) -> <os>_<arch>
-      ├──► resolve version: --version | API releases?per_page=20 (beta)
+      ├──► bin dir: --bin-dir | first of ~/.local/bin, ~/bin, /usr/local/bin
+      │      (root: /usr/local/bin first) that is on normalized PATH and writable
+      │      none -> print PATH + rejection reasons, exit 1, nothing written
+      ├──► resolve version: --version | API releases?per_page=20 -> releases.atom (beta)
       │                     | API releases/latest -> /releases/latest redirect (stable)
-      ├──► download <asset>.tar.gz + checksums.txt (curl, else wget)
+      ├──► download <asset>.tar.gz + checksums.txt (curl, else wget; 3 attempts)
       ├──► verify SHA-256 (sha256sum | shasum -a 256 | openssl dgst)
-      ├──► probe <dir>/bin binary with --version, then atomic mv
-      │      <dir>/bin/zshireki, <dir>/plugin/zshireki.plugin.zsh
-      └──► <dir>/bin/zshireki setup --add-path   (exit 3 or setup error code passed through)
+      ├──► probe <bin-dir>/.zshireki.probe.$$ with --version, then atomic mv
+      │      <bin-dir>/zshireki, <prefix>/share/zshireki/zshireki.zsh
+      ├──► <bin-dir>/zshireki setup   (exit 3 or setup error code passed through)
+      └──► 2.0.0 layout: remove ~/.zshireki after setup succeeds, if installer-only
 ```
 
-- **Distribution without copies**: `site/vite.config.ts`
-  (`publishInstallScript`) emits the repository-root `install.sh` as
-  `dist/install` and `dist/install.sh` and serves the same routes in the dev
-  server; `verifyDistAssets` fails the build unless both routes are verbatim
-  copies. `site.yml` redeploys when `install.sh` changes.
+- **PATH normalization**: each entry has a leading `~` expanded, repeated and
+  trailing slashes collapsed, and the longest existing prefix resolved with
+  `cd -P` / `pwd -P` (so `/var/...` matches `/private/var/...` on macOS and a
+  not-yet-created `~/.local/bin` still matches); empty and relative entries
+  are ignored and duplicates dropped. Candidates are matched in normalized
+  form but installed under their original spelling, so output and `~/.zshrc`
+  keep `$HOME/...` paths.
+- **Widget location**: `<prefix>/share/zshireki/zshireki.zsh` mirrors the
+  Homebrew `pkgshare` layout, which `zshireki setup` already resolves from
+  `<bin-dir>/../share/zshireki/zshireki.zsh`; the candidate check also
+  requires that directory to be creatable, so a usable `bin` with a read-only
+  `share` is rejected before anything is written.
+- **Distribution**: the documented entry point is the repository raw URL
+  piped to `zsh`; GoReleaser attaches the same file to each release. The site
+  still publishes `dist/install` and `dist/install.sh`
+  (`publishInstallScript` in `site/vite.config.ts`, checked by
+  `verifyDistAssets`) for links from the 2.0.0 documentation.
 - **JSON without `jq`**: release JSON is split on `,{}` and scanned with `awk`
   for the first `tag_name` whose following `draft` is not `true`; escaped
   quotes inside release notes cannot match the unescaped key pattern.
 - **Whole-script parsing**: all logic runs inside `main "$@"` at the end of the
-  file, so a truncated `curl | sh` download never executes a partial script.
+  file, so a truncated `curl | zsh` download never executes a partial script.
 - **Lint**: `task lint:sh` (part of `task lint` and `ci:lint:guard`) runs
   `shellcheck -s sh install.sh`.
-- **Tests**: `e2e/s09_installer_test.go` runs the script with `sh` (Debian
-  `dash` + `curl`, Alpine BusyBox `ash` + `wget`) against an in-process
-  `httptest` release server that builds archives from the binary under test,
-  covering channel and version resolution, draft skipping, the redirect
-  fallback, checksum mismatch, `--no-setup`, full setup with a `PATH` that
-  excludes the install directory, idempotent upgrades, and exit-code `3`
-  propagation.
+- **Tests**: `e2e/s09_installer_test.go` runs the script with `zsh` against an
+  in-process `httptest` release server that builds archives from the binary
+  under test (Debian with `curl`, Alpine with BusyBox `wget`). It covers
+  channel and version resolution, draft skipping, the redirect and Atom
+  fallbacks, checksum mismatch, each bin-directory rule (`~/.local/bin`,
+  `~/bin` only, no usable directory, `--bin-dir` off `PATH`), the 2.0.0
+  layout migration, a login `zsh` finding the binary with no `PATH` line,
+  idempotent upgrades, and exit-code `3` propagation. `ci:e2e:run` runs the
+  suite as the image user, then runs `TestS09_InstallerRoot*` again as `root`
+  to check that root installs into `/usr/local/bin`.
 
 ## npm Multi-Platform Workspace (`npm-workspace/`)
 

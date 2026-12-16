@@ -33,42 +33,65 @@ shell startup, and forks the user's own `.zshrc` already has are left as they ar
 
 ### 1. Install Script (`install.sh`)
 
-- Single POSIX `sh` script at the repository root, portable to `dash`,
-  BusyBox `ash`, macOS `/bin/sh`, and `bash`; requires `curl` or `wget`,
-  `tar`, and one of `sha256sum` / `shasum` / `openssl`.
-- Published at `https://zshireki.zthxxx.me/install` (and `/install.sh`),
-  attached to every GitHub release as `install.sh`, and available from the
-  repository raw URL; all three serve the same file.
+- Run as `curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh` (or
+  `wget -qO- https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh`); arguments follow `| zsh -s -- <args>`. zshireki
+  requires Zsh, so the documented runner is `zsh`; the script is POSIX `sh`,
+  switches zsh to `emulate sh`, and also runs under `dash`, BusyBox `ash`,
+  macOS `/bin/sh`, and `bash`. It needs `curl` or `wget`, `tar`, and one of
+  `sha256sum` / `shasum` / `openssl`.
+- The same file is attached to every GitHub release as `install.sh`.
 - Detects `darwin` / `linux` and `amd64` / `arm64` from `uname`; an `x86_64`
   shell under Rosetta 2 on Apple Silicon installs the native `arm64` binary.
   Unsupported platforms fail with an explicit message.
+- Binary directory: `--bin-dir <dir>` / `ZSHIREKI_BIN_DIR` when given
+  (installed even when `<dir>` is not on `PATH`, with a warning); otherwise
+  the first candidate that is on `PATH` and writable by the current user:
+  - regular user: `~/.local/bin`, `~/bin`, `/usr/local/bin`;
+  - `root`: `/usr/local/bin`, `~/.local/bin`, `~/bin`.
+
+  `PATH` entries are normalized before matching (leading `~` expanded,
+  trailing `/` removed, symlinks resolved, duplicates and empty or relative
+  entries ignored). `~/.local/bin` may be created when it is on `PATH` but
+  missing; the other candidates must exist. Directories owned by other tools
+  (such as Homebrew's `/usr/local/bin` on Intel macOS, `~/.cargo/bin`,
+  `~/.bun/bin`) are never chosen, `sudo` is never invoked, and `PATH` is never
+  edited. When no candidate qualifies, the script prints the original `PATH`
+  one entry per line and the reason each candidate was rejected (not in
+  `PATH`, not writable, does not exist), suggests `--bin-dir`, writes
+  nothing, and exits `1` before downloading.
 - Release selection, highest precedence first:
   1. `--version <v>` / `ZSHIREKI_VERSION` (`2.0.0` or `v2.0.0`).
   2. `--channel beta` / `ZSHIREKI_CHANNEL=beta`: newest non-draft release,
-     including pre-releases.
+     including pre-releases, from the releases API, falling back to the
+     releases Atom feed when the API is rate limited.
   3. `--channel stable` (default): latest non-pre-release from the GitHub
      `releases/latest` API, falling back to the `/releases/latest` web
      redirect when the API is unavailable; if no stable release exists the
      script exits `1` and suggests `--channel beta`.
-- Downloads `zshireki_<version>_<os>_<arch>.tar.gz` and `checksums.txt`,
-  verifies SHA-256 before touching the install directory, and aborts on any
-  mismatch.
-- Installs to `--install-dir` / `ZSHIREKI_INSTALL` (default `~/.zshireki`):
-  `bin/zshireki` and `plugin/zshireki.plugin.zsh`, each replaced atomically,
-  so re-running the script upgrades in place. The binary is probed with
-  `--version` from the install directory before replacing the previous one.
-- Then runs `zshireki setup --add-path` (skipped by `--no-setup` /
+- Downloads `zshireki_<version>_<os>_<arch>.tar.gz` and `checksums.txt`
+  (whole-download retries), verifies SHA-256 before writing anything, and
+  aborts on any mismatch.
+- Installs `<bin-dir>/zshireki` and the widget at
+  `<prefix>/share/zshireki/zshireki.zsh` (`<prefix>` is the parent of
+  `<bin-dir>`, matching the Homebrew layout that `zshireki setup` discovers),
+  each replaced atomically, so re-running the script upgrades in place. The
+  binary is probed with `--version` from `<bin-dir>` before replacing the
+  previous one.
+- Then runs `zshireki setup` (skipped by `--no-setup` /
   `ZSHIREKI_NO_SETUP=1`). Exit codes: `0` installed and configured, `1`
   installation failed (nothing installed or replaced), `3` installed but
   `~/.zshrc` needs the manual edits printed by `zshireki setup`; any other
   non-zero code is passed through from a failed `zshireki setup` (for example
-  `2`, its usage or runtime error code) while the binary stays installed, and
-  the message suggests `--no-setup` or a newer version for releases that lack
-  `--add-path`.
-- Warns when another `zshireki` (Homebrew or npm) is already on `PATH` and
-  when `zsh` is missing; honors `GITHUB_TOKEN` for API requests and
-  `ZSHIREKI_REPO`, `ZSHIREKI_DOWNLOAD_BASE`, `ZSHIREKI_API_BASE` overrides
-  (used by E2E tests against a local release server).
+  `2`, its usage or runtime error code) while the binary stays installed.
+- Migrates the 2.0.0 installer layout: when `~/.zshireki/bin/zshireki`
+  exists and `zshireki setup` succeeds (which rewrites the managed block
+  without the old `PATH` line), `~/.zshireki` is removed if it contains only
+  `bin/zshireki` and `plugin/zshireki.plugin.zsh`; otherwise it is kept with a
+  warning.
+- Warns when another `zshireki` earlier on `PATH` (Homebrew or npm) shadows
+  the installed one and when `zsh` is missing; honors `GITHUB_TOKEN` for API
+  requests and `ZSHIREKI_REPO`, `ZSHIREKI_DOWNLOAD_BASE`, `ZSHIREKI_API_BASE`
+  overrides (used by E2E tests against a local release server).
 
 ### 2. Homebrew
 

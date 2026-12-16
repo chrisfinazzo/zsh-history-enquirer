@@ -148,39 +148,52 @@ Press `Enter` or `Tab` to insert the selected command onto your prompt without e
 ### Quick Install (macOS & Linux)
 
 ```bash
-curl -fsSL https://zshireki.zthxxx.me/install | sh
+curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh
 ```
 
-The script downloads the static binary for your platform (`darwin` / `linux`, `arm64` / `amd64`) from GitHub Releases, verifies its SHA-256 checksum, installs it to `~/.zshireki`, and runs `zshireki setup --add-path` to put it on your `PATH` and bind `Ctrl+R` in `~/.zshrc`. Run the same command again to upgrade.
+The script downloads the static binary for your platform (`darwin` / `linux`, `arm64` / `amd64`) from GitHub Releases, verifies its SHA-256 checksum, installs it into a writable directory that is already on your `PATH`, puts the widget next to it in `share/zshireki/zshireki.zsh`, and runs `zshireki setup` to bind `Ctrl+R` in `~/.zshrc`. It never edits `PATH` and never runs `sudo`. Run the same command again to upgrade.
 
-Choose a release channel or pin a version:
+The binary goes into the first directory that is on `PATH` and writable (`~/.local/bin` is created when it is on `PATH` but missing):
+
+| User | Order |
+| --- | --- |
+| Regular user | `~/.local/bin`, `~/bin`, `/usr/local/bin` |
+| `root` | `/usr/local/bin`, `~/.local/bin`, `~/bin` |
+
+Directories that belong to other tools, such as Homebrew's `bin` or `~/.cargo/bin`, are never used. If none of the candidates qualifies, the installer prints your `PATH` one entry per line with the reason each candidate was rejected, installs nothing, and exits with code `1`; add `~/.local/bin` to `PATH` in your shell config, or choose a directory with `--bin-dir`.
+
+Choose a release channel, pin a version, or pick the binary directory:
 
 ```bash
 # Latest release including pre-releases
-curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --channel beta
+curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh -s -- --channel beta
 
 # Exact version
-curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --version 2.0.0
+curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh -s -- --version 2.0.0
 
-# Custom location, without touching ~/.zshrc
-curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --install-dir ~/.local/zshireki --no-setup
+# Explicit binary directory, without touching ~/.zshrc
+curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh -s -- --bin-dir ~/.local/bin --no-setup
 ```
 
 | Flag | Environment variable | Default |
 | --- | --- | --- |
 | `--channel stable\|beta` | `ZSHIREKI_CHANNEL` | `stable` (latest non-pre-release) |
 | `--version <version>` | `ZSHIREKI_VERSION` | latest release of the channel |
-| `--install-dir <dir>` | `ZSHIREKI_INSTALL` | `~/.zshireki` |
+| `--bin-dir <dir>` | `ZSHIREKI_BIN_DIR` | first usable directory on `PATH` (see above); warns if `<dir>` is not on `PATH` |
 | `--no-setup` | `ZSHIREKI_NO_SETUP=1` | run `zshireki setup` |
 
-Without `curl`, use `wget -qO- https://zshireki.zthxxx.me/install | sh`. The same script is attached to every GitHub release as `install.sh`; set `GITHUB_TOKEN` if the GitHub API rate limit blocks version lookup. If `~/.zshrc` cannot be updated safely (for example a legacy `zsh-history-enquirer` entry or a read-only dotfile), the installer keeps the binary but leaves `~/.zshrc` untouched, prints the exact edits to make, and exits with code `3`; apply them and run `~/.zshireki/bin/zshireki setup --add-path`. Any other non-zero exit after the download means `zshireki setup` itself failed while the binary stayed installed; re-run with `--no-setup` to skip it.
+Without `curl`, use `wget -qO- https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh`. The same script is attached to every GitHub release as `install.sh`; set `GITHUB_TOKEN` if the GitHub API rate limit blocks version lookup.
+
+If `~/.zshrc` cannot be updated safely (for example a legacy `zsh-history-enquirer` entry or a read-only dotfile), the installer keeps the binary but leaves `~/.zshrc` untouched, prints the exact edits to make, and exits with code `3`; apply them and run `zshireki setup`. Any other non-zero exit after the download means `zshireki setup` itself failed while the binary stayed installed; re-run with `--no-setup` to skip it.
+
+Upgrading an install made by the 2.0.0 installer (`~/.zshireki`) works the same way: the binary moves to a directory on `PATH`, `zshireki setup` drops the old `PATH` line from `~/.zshrc`, and `~/.zshireki` is removed when it holds nothing but the files that installer created.
 
 ### Ask your AI Agent
 
 Paste this directly to Claude Code, Codex, Cursor, Antigravity, or any coding agent:
 
 ```text
-Read https://github.com/zthxxx/zshireki/blob/main/README.md and install the `zshireki` Zsh history search widget for me.
+Install the `zshireki` Zsh history search widget for me: run `curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh` and follow any manual steps it prints. Docs: https://github.com/zthxxx/zshireki/blob/main/README.md
 ```
 
 ### Homebrew (macOS & Linux)
@@ -233,14 +246,12 @@ zshireki setup
 
 ```zsh
 # >>> zshireki >>>
-[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
-[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+[[ -r "$HOME/.local/share/zshireki/zshireki.zsh" ]] && source "$HOME/.local/share/zshireki/zshireki.zsh"
 # <<< zshireki <<<
 ```
 
 - **One plain `source`, zero forks**: loading `zshireki` never starts a subprocess, so your prompt theme renders as fast as before. The block sources the installed widget file directly, which always matches the installed binary after upgrades.
 - **Placed after your framework**: with Oh My Zsh, Zinit, or Antigen, the block goes after the framework loads (by default at the end of `~/.zshrc`) so no other plugin re-binds `Ctrl+R`. It never uses `zinit snippet`, `antigen bundle`, or an Oh My Zsh `plugins=(...)` entry, because those keep stale copies of the widget and `zinit snippet` forks on first load.
-- **`PATH`**: when the `zshireki` binary lives outside your `PATH` (such as `~/.zshireki/bin` from the quick installer), the block also prepends its directory to `PATH` in `~/.zshrc`; `--add-path` forces this line. Homebrew and npm installs are already on `PATH` and get only the `source` line.
 - **Cleanup of earlier setups**: re-running removes what earlier `zshireki` betas added (`zinit snippet` or `antigen bundle` lines in the block, `zshireki` in `plugins=(...)`, and copied widget directories that contain nothing else).
 
 Preview changes with `zshireki setup --dry-run`, remove managed entries cleanly with `zshireki setup --uninstall`, or skip the npm post-install hook with `ZSHIREKI_NO_POSTINSTALL=1`.
@@ -250,9 +261,9 @@ Preview changes with `zshireki setup --dry-run`, remove managed entries cleanly 
 If you prefer managing `~/.zshrc` yourself, add one `source` line for the installed widget file near the **end** of `~/.zshrc`, after any plugin framework or `bindkey` setup so nothing overrides `Ctrl+R`:
 
 ```zsh
-# Quick installer (default ~/.zshireki)
-[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
-source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+# Quick installer (binary in ~/.local/bin: widget in ~/.local/share/zshireki;
+# for ~/bin or /usr/local/bin use ~/share/zshireki or /usr/local/share/zshireki)
+source "$HOME/.local/share/zshireki/zshireki.zsh"
 
 # Homebrew (Apple Silicon: /opt/homebrew, Intel macOS: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
 source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
@@ -424,7 +435,7 @@ The old package's uninstall hook runs `perl -i` over `~/.zshrc`. It deletes ever
 
 ```bash
 npm uninstall -g --ignore-scripts zsh-history-enquirer
-curl -fsSL https://zshireki.zthxxx.me/install | sh
+curl -fsSL https://github.com/zthxxx/zshireki/raw/refs/heads/main/install.sh | zsh
 # Remove the Oh My Zsh plugin link the old package created
 rm -rf "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-history-enquirer"
 ```
