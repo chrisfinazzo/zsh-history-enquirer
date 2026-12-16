@@ -310,6 +310,8 @@ source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
 bindkey '^X^R' _zshireki_widget
 ```
 
+With the default `Ctrl+R`, the widget also takes over the stock widget names `history-incremental-search-backward` and `history-incremental-pattern-search-backward`. Plugins that load after `~/.zshrc` (Zinit turbo mode loading Oh My Zsh's `lib/key-bindings.zsh`, for example) often run `bindkey '^r' history-incremental-search-backward`; that keeps opening zshireki instead of silently switching back to the built-in search. Binding `Ctrl+R` to any other widget (such as fzf's) still wins, and with a custom `ZSHIREKI_KEYBIND` or `none` the stock names stay untouched. When the `zshireki` binary is missing, `Ctrl+R` falls back to the built-in search, and pressing `Ctrl+R` again still steps to older matches.
+
 ### Keybindings
 
 | Keys | Action |

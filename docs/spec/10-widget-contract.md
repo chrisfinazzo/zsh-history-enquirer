@@ -312,6 +312,15 @@ register it with `zle -N _zshireki_widget`, and satisfy all invariants below:
    strings). When `ZSHIREKI_KEYBIND` is explicitly `''` or `'none'`, register
    `zle -N _zshireki_widget` without calling `bindkey`. Wrap registration in an
    anonymous `() { emulate -L zsh; ... }` function so zero locals leak.
+   With the default `^R` (or `^r`), also run
+   `zle -N history-incremental-search-backward _zshireki_widget` and the same
+   for `history-incremental-pattern-search-backward`: deferred loaders such as
+   zinit turbo source Oh My Zsh `lib/key-bindings.zsh` after `.zshrc` and run
+   `bindkey '^r' history-incremental-search-backward`, which must keep opening
+   zshireki. A user binding `^R` to another widget is never overridden, a
+   custom `ZSHIREKI_KEYBIND` or `none` leaves the stock names alone, and
+   builtins only (no fork) are used. The dot-prefixed builtins remain the
+   fallback target, so repeated `^R` inside the fallback search still cycles.
 2. **Graceful missing-binary fallback**: if `zshireki` is not found in `PATH`
    at invocation time (`(( $+commands[zshireki] ))` is false), delegate to
    `zle .history-incremental-search-backward`.

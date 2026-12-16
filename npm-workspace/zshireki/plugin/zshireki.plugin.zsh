@@ -3,6 +3,8 @@
 # Optional configuration before sourcing:
 #   ZSHIREKI_KEYBIND='^[r'          # Custom keybinding (default: '^R'; '' or 'none' disables auto-bind)
 #   ZSHIREKI_KEYMAPS=(emacs viins)  # Keymaps to bind (default: emacs viins vicmd; array or space-separated string)
+# With the default '^R', the stock history-incremental-(pattern-)search-backward
+# widget names also open zshireki, so later rebinds of ^R to them keep working.
 _zshireki_widget() {
   local last_rc=$?
   local has_prompt_subst=0
@@ -73,4 +75,12 @@ _zshireki_widget() {
   for km in "${target_keymaps[@]}"; do
     [[ -n $km ]] && bindkey -M "$km" -- "$keybind" _zshireki_widget
   done
+
+  # Deferred loaders (zinit turbo, Oh My Zsh lib/key-bindings.zsh) run after
+  # .zshrc and rebind ^R to the stock search by name, so the stock names point
+  # at zshireki too. The dot-prefixed builtins stay reachable for the fallback.
+  if [[ $keybind == '^'[Rr] ]]; then
+    zle -N history-incremental-search-backward _zshireki_widget
+    zle -N history-incremental-pattern-search-backward _zshireki_widget
+  fi
 }
