@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,13 @@ const (
 	legacyPluginFile     = "zsh-history-enquirer.plugin.zsh"
 	legacyBrewWidget     = "history_enquire"
 	legacyDisabledPrefix = "# [zshireki setup] disabled legacy: "
+	forkedLoaderPrefix   = "# [zshireki setup] replaced forked loader: "
+)
+
+// forkedLoaderRe matches single-line loaders that fork `zshireki init zsh` at
+// shell startup; setup replaces them with a plain `source` of the widget file.
+var forkedLoaderRe = regexp.MustCompile(
+	`^(eval\s+"?(\$\(|` + "`" + `)\S*zshireki\s+init\s+zsh(\)|` + "`" + `)"?|(source|\.)\s+<\(\S*zshireki\s+init\s+zsh\))$`,
 )
 
 // Legacy change kinds reported in LegacyChange.Kind.
@@ -20,6 +28,9 @@ const (
 	LegacyKindPluginEntry = "omz-plugins-entry"
 	// LegacyKindCommentedOut marks a single-command legacy line disabled by commenting it out.
 	LegacyKindCommentedOut = "commented-out"
+	// LegacyKindForkedLoader marks a `zshireki init zsh` subprocess loader
+	// replaced by the managed `source` block.
+	LegacyKindForkedLoader = "forked-loader"
 )
 
 // LegacyChange describes one automatic edit applied to legacy
@@ -34,9 +45,10 @@ type LegacyChange struct {
 // legacyRef is a legacy reference that cannot be edited safely.
 type legacyRef struct {
 	hint      string
-	line      int // 1-based
-	stmtStart int // 1-based first line of the enclosing statement
-	stmtEnd   int // 1-based last line of the enclosing statement
+	forked    bool // a `zshireki init zsh` subprocess loader rather than zsh-history-enquirer
+	line      int  // 1-based
+	stmtStart int  // 1-based first line of the enclosing statement
+	stmtEnd   int  // 1-based last line of the enclosing statement
 }
 
 type legacyPlan struct {
@@ -97,7 +109,20 @@ func planLegacyMigration(content string) legacyPlan {
 		}
 		endsCont := strings.HasSuffix(code, `\`)
 
-		if !inBlock && !inDecl && code != "" && containsLegacyRef(code) {
+		if !inBlock && !inDecl && code != "" && containsForkedLoader(code) {
+			if !continued && !endsCont && depth == 0 && forkedLoaderRe.MatchString(code) {
+				after := forkedLoaderPrefix + ln.text
+				replaced[i] = after
+				plan.changes = append(plan.changes, LegacyChange{
+					Kind:   LegacyKindForkedLoader,
+					Line:   i + 1,
+					Before: ln.text,
+					After:  after,
+				})
+			} else {
+				plan.unsafe = append(plan.unsafe, legacyRef{line: i + 1, stmtStart: stmtStart + 1, forked: true})
+			}
+		} else if !inBlock && !inDecl && code != "" && containsLegacyRef(code) {
 			// A preceding `zinit ice` applies to the next zinit command, so
 			// disabling this line would silently re-target those ices.
 			pendingIce := strings.HasPrefix(code, "zinit ") && strings.HasPrefix(prevCode, "zinit ice")
@@ -174,6 +199,12 @@ func planLegacyMigration(content string) legacyPlan {
 	return plan
 }
 
+func containsForkedLoader(code string) bool {
+	return strings.Contains(code, "zshireki init") ||
+		strings.Contains(code, "zshireki\tinit") ||
+		strings.Contains(code, "zshireki  init")
+}
+
 func containsLegacyRef(code string) bool {
 	if strings.Contains(code, legacyName) {
 		return true
@@ -218,7 +249,7 @@ func isSafeLegacyCommand(code string) bool {
 	switch fields[0] {
 	case antigenCommand:
 		return len(fields) == 3 && fields[1] == "bundle" && unquote(fields[2]) == legacyRepo
-	case "zinit":
+	case zinitCommand:
 		return len(fields) == 3 && (fields[1] == "light" || fields[1] == "load") && unquote(fields[2]) == legacyRepo
 	case "zplug":
 		return len(fields) == 2 && unquote(fields[1]) == legacyRepo
@@ -347,6 +378,10 @@ func statementEnd(lines []lineSpan, from int) int {
 // legacy reference, with special handling for zinit `for` blocks where ice
 // lines directly above a plugin ID belong to that plugin.
 func legacyEditHint(lines []lineSpan, ref legacyRef) string {
+	if ref.forked {
+		return lineRangeText(ref.stmtStart, ref.stmtEnd) + ": replace this `zshireki init zsh` subprocess loader with the managed " +
+			"block below; .zshrc must load zshireki with a plain `source` and no subprocess."
+	}
 	header := strings.Fields(strings.TrimSpace(stripInlineComment(lines[ref.stmtStart-1].text)))
 	isZinitFor := slices.Contains(header, "zinit") && slices.Contains(header, "for")
 	if ref.line >= 2 && ref.stmtStart == ref.line {

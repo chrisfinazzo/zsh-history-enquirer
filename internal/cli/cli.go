@@ -28,8 +28,8 @@ Usage:
   zshireki setup [flags]
 
 Commands:
-  init zsh    Print Zsh ZLE widget initialization script
-  setup       Configure ~/.zshrc (symlink-safe, idempotent; Oh My Zsh, Zinit, Antigen, or direct)
+  init zsh    Print the Zsh widget script (for packagers; never eval it in .zshrc)
+  setup       Configure ~/.zshrc to source the installed widget file (symlink-safe, idempotent)
 
 Flags:
   -f, --history-file <path>   Path to Zsh history file (default $HISTFILE or ~/.zsh_history)
@@ -50,9 +50,11 @@ Setup Flags (zshireki setup):
       --quiet                 Suppress informational output
 
 Setup Behavior:
-  Legacy zsh-history-enquirer entries are disabled automatically when they are
-  single commands; anything else stops setup without writing files and prints
-  step-by-step manual guidance (also when .zshrc is not writable).
+  Writes one managed block that sources the installed widget file (no
+  subprocess at shell startup), placed after Oh My Zsh / Zinit / Antigen load.
+  Legacy zsh-history-enquirer entries and single-line subprocess loaders are
+  disabled automatically; anything else stops setup without writing files and
+  prints step-by-step manual guidance (also when .zshrc is not writable).
 
 Setup Exit Codes:
   0  configured, already configured, removed, or nothing to remove
@@ -305,25 +307,41 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 	if res.WasSymlink {
 		targetDesc = fmt.Sprintf("%s -> %s", res.ZshrcPath, res.ResolvedTarget)
 	}
-	if res.Manager != "" {
-		fmt.Fprintf(streams.Stdout, "%s%s (%s) in %s\n", prefix, res.Action, res.Manager, targetDesc)
-	} else {
+	switch res.Manager {
+	case "", setup.ManagerDirect:
 		fmt.Fprintf(streams.Stdout, "%s%s in %s\n", prefix, res.Action, targetDesc)
+	default:
+		fmt.Fprintf(streams.Stdout, "%s%s in %s (sourced after %s loads)\n", prefix, res.Action, targetDesc, res.Manager)
 	}
 	if res.PathDir != "" {
 		fmt.Fprintf(streams.Stdout, "%sPATH includes %s\n", prefix, res.PathDir)
 	}
+	if res.RemovedPluginEntry {
+		fmt.Fprintf(streams.Stdout, "%sremoved zshireki from plugins=(...) in %s\n", prefix, res.ResolvedTarget)
+	}
+	for _, dir := range res.Removed {
+		fmt.Fprintf(streams.Stdout, "%sremoved stale widget copy %s\n", prefix, dir)
+	}
+	for _, dir := range res.Kept {
+		fmt.Fprintf(streams.Stdout, "%skept %s (contains files not written by zshireki setup; remove it if unused)\n", prefix, dir)
+	}
+	legacyPackage := false
 	for _, ch := range res.LegacyChanges {
 		switch ch.Kind {
 		case setup.LegacyKindPluginEntry:
+			legacyPackage = true
 			fmt.Fprintf(streams.Stdout, "%sremoved legacy zsh-history-enquirer from plugins=(...) at %s:%d\n",
 				prefix, res.ResolvedTarget, ch.Line)
+		case setup.LegacyKindForkedLoader:
+			fmt.Fprintf(streams.Stdout, "%sreplaced subprocess loader %s:%d: %s\n",
+				prefix, res.ResolvedTarget, ch.Line, strings.TrimSpace(ch.Before))
 		default:
+			legacyPackage = true
 			fmt.Fprintf(streams.Stdout, "%sdisabled legacy line %s:%d: %s\n",
 				prefix, res.ResolvedTarget, ch.Line, strings.TrimSpace(ch.Before))
 		}
 	}
-	if len(res.LegacyChanges) > 0 {
+	if legacyPackage {
 		fmt.Fprintf(streams.Stdout, "%sif still installed, remove the legacy package: "+
 			"npm uninstall -g zsh-history-enquirer (or brew uninstall zsh-history-enquirer)\n", prefix)
 	}

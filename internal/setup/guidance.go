@@ -18,25 +18,41 @@ const (
 // guidanceInput carries everything needed to tell a user or agent how to
 // finish configuration by hand when setup refuses to edit files.
 type guidanceInput struct {
-	cause      error
-	zshrcPath  string
-	resolved   string
-	block      string
-	initScript string
-	lines      []lineSpan
-	refs       []legacyRef
-	reason     manualReason
-	wasSymlink bool
-	uninstall  bool
+	cause         error
+	zshrcPath     string
+	resolved      string
+	block         string
+	missingWidget string
+	lines         []lineSpan
+	refs          []legacyRef
+	reason        manualReason
+	wasSymlink    bool
+	uninstall     bool
 }
 
 func renderGuidance(in *guidanceInput) string {
 	var b strings.Builder
 	b.WriteString("zshireki setup: manual action required; no files were changed.\n\n")
 
+	hasLegacy, hasForked := false, false
+	for _, ref := range in.refs {
+		if ref.forked {
+			hasForked = true
+		} else {
+			hasLegacy = true
+		}
+	}
+
 	switch in.reason {
 	case reasonLegacy:
-		b.WriteString("Reason: legacy zsh-history-enquirer configuration was found that cannot be edited safely.\n")
+		var what []string
+		if hasLegacy {
+			what = append(what, "legacy zsh-history-enquirer configuration")
+		}
+		if hasForked {
+			what = append(what, "a `zshireki init zsh` subprocess loader")
+		}
+		fmt.Fprintf(&b, "Reason: %s was found that cannot be edited safely.\n", strings.Join(what, " and "))
 	case reasonNotWritable:
 		fmt.Fprintf(&b, "Reason: cannot write the Zsh configuration (%v).\n", in.cause)
 	}
@@ -47,7 +63,7 @@ func renderGuidance(in *guidanceInput) string {
 	fmt.Fprintf(&b, "File: %s\n", fileDesc)
 
 	if in.reason == reasonLegacy {
-		b.WriteString("\nLegacy references to edit by hand:\n")
+		b.WriteString("\nReferences to edit by hand:\n")
 		writeLegacyRefs(&b, in)
 	}
 
@@ -70,9 +86,11 @@ func renderGuidance(in *guidanceInput) string {
 	switch in.reason {
 	case reasonLegacy:
 		next("Apply the edits above.")
-		next("Remove the legacy package if it is still installed:\n" +
-			"       npm uninstall -g zsh-history-enquirer\n" +
-			"       brew uninstall zsh-history-enquirer")
+		if hasLegacy {
+			next("Remove the legacy package if it is still installed:\n" +
+				"       npm uninstall -g zsh-history-enquirer\n" +
+				"       brew uninstall zsh-history-enquirer")
+		}
 		next("Re-run: zshireki setup")
 	case reasonNotWritable:
 		next("Make %s writable and re-run: zshireki setup", in.resolved)
@@ -85,12 +103,11 @@ func renderGuidance(in *guidanceInput) string {
 		}
 		manual += ":"
 		next("%s", manual)
-		if in.initScript != "" {
-			fmt.Fprintf(&b, "       zshireki init zsh > %s\n", quoteZshPath(in.initScript, ""))
-			b.WriteString("     then add this block to the end of your .zshrc:\n\n")
-		} else {
-			b.WriteString("     add this block to the end of your .zshrc:\n\n")
+		if in.missingWidget != "" {
+			fmt.Fprintf(&b, "     (the widget file %s does not exist yet; `zshireki setup` writes it\n", in.missingWidget)
+			b.WriteString("     once that location is writable)\n")
 		}
+		b.WriteString("     add this block to the end of your .zshrc (it only sources a file; no subprocess):\n\n")
 		for line := range strings.SplitSeq(in.block, "\n") {
 			b.WriteString("       ")
 			b.WriteString(line)

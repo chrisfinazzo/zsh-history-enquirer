@@ -167,34 +167,6 @@ func TestPathInjectionRules(t *testing.T) {
 		}
 		assertFileContent(t, zshrc, "export EDITOR=vim\n")
 	})
-
-	t.Run("oh-my-zsh keeps plugins entry and adds a PATH-only block idempotently", func(t *testing.T) {
-		t.Parallel()
-		home := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(home, ".oh-my-zsh", "custom"), 0o755); err != nil {
-			t.Fatalf("mkdir omz: %v", err)
-		}
-		execPath, _ := installerLayout(t, filepath.Join(home, ".zshireki"))
-		zshrc := filepath.Join(home, ".zshrc")
-		mustWriteFile(t, zshrc, "export ZSH=\"$HOME/.oh-my-zsh\"\nplugins=(git)\nsource $ZSH/oh-my-zsh.sh\n", 0o644)
-
-		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath, AddPath: true})
-		if res.Manager != ManagerOhMyZsh || res.Action != ActionInstalled {
-			t.Fatalf("got Manager=%q Action=%q", res.Manager, res.Action)
-		}
-		got := readString(t, zshrc)
-		want := "export ZSH=\"$HOME/.oh-my-zsh\"\nplugins=(git zshireki)\nsource $ZSH/oh-my-zsh.sh\n\n" +
-			markerStart + "\n" + homePathLine + "\n" + markerEnd + "\n"
-		if got != want {
-			t.Fatalf(".zshrc mismatch:\n--- want\n%s\n--- got\n%s", want, got)
-		}
-
-		res = mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: systemPath, AddPath: true})
-		if res.Action != ActionAlreadyConfigured {
-			t.Fatalf("rerun Action = %q, want already-configured", res.Action)
-		}
-		assertFileContent(t, zshrc, want)
-	})
 }
 
 // homebrewPrefix builds a Homebrew-like prefix:
@@ -323,16 +295,13 @@ func TestLegacyAutoMigration(t *testing.T) {
 		})
 	}
 
-	t.Run("oh-my-zsh plugin token is swapped for zshireki", func(t *testing.T) {
+	t.Run("oh-my-zsh legacy plugins entry is dropped and the source block appended", func(t *testing.T) {
 		t.Parallel()
 		for name, decl := range map[string][2]string{
-			"single line": {"plugins=(git zsh-history-enquirer docker)\n", "plugins=(git docker zshireki)\n"},
-			"multi line":  {"plugins=(\n  zsh-history-enquirer\n  git\n)\n", "plugins=(\n  git\n  zshireki\n)\n"},
+			"single line": {"plugins=(git zsh-history-enquirer docker)\n", "plugins=(git docker)\n"},
+			"multi line":  {"plugins=(\n  zsh-history-enquirer\n  git\n)\n", "plugins=(\n  git\n)\n"},
 		} {
 			home := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(home, ".oh-my-zsh", "custom"), 0o755); err != nil {
-				t.Fatalf("mkdir omz: %v", err)
-			}
 			pluginPath := createTestPlugin(t, t.TempDir(), pluginFileName)
 			zshrc := filepath.Join(home, ".zshrc")
 			mustWriteFile(t, zshrc, decl[0]+"source $ZSH/oh-my-zsh.sh\n", 0o644)
@@ -341,7 +310,7 @@ func TestLegacyAutoMigration(t *testing.T) {
 			if res.Manager != ManagerOhMyZsh || len(res.LegacyChanges) != 1 || res.LegacyChanges[0].Kind != LegacyKindPluginEntry {
 				t.Fatalf("%s: Manager=%q LegacyChanges=%+v", name, res.Manager, res.LegacyChanges)
 			}
-			assertFileContent(t, zshrc, decl[1]+"source $ZSH/oh-my-zsh.sh\n")
+			assertFileContent(t, zshrc, decl[1]+"source $ZSH/oh-my-zsh.sh\n\n"+formatManagedBlock(sourceLine(pluginPath, home))+"\n")
 		}
 	})
 

@@ -2,7 +2,6 @@ package setup
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -12,6 +11,7 @@ const (
 	markerEnd   = "# <<< zshireki <<<"
 
 	antigenCommand   = "antigen"
+	zinitCommand     = "zinit"
 	pluginFileName   = "zshireki.plugin.zsh"
 	pluginToken      = "zshireki"
 	standaloneScript = "zshireki.zsh"
@@ -125,8 +125,10 @@ func findManagedBlock(content string) managedBlockSpan {
 	return managedBlockSpan{}
 }
 
-// hasUnmanagedReference reports whether content contains a non-comment
-// reference to zshireki outside any managed block.
+// hasUnmanagedReference reports whether content statically sources the
+// zshireki widget outside the managed block (a user-owned activation).
+// `zshireki init zsh` subprocess loaders are migrated by the legacy plan and
+// a plugins=(... zshireki) entry is a setup v2 leftover, so neither counts.
 func hasUnmanagedReference(content string) bool {
 	block := findManagedBlock(content)
 	for _, ln := range splitLineSpans(content) {
@@ -137,57 +139,11 @@ func hasUnmanagedReference(content string) bool {
 		if code == "" {
 			continue
 		}
-		if strings.Contains(code, pluginFileName) ||
-			strings.Contains(code, standaloneScript) ||
-			strings.Contains(code, "zshireki init zsh") {
-			return true
-		}
-	}
-
-	if decl := findPluginsDecl(content); decl.found {
-		if pluginsContainsToken(content[decl.openParenIdx+1:decl.closeParenIdx], pluginToken) {
+		if strings.Contains(code, pluginFileName) || strings.Contains(code, standaloneScript) {
 			return true
 		}
 	}
 	return false
-}
-
-// detectManager selects the appropriate Zsh framework manager for content in
-// strict priority order: Oh My Zsh -> Zinit -> Antigen -> Direct.
-func detectManager(content, homeDir, zshCustom string) (manager Manager, omzCustom string) {
-	if hasOhMyZshRef(content) {
-		if omzCustom, ok := resolveOMZCustomDir(homeDir, zshCustom); ok {
-			if decl := findPluginsDecl(content); decl.found {
-				return ManagerOhMyZsh, omzCustom
-			}
-		}
-		// OMZ detected without a parseable plugins=(...) or existing OMZ directory:
-		// fall back cleanly to direct source.
-		return ManagerDirect, ""
-	}
-	if hasZinitRef(content) {
-		return ManagerZinit, ""
-	}
-	if hasAntigenCommand(content) && findAntigenApplyLine(content) >= 0 {
-		return ManagerAntigen, ""
-	}
-	return ManagerDirect, ""
-}
-
-func resolveOMZCustomDir(homeDir, zshCustom string) (string, bool) {
-	if zshCustom != "" && isDir(zshCustom) {
-		return zshCustom, true
-	}
-	if homeDir != "" {
-		omzRoot := filepath.Join(homeDir, ".oh-my-zsh")
-		if isDir(omzRoot) {
-			if zshCustom != "" {
-				return zshCustom, true
-			}
-			return filepath.Join(omzRoot, "custom"), true
-		}
-	}
-	return "", false
 }
 
 func hasOhMyZshRef(content string) bool {
@@ -215,7 +171,7 @@ func hasZinitRef(content string) bool {
 		}
 		fields := strings.Fields(code)
 		for i := range len(fields) - 1 {
-			if fields[i] == "zinit" && slices.Contains(zinitSubcmds, fields[i+1]) {
+			if fields[i] == zinitCommand && slices.Contains(zinitSubcmds, fields[i+1]) {
 				return true
 			}
 		}
@@ -235,22 +191,6 @@ func hasAntigenCommand(content string) bool {
 		}
 	}
 	return false
-}
-
-// findAntigenApplyLine returns the byte offset of the start of the first
-// non-comment `antigen apply` line, or -1 if absent.
-func findAntigenApplyLine(content string) int {
-	for _, ln := range splitLineSpans(content) {
-		code := strings.TrimSpace(stripInlineComment(ln.text))
-		if code == "" {
-			continue
-		}
-		fields := strings.Fields(code)
-		if len(fields) >= 2 && fields[0] == antigenCommand && fields[1] == "apply" {
-			return ln.start
-		}
-	}
-	return -1
 }
 
 // findPluginsDecl locates a simple top-level `plugins=(...)` declaration (single-
@@ -341,66 +281,6 @@ func pluginsContainsToken(inner, token string) bool {
 		}
 	}
 	return false
-}
-
-// insertOMZPlugin inserts token into the parsed plugins=(...) declaration while
-// preserving existing single-line or multi-line formatting and indentation.
-func insertOMZPlugin(content string, decl pluginsDecl, token string) string {
-	inner := content[decl.openParenIdx+1 : decl.closeParenIdx]
-	if pluginsContainsToken(inner, token) {
-		return content
-	}
-
-	if !decl.multiline {
-		return insertOMZPluginSingleLine(content, decl, token)
-	}
-	return insertOMZPluginMultiLine(content, decl, token)
-}
-
-func insertOMZPluginSingleLine(content string, decl pluginsDecl, token string) string {
-	inner := content[decl.openParenIdx+1 : decl.closeParenIdx]
-	trimmedRight := strings.TrimRight(inner, " \t")
-	trailingWS := inner[len(trimmedRight):]
-
-	var updatedInner string
-	if strings.TrimSpace(trimmedRight) == "" {
-		updatedInner = token
-	} else {
-		updatedInner = trimmedRight + " " + token + trailingWS
-	}
-	return content[:decl.openParenIdx+1] + updatedInner + content[decl.closeParenIdx:]
-}
-
-func insertOMZPluginMultiLine(content string, decl pluginsDecl, token string) string {
-	inner := content[decl.openParenIdx+1 : decl.closeParenIdx]
-	indent := detectPluginsIndent(inner)
-
-	// Locate the start of the line containing the closing ')'.
-	lineStart := strings.LastIndexByte(content[:decl.closeParenIdx], '\n') + 1
-	beforeCloseOnLine := content[lineStart:decl.closeParenIdx]
-
-	if strings.TrimSpace(beforeCloseOnLine) == "" {
-		return content[:lineStart] + indent + token + "\n" + content[lineStart:]
-	}
-	// Closing ')' sits on the same line as the last plugin entry (e.g. `  docker)`).
-	trimmedBefore := strings.TrimRight(beforeCloseOnLine, " \t")
-	trailingWS := beforeCloseOnLine[len(trimmedBefore):]
-	return content[:lineStart] + trimmedBefore + " " + token + trailingWS + content[decl.closeParenIdx:]
-}
-
-func detectPluginsIndent(inner string) string {
-	indent := "  "
-	for rawLine := range strings.SplitSeq(inner, "\n") {
-		code := stripInlineComment(rawLine)
-		if strings.TrimSpace(code) == "" {
-			continue
-		}
-		trimmed := strings.TrimLeft(rawLine, " \t")
-		if len(rawLine) > len(trimmed) {
-			indent = rawLine[:len(rawLine)-len(trimmed)]
-		}
-	}
-	return indent
 }
 
 // removeOMZPlugin removes token from a parseable plugins=(...) declaration if

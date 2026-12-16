@@ -319,256 +319,6 @@ func assertSymlinkIntact(t *testing.T, linkPath, wantTarget string) {
 	}
 }
 
-func TestRunOhMyZsh(t *testing.T) {
-	t.Parallel()
-
-	t.Run("single-line plugins=(git docker) install idempotent and uninstall", func(t *testing.T) {
-		t.Parallel()
-		home := t.TempDir()
-		pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.plugin.zsh")
-		if err := os.MkdirAll(filepath.Join(home, ".oh-my-zsh", "custom"), 0o755); err != nil {
-			t.Fatalf("mkdir omz: %v", err)
-		}
-		zshrc := filepath.Join(home, ".zshrc")
-		initial := "export ZSH=\"$HOME/.oh-my-zsh\"\nplugins=(git docker)\nsource $ZSH/oh-my-zsh.sh\n"
-		if err := os.WriteFile(zshrc, []byte(initial), 0o644); err != nil {
-			t.Fatalf("write .zshrc: %v", err)
-		}
-
-		res, err := Run(&Options{HomeDir: home, PluginPath: pluginPath})
-		if err != nil {
-			t.Fatalf("Run error = %v", err)
-		}
-		if res.Action != ActionInstalled || res.Manager != ManagerOhMyZsh {
-			t.Fatalf("got Action=%q Manager=%q", res.Action, res.Manager)
-		}
-
-		installedPlugin := filepath.Join(home, ".oh-my-zsh", "custom", "plugins", "zshireki", "zshireki.plugin.zsh")
-		if res.PluginPath != installedPlugin {
-			t.Fatalf("PluginPath = %q, want %q", res.PluginPath, installedPlugin)
-		}
-		if _, statErr := os.Stat(installedPlugin); statErr != nil {
-			t.Fatalf("OMZ plugin file missing: %v", statErr)
-		}
-
-		gotBytes, err := os.ReadFile(zshrc)
-		if err != nil {
-			t.Fatalf("read .zshrc: %v", err)
-		}
-		want := "export ZSH=\"$HOME/.oh-my-zsh\"\nplugins=(git docker zshireki)\nsource $ZSH/oh-my-zsh.sh\n"
-		if string(gotBytes) != want {
-			t.Fatalf("single-line OMZ .zshrc =\n%s\nwant:\n%s", string(gotBytes), want)
-		}
-
-		// Idempotent second run.
-		res2, err := Run(&Options{HomeDir: home, PluginPath: pluginPath})
-		if err != nil {
-			t.Fatalf("second Run error = %v", err)
-		}
-		if res2.Action != ActionAlreadyConfigured {
-			t.Fatalf("second Run Action = %q, want %q", res2.Action, ActionAlreadyConfigured)
-		}
-
-		// Uninstall removes zshireki cleanly from plugins=(...).
-		resUn, err := Run(&Options{HomeDir: home, Uninstall: true})
-		if err != nil {
-			t.Fatalf("uninstall error = %v", err)
-		}
-		if resUn.Action != ActionRemoved {
-			t.Fatalf("uninstall Action = %q, want %q", resUn.Action, ActionRemoved)
-		}
-		afterUn, err := os.ReadFile(zshrc)
-		if err != nil {
-			t.Fatalf("read .zshrc after uninstall: %v", err)
-		}
-		if string(afterUn) != initial {
-			t.Fatalf("after OMZ uninstall =\n%q\nwant:\n%q", string(afterUn), initial)
-		}
-	})
-
-	t.Run("multi-line plugins=(...) preserves indentation and removes cleanly", func(t *testing.T) {
-		t.Parallel()
-		home := t.TempDir()
-		customDir := filepath.Join(home, "my-omz-custom")
-		if err := os.MkdirAll(customDir, 0o755); err != nil {
-			t.Fatalf("mkdir custom: %v", err)
-		}
-		pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.plugin.zsh")
-
-		zshrc := filepath.Join(home, ".zshrc")
-		initial := "export ZSH=\"$HOME/.oh-my-zsh\"\nplugins=(\n  git\n  docker\n)\nsource $ZSH/oh-my-zsh.sh\n"
-		if err := os.WriteFile(zshrc, []byte(initial), 0o644); err != nil {
-			t.Fatalf("write .zshrc: %v", err)
-		}
-
-		res, err := Run(&Options{HomeDir: home, ZshCustom: customDir, PluginPath: pluginPath})
-		if err != nil {
-			t.Fatalf("Run error = %v", err)
-		}
-		if res.Action != ActionInstalled || res.Manager != ManagerOhMyZsh {
-			t.Fatalf("got Action=%q Manager=%q", res.Action, res.Manager)
-		}
-
-		gotBytes, err := os.ReadFile(zshrc)
-		if err != nil {
-			t.Fatalf("read .zshrc: %v", err)
-		}
-		want := "export ZSH=\"$HOME/.oh-my-zsh\"\nplugins=(\n  git\n  docker\n  zshireki\n)\nsource $ZSH/oh-my-zsh.sh\n"
-		if string(gotBytes) != want {
-			t.Fatalf("multi-line OMZ .zshrc =\n%q\nwant:\n%q", string(gotBytes), want)
-		}
-
-		resUn, err := Run(&Options{HomeDir: home, ZshCustom: customDir, Uninstall: true})
-		if err != nil {
-			t.Fatalf("uninstall error = %v", err)
-		}
-		if resUn.Action != ActionRemoved {
-			t.Fatalf("uninstall Action = %q, want %q", resUn.Action, ActionRemoved)
-		}
-		afterUn, err := os.ReadFile(zshrc)
-		if err != nil {
-			t.Fatalf("read after uninstall: %v", err)
-		}
-		if string(afterUn) != initial {
-			t.Fatalf("after multi-line uninstall =\n%q\nwant:\n%q", string(afterUn), initial)
-		}
-	})
-
-	t.Run("complex nested plugins falls back to direct source", func(t *testing.T) {
-		t.Parallel()
-		home := t.TempDir()
-		pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.plugin.zsh")
-		if err := os.MkdirAll(filepath.Join(home, ".oh-my-zsh"), 0o755); err != nil {
-			t.Fatalf("mkdir omz: %v", err)
-		}
-		zshrc := filepath.Join(home, ".zshrc")
-		initial := "plugins=($(cat ~/.plugins))\nsource $ZSH/oh-my-zsh.sh\n"
-		if err := os.WriteFile(zshrc, []byte(initial), 0o644); err != nil {
-			t.Fatalf("write .zshrc: %v", err)
-		}
-
-		res, err := Run(&Options{HomeDir: home, PluginPath: pluginPath})
-		if err != nil {
-			t.Fatalf("Run error = %v", err)
-		}
-		if res.Manager != ManagerDirect || res.Action != ActionInstalled {
-			t.Fatalf("got Manager=%q Action=%q, want direct+installed", res.Manager, res.Action)
-		}
-	})
-}
-
-func TestRunZinit(t *testing.T) {
-	t.Parallel()
-
-	home := t.TempDir()
-	pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.plugin.zsh")
-	zshrc := filepath.Join(home, ".zshrc")
-	initial := "source \"$HOME/.local/share/zinit/zinit.git/zinit.zsh\"\nzinit light zsh-users/zsh-autosuggestions\n"
-	if err := os.WriteFile(zshrc, []byte(initial), 0o644); err != nil {
-		t.Fatalf("write .zshrc: %v", err)
-	}
-
-	res, err := Run(&Options{HomeDir: home, PluginPath: pluginPath})
-	if err != nil {
-		t.Fatalf("Run error = %v", err)
-	}
-	if res.Action != ActionInstalled || res.Manager != ManagerZinit {
-		t.Fatalf("got Action=%q Manager=%q, want installed+zinit", res.Action, res.Manager)
-	}
-
-	gotBytes, err := os.ReadFile(zshrc)
-	if err != nil {
-		t.Fatalf("read .zshrc: %v", err)
-	}
-	wantLine := `[[ -r "` + pluginPath + `" ]] && zinit snippet "` + pluginPath + `"`
-	if !strings.Contains(string(gotBytes), wantLine) {
-		t.Fatalf("zinit .zshrc missing %q:\n%s", wantLine, string(gotBytes))
-	}
-}
-
-func TestRunAntigen(t *testing.T) {
-	t.Parallel()
-
-	t.Run("inserts antigen bundle directly before antigen apply", func(t *testing.T) {
-		t.Parallel()
-		home := t.TempDir()
-		pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.plugin.zsh")
-		zshrc := filepath.Join(home, ".zshrc")
-		initial := "source ~/antigen.zsh\nantigen bundle git\n# antigen apply (commented)\nantigen apply\necho done\n"
-		if err := os.WriteFile(zshrc, []byte(initial), 0o644); err != nil {
-			t.Fatalf("write .zshrc: %v", err)
-		}
-
-		res, err := Run(&Options{HomeDir: home, PluginPath: pluginPath})
-		if err != nil {
-			t.Fatalf("Run error = %v", err)
-		}
-		if res.Action != ActionInstalled || res.Manager != ManagerAntigen {
-			t.Fatalf("got Action=%q Manager=%q, want installed+antigen", res.Action, res.Manager)
-		}
-
-		gotBytes, err := os.ReadFile(zshrc)
-		if err != nil {
-			t.Fatalf("read .zshrc: %v", err)
-		}
-		got := string(gotBytes)
-		wantLine := `[[ -d "` + filepath.Dir(pluginPath) + `" ]] && antigen bundle "` + filepath.Dir(pluginPath) + `"`
-		bundleIdx := strings.Index(got, wantLine)
-		applyIdx := strings.Index(got, "\nantigen apply")
-		if bundleIdx < 0 || applyIdx < 0 || bundleIdx > applyIdx {
-			t.Fatalf("antigen bundle (idx=%d) must appear before real antigen apply (idx=%d):\n%s", bundleIdx, applyIdx, got)
-		}
-	})
-
-	t.Run("materializes plugin dir when source filename is zshireki.zsh", func(t *testing.T) {
-		t.Parallel()
-		home := t.TempDir()
-		pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.zsh")
-		zshrc := filepath.Join(home, ".zshrc")
-		initial := "antigen bundle git\nantigen apply\n"
-		if err := os.WriteFile(zshrc, []byte(initial), 0o644); err != nil {
-			t.Fatalf("write .zshrc: %v", err)
-		}
-
-		res, err := Run(&Options{HomeDir: home, PluginPath: pluginPath})
-		if err != nil {
-			t.Fatalf("Run error = %v", err)
-		}
-		if res.Manager != ManagerAntigen {
-			t.Fatalf("Manager = %q, want antigen", res.Manager)
-		}
-		wantDir := filepath.Join(home, ".config", "zshireki", "plugin")
-		if _, statErr := os.Stat(filepath.Join(wantDir, "zshireki.plugin.zsh")); statErr != nil {
-			t.Fatalf("materialized antigen plugin missing: %v", statErr)
-		}
-		gotBytes, err := os.ReadFile(zshrc)
-		if err != nil {
-			t.Fatalf("read .zshrc: %v", err)
-		}
-		if !strings.Contains(string(gotBytes), `antigen bundle "$HOME/.config/zshireki/plugin"`) {
-			t.Fatalf("antigen .zshrc missing materialized dir:\n%s", string(gotBytes))
-		}
-	})
-
-	t.Run("antigen without antigen apply falls back to direct", func(t *testing.T) {
-		t.Parallel()
-		home := t.TempDir()
-		pluginPath := createTestPlugin(t, t.TempDir(), "zshireki.plugin.zsh")
-		zshrc := filepath.Join(home, ".zshrc")
-		if err := os.WriteFile(zshrc, []byte("antigen bundle git\n"), 0o644); err != nil {
-			t.Fatalf("write .zshrc: %v", err)
-		}
-
-		res, err := Run(&Options{HomeDir: home, PluginPath: pluginPath})
-		if err != nil {
-			t.Fatalf("Run error = %v", err)
-		}
-		if res.Manager != ManagerDirect {
-			t.Fatalf("Manager = %q, want direct", res.Manager)
-		}
-	})
-}
-
 func TestRunManualDetectionAndDryRun(t *testing.T) {
 	t.Parallel()
 
@@ -578,8 +328,6 @@ func TestRunManualDetectionAndDryRun(t *testing.T) {
 	}{
 		{name: "manual source plugin", content: "source /opt/custom/zshireki.plugin.zsh\n"},
 		{name: "manual source homebrew script", content: "source /opt/homebrew/share/zshireki/zshireki.zsh\n"},
-		{name: "manual eval init zsh", content: "eval \"$(zshireki init zsh)\"\n"},
-		{name: "manual OMZ plugins entry", content: "plugins=(git zshireki)\nsource $ZSH/oh-my-zsh.sh\n"},
 	}
 
 	for _, tc := range manualCases {
@@ -707,7 +455,7 @@ func TestRunNotWritableRequiresManualAction(t *testing.T) {
 		})
 
 		// No --plugin: the embedded fallback would live under the read-only HOME,
-		// so guidance must include the `zshireki init zsh > ...` step.
+		// so guidance must say the widget file still has to be written.
 		res, err := Run(&Options{
 			HomeDir:        roDir,
 			ExecutablePath: filepath.Join(root, "nowhere", "zshireki"),
@@ -718,8 +466,8 @@ func TestRunNotWritableRequiresManualAction(t *testing.T) {
 		if res.Action != ActionManualRequired {
 			t.Fatalf("Action = %q, want %q", res.Action, ActionManualRequired)
 		}
-		if !strings.Contains(res.Guidance, "zshireki init zsh > ") {
-			t.Fatalf("guidance missing init step:\n%s", res.Guidance)
+		if !strings.Contains(res.Guidance, "does not exist yet") || strings.Contains(res.Guidance, "init zsh") {
+			t.Fatalf("guidance must point at the missing widget file without init zsh:\n%s", res.Guidance)
 		}
 		entries, err := os.ReadDir(roDir)
 		if err != nil {
