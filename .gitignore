@@ -23,6 +23,7 @@ npm-workspace/zshireki/LICENSE
 e2e/bin/
 e2e/_artifacts/
 site/dist/
+site/public/fonts/
 site/public/linux/
 site/.cache/
 

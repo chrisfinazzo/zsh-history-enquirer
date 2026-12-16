@@ -101,7 +101,8 @@
               <div class="hero-copy">
                 <h1 id="page-title">A widget to history search for Zsh.</h1>
                 <p class="hero-shortcut">
-                  Replaces built-in <kbd>Ctrl+R</kbd> by default, customizable via <a class="shortcut-link" href="#custom-keybind"><code>ZSHIREKI_KEYBIND</code></a>.
+                  Replaces built-in <kbd>Ctrl+R</kbd> by default, and
+                  <a class="shortcut-link" href="#custom-keybind">customizable<span class="shortcut-arrow" aria-hidden="true">↓</span></a>.
                 </p>
                 <p class="hero-lead">
                   <span class="lead-line">Opens <strong class="hl-feat">right under your prompt</strong> without clearing your screen.</span>
@@ -536,9 +537,9 @@
                     <div class="compare-card-top">
                       <div class="compare-tool-row">
                         <span class="compare-tool-name">fzf</span>
-                        <span class="compare-tool-meta">Clipped at edge</span>
+                        <span class="compare-tool-meta">Flattened &amp; clipped</span>
                       </div>
-                      <p class="compare-desc">Truncates long <code>docker</code> and <code>ffmpeg</code> lines with <code>..</code> at the right edge instead of wrapping cleanly.</p>
+                      <p class="compare-desc">Out-of-the-box <code>fzf --zsh</code> (without Perl or <code>--wrap</code>) flattens newlines into literal <code>\n</code> and clips long lines at <code>..</code>.</p>
                     </div>
                     <button
                       class="shot-trigger"
@@ -546,7 +547,7 @@
                       data-shot-index="4"
                       data-shot-scenario="02 · Multiline &amp; wrapped command boundaries"
                       data-shot-tool="fzf"
-                      data-shot-desc="Truncates long docker and ffmpeg lines with .. at the right edge instead of wrapping cleanly."
+                      data-shot-desc="Out-of-the-box fzf --zsh (without Perl or --wrap) flattens newlines into literal \n and clips long lines at ..."
                       data-shot-dark="images/compare/multiline-fzf-dark.png"
                       data-shot-light="images/compare/multiline-fzf-light.png"
                       aria-label="Inspect fzf screenshot for multiline and wrapped commands"
@@ -558,7 +559,7 @@
                         height="656"
                         fetchpriority="low"
                         decoding="async"
-                        alt="fzf truncating long commands with ellipsis on the right edge in dark mode"
+                        alt="Out-of-the-box fzf flattening multiline commands into literal backslash-n and truncating long lines in dark mode"
                       />
                       <img
                         class="compare-shot shot-light"
@@ -567,7 +568,7 @@
                         height="656"
                         fetchpriority="low"
                         decoding="async"
-                        alt="fzf truncating long commands with ellipsis on the right edge in light mode"
+                        alt="Out-of-the-box fzf flattening multiline commands into literal backslash-n and truncating long lines in light mode"
                       />
                       <span class="shot-zoom-cue" aria-hidden="true">↗</span>
                     </button>

@@ -1,6 +1,6 @@
 import type { HtmlTagDescriptor, Plugin, ResolvedConfig } from 'vite'
 import type { DiskManifest } from './src/runtime/disk'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { defineConfig } from 'vite'
@@ -137,6 +137,38 @@ function patchXtermReflow(): Plugin {
   }
 }
 
+/**
+ * Guards against .gitignore files inside public/ (copied into dist/) silently hiding
+ * self-hosted fonts or assets when peaceiris/actions-gh-pages runs `git add`.
+ */
+function verifyDistAssets(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'zshireki:verify-dist-assets',
+    apply: 'build',
+    configResolved(resolved) {
+      outDir = path.resolve(resolved.root, resolved.build.outDir)
+    },
+    closeBundle() {
+      const checkNoGitignore = (dir: string): void => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name)
+          if (entry.isDirectory())
+            checkNoGitignore(full)
+          else if (entry.name === '.gitignore')
+            throw new Error(`Unexpected .gitignore inside build output: ${full} (would block gh-pages from publishing sibling assets)`)
+        }
+      }
+      checkNoGitignore(outDir)
+      for (const font of PRELOAD_FONTS) {
+        const fontPath = path.join(outDir, font.file)
+        if (!existsSync(fontPath))
+          throw new Error(`Missing required self-hosted font in build output: ${fontPath}`)
+      }
+    },
+  }
+}
+
 export default defineConfig({
   define: {
     __UNKERNEL_VERSION__: JSON.stringify(unkernelVersion),
@@ -147,7 +179,7 @@ export default defineConfig({
     // standalone ESM that must flow through zshireki:patch-xterm-reflow in dev mode.
     exclude: ['unkernel', '@xterm/xterm'],
   },
-  plugins: [patchXtermReflow(), isolatePage(), preloadAssets()],
+  plugins: [patchXtermReflow(), isolatePage(), preloadAssets(), verifyDistAssets()],
   server: {
     headers: COI_HEADERS,
   },
