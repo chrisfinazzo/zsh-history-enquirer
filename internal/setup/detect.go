@@ -11,6 +11,7 @@ const (
 	markerStart = "# >>> zshireki >>>"
 	markerEnd   = "# <<< zshireki <<<"
 
+	antigenCommand   = "antigen"
 	pluginFileName   = "zshireki.plugin.zsh"
 	pluginToken      = "zshireki"
 	standaloneScript = "zshireki.zsh"
@@ -229,7 +230,7 @@ func hasAntigenCommand(content string) bool {
 			continue
 		}
 		fields := strings.Fields(code)
-		if len(fields) >= 2 && fields[0] == "antigen" {
+		if len(fields) >= 2 && fields[0] == antigenCommand {
 			return true
 		}
 	}
@@ -245,7 +246,7 @@ func findAntigenApplyLine(content string) int {
 			continue
 		}
 		fields := strings.Fields(code)
-		if len(fields) >= 2 && fields[0] == "antigen" && fields[1] == "apply" {
+		if len(fields) >= 2 && fields[0] == antigenCommand && fields[1] == "apply" {
 			return ln.start
 		}
 	}

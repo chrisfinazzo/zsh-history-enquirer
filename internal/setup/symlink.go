@@ -136,9 +136,9 @@ func atomicWriteFile(target string, data []byte) (retErr error) {
 	return nil
 }
 
-// isBestEffortSkippable reports whether err is a permission, sandbox, or
-// read-only filesystem error that --best-effort should turn into a clean skip.
-func isBestEffortSkippable(err error) bool {
+// isPermissionError reports whether err is a permission, sandbox, or
+// read-only filesystem error that setup reports as manual-required.
+func isPermissionError(err error) bool {
 	if err == nil {
 		return false
 	}

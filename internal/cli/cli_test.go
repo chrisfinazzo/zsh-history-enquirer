@@ -484,6 +484,8 @@ func TestExecuteSetupIsolated(t *testing.T) {
 	t.Setenv("ZDOTDIR", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("ZSH_CUSTOM", "")
+	// The test binary's directory is on PATH, so setup must not add a PATH line.
+	t.Setenv("PATH", filepath.Dir(os.Args[0])+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	zshrc := filepath.Join(home, "custom.zshrc")
 	plugin := filepath.Join(home, "zshireki.plugin.zsh")
@@ -509,8 +511,11 @@ func TestExecuteSetupIsolated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read zshrc: %v", err)
 	}
-	if !strings.Contains(string(content), plugin) {
-		t.Fatalf("zshrc missing plugin path %q:\n%s", plugin, string(content))
+	if !strings.Contains(string(content), `source "$HOME/zshireki.plugin.zsh"`) {
+		t.Fatalf("zshrc missing $HOME-relative plugin path:\n%s", string(content))
+	}
+	if strings.Contains(string(content), `export PATH=`) {
+		t.Fatalf("zshrc unexpectedly exports PATH:\n%s", string(content))
 	}
 
 	// Quiet uninstall removes configuration without stdout/stderr noise.
@@ -525,6 +530,55 @@ func TestExecuteSetupIsolated(t *testing.T) {
 	}
 	if stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Fatalf("quiet uninstall produced output: stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}
+
+func TestExecuteSetupFlagsAndExitCodes(t *testing.T) {
+	opts, err := ParseArgs([]string{"setup", "--add-path", "--best-effort"}, io.Discard)
+	if err != nil || opts.Setup == nil || !opts.Setup.AddPath || !opts.Setup.BestEffort {
+		t.Fatalf("ParseArgs(setup --add-path --best-effort) = %+v, %v", opts.Setup, err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := Execute([]string{"setup", "--bogus"}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr}); code != 1 {
+		t.Fatalf("setup usage error exit = %d, want 1 (2 is reserved for manual action)", code)
+	}
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", "")
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("ZSH_CUSTOM", "")
+	zshrc := filepath.Join(home, ".zshrc")
+	legacy := "zinit wait lucid for \\\n    multisrc='*.plugin.zsh' \\\n        zthxxx/zsh-history-enquirer \\\n    zsh-users/zsh-completions\n"
+	if err := os.WriteFile(zshrc, []byte(legacy), 0o644); err != nil {
+		t.Fatalf("write zshrc: %v", err)
+	}
+
+	for _, tc := range []struct {
+		args     []string
+		wantCode int
+	}{
+		{args: []string{"setup"}, wantCode: 2},
+		{args: []string{"setup", "--best-effort"}, wantCode: 0},
+		{args: []string{"setup", "--best-effort", "--quiet"}, wantCode: 0},
+	} {
+		stdout.Reset()
+		stderr.Reset()
+		code := Execute(tc.args, tty.IOStreams{Stdout: &stdout, Stderr: &stderr})
+		if code != tc.wantCode {
+			t.Fatalf("%v exit = %d, want %d (stderr=%q)", tc.args, code, tc.wantCode, stderr.String())
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("%v stdout = %q, want empty", tc.args, stdout.String())
+		}
+		if !strings.Contains(stderr.String(), "manual action required") || !strings.Contains(stderr.String(), zshrc+":3") {
+			t.Fatalf("%v stderr missing guidance:\n%s", tc.args, stderr.String())
+		}
+		got, err := os.ReadFile(zshrc)
+		if err != nil || string(got) != legacy {
+			t.Fatalf("%v modified zshrc (err=%v):\n%s", tc.args, err, string(got))
+		}
 	}
 }
 

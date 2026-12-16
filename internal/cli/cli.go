@@ -29,7 +29,7 @@ Usage:
 
 Commands:
   init zsh    Print Zsh ZLE widget initialization script
-  setup       Auto-configure ~/.zshrc (symlink-safe; Oh My Zsh, Zinit, Antigen, or direct)
+  setup       Configure ~/.zshrc (symlink-safe, idempotent; Oh My Zsh, Zinit, Antigen, or direct)
 
 Flags:
   -f, --history-file <path>   Path to Zsh history file (default $HISTFILE or ~/.zsh_history)
@@ -43,10 +43,21 @@ Flags:
 Setup Flags (zshireki setup):
       --plugin <path>         Explicit path to static Zsh widget script
       --zshrc <path>          Explicit path to target .zshrc (default $ZDOTDIR/.zshrc or ~/.zshrc)
+      --add-path              Export this executable's directory on PATH from .zshrc
       --uninstall             Remove zshireki configuration from .zshrc
       --dry-run               Preview changes without writing any files
-      --best-effort           Exit 0 on permission/sandbox/read-only filesystem errors
+      --best-effort           Exit 0 when manual action is required (guidance is still printed)
       --quiet                 Suppress informational output
+
+Setup Behavior:
+  Legacy zsh-history-enquirer entries are disabled automatically when they are
+  single commands; anything else stops setup without writing files and prints
+  step-by-step manual guidance (also when .zshrc is not writable).
+
+Setup Exit Codes:
+  0  configured, already configured, removed, or nothing to remove
+  1  unexpected error
+  2  manual action required; no files were changed (0 with --best-effort)
 
 Environment:
   HISTFILE             Default history file path when --history-file is omitted
@@ -196,9 +207,10 @@ func parseSetupArgs(rest []string, stderr io.Writer) (config.Options, error) {
 
 	pluginPath := fs.String("plugin", "", "explicit path to static Zsh widget script")
 	zshrcPath := fs.String("zshrc", "", "explicit path to target .zshrc")
+	addPath := fs.Bool("add-path", false, "export this executable's directory on PATH from .zshrc")
 	uninstall := fs.Bool("uninstall", false, "remove zshireki configuration from .zshrc")
 	dryRun := fs.Bool("dry-run", false, "preview changes without writing files")
-	bestEffort := fs.Bool("best-effort", false, "exit 0 on permission/sandbox/read-only errors")
+	bestEffort := fs.Bool("best-effort", false, "exit 0 when manual action is required")
 	quiet := fs.Bool("quiet", false, "suppress informational output")
 	showHelp := fs.BoolP("help", "h", false, "print help message and exit")
 
@@ -227,6 +239,7 @@ func parseSetupArgs(rest []string, stderr io.Writer) (config.Options, error) {
 		Setup: &config.SetupOptions{
 			PluginPath: *pluginPath,
 			ZshrcPath:  *zshrcPath,
+			AddPath:    *addPath,
 			Uninstall:  *uninstall,
 			DryRun:     *dryRun,
 			BestEffort: *bestEffort,
@@ -239,50 +252,92 @@ func executeSetup(opts *config.SetupOptions, streams tty.IOStreams) int {
 	if opts == nil {
 		opts = &config.SetupOptions{}
 	}
+	pathEnv := os.Getenv("PATH")
+	argv0 := ""
+	if len(os.Args) > 0 {
+		argv0 = os.Args[0]
+	}
 	res, err := setup.Run(&setup.Options{
-		HomeDir:       os.Getenv("HOME"),
-		Zdotdir:       os.Getenv("ZDOTDIR"),
-		XDGConfigHome: os.Getenv("XDG_CONFIG_HOME"),
-		ZshCustom:     os.Getenv("ZSH_CUSTOM"),
-		PluginPath:    opts.PluginPath,
-		ZshrcPath:     opts.ZshrcPath,
-		Uninstall:     opts.Uninstall,
-		DryRun:        opts.DryRun,
-		BestEffort:    opts.BestEffort,
-		Quiet:         opts.Quiet,
+		HomeDir:        os.Getenv("HOME"),
+		Zdotdir:        os.Getenv("ZDOTDIR"),
+		XDGConfigHome:  os.Getenv("XDG_CONFIG_HOME"),
+		ZshCustom:      os.Getenv("ZSH_CUSTOM"),
+		PluginPath:     opts.PluginPath,
+		ZshrcPath:      opts.ZshrcPath,
+		ExecutablePath: setup.ResolveInvokedExecutable(argv0, pathEnv),
+		PathEnv:        pathEnv,
+		AddPath:        opts.AddPath,
+		Uninstall:      opts.Uninstall,
+		DryRun:         opts.DryRun,
+		BestEffort:     opts.BestEffort,
+		Quiet:          opts.Quiet,
 	})
 	if err != nil {
 		fmt.Fprintf(streams.Stderr, "zshireki setup: %v\n", err)
-		return config.ExitError
+		return setupExitError
+	}
+	return reportSetup(opts, &res, streams)
+}
+
+// Setup-specific exit codes (see "Setup Exit Codes" in usageText).
+const (
+	setupExitOK     = 0
+	setupExitError  = 1
+	setupExitManual = 2
+)
+
+func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStreams) int {
+	prefix := "zshireki setup: "
+	if opts.DryRun {
+		prefix = "[dry-run] zshireki setup: "
 	}
 
+	if res.Action == setup.ActionManualRequired {
+		fmt.Fprint(streams.Stderr, res.Guidance)
+		if opts.BestEffort {
+			return setupExitOK
+		}
+		return setupExitManual
+	}
+
+	if opts.Quiet {
+		return setupExitOK
+	}
 	if res.Action == setup.ActionSkipped {
-		if !opts.Quiet {
-			if opts.Uninstall {
-				fmt.Fprintf(streams.Stderr, "zshireki setup: skipped (%s)\n", res.Note)
-			} else {
-				fmt.Fprintf(streams.Stderr, "zshireki setup: skipped (%s); run 'zshireki setup' manually to configure ~/.zshrc\n", res.Note)
-			}
-		}
-		return config.ExitConfirm
+		fmt.Fprintf(streams.Stderr, "%sskipped (%s)\n", prefix, res.Note)
+		return setupExitOK
 	}
 
-	if !opts.Quiet {
-		prefix := ""
-		if opts.DryRun {
-			prefix = "[dry-run] "
-		}
-		targetDesc := res.ZshrcPath
-		if res.WasSymlink {
-			targetDesc = fmt.Sprintf("%s -> %s", res.ZshrcPath, res.ResolvedTarget)
-		}
-		if res.Manager != "" {
-			fmt.Fprintf(streams.Stdout, "%szshireki setup: %s (%s) in %s\n", prefix, res.Action, res.Manager, targetDesc)
-		} else {
-			fmt.Fprintf(streams.Stdout, "%szshireki setup: %s in %s\n", prefix, res.Action, targetDesc)
+	targetDesc := res.ZshrcPath
+	if res.WasSymlink {
+		targetDesc = fmt.Sprintf("%s -> %s", res.ZshrcPath, res.ResolvedTarget)
+	}
+	if res.Manager != "" {
+		fmt.Fprintf(streams.Stdout, "%s%s (%s) in %s\n", prefix, res.Action, res.Manager, targetDesc)
+	} else {
+		fmt.Fprintf(streams.Stdout, "%s%s in %s\n", prefix, res.Action, targetDesc)
+	}
+	if res.PathDir != "" {
+		fmt.Fprintf(streams.Stdout, "%sPATH includes %s\n", prefix, res.PathDir)
+	}
+	for _, ch := range res.LegacyChanges {
+		switch ch.Kind {
+		case setup.LegacyKindPluginEntry:
+			fmt.Fprintf(streams.Stdout, "%sremoved legacy zsh-history-enquirer from plugins=(...) at %s:%d\n",
+				prefix, res.ResolvedTarget, ch.Line)
+		default:
+			fmt.Fprintf(streams.Stdout, "%sdisabled legacy line %s:%d: %s\n",
+				prefix, res.ResolvedTarget, ch.Line, strings.TrimSpace(ch.Before))
 		}
 	}
-	return config.ExitConfirm
+	if len(res.LegacyChanges) > 0 {
+		fmt.Fprintf(streams.Stdout, "%sif still installed, remove the legacy package: "+
+			"npm uninstall -g zsh-history-enquirer (or brew uninstall zsh-history-enquirer)\n", prefix)
+	}
+	if !opts.DryRun && (res.Action == setup.ActionInstalled || res.Action == setup.ActionUpdated || res.Action == setup.ActionRemoved) {
+		fmt.Fprintf(streams.Stdout, "%srestart your shell (exec zsh) to apply\n", prefix)
+	}
+	return setupExitOK
 }
 
 // Execute runs the zshireki CLI with the provided arguments and I/O streams,
@@ -298,6 +353,10 @@ func Execute(args []string, streams tty.IOStreams) int {
 	opts, err := ParseArgs(args, streams.Stderr)
 	if err != nil {
 		fmt.Fprintf(streams.Stderr, "zshireki: %v\n", err)
+		if len(args) > 0 && args[0] == "setup" {
+			// Exit code 2 is reserved for "manual action required" in setup.
+			return setupExitError
+		}
 		return config.ExitError
 	}
 

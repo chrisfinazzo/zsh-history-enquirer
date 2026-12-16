@@ -32,6 +32,7 @@ const (
 type SetupOptions struct {
 	PluginPath string
 	ZshrcPath  string
+	AddPath    bool
 	Uninstall  bool
 	DryRun     bool
 	BestEffort bool
