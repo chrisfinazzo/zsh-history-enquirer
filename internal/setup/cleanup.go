@@ -7,9 +7,10 @@ import (
 	"strings"
 )
 
-// leftoverCleanup lists widget copies written by the setup v2 framework
-// integrations (Oh My Zsh custom plugin, antigen bundle dir). Copies go stale
-// on upgrade, so they are deleted once the managed `source` block replaces them.
+// leftoverCleanup lists directories setup may delete: widget copies written by
+// the setup v2 framework integrations (Oh My Zsh custom plugin, antigen bundle
+// dir), which go stale on upgrade, and the Oh My Zsh link the old
+// zsh-history-enquirer npm postinstall created.
 type leftoverCleanup struct {
 	remove []string
 	kept   []string
@@ -65,7 +66,7 @@ func applyLeftoverCleanup(opts *Options, c leftoverCleanup) (removed, kept []str
 			removed = append(removed, dir)
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, pluginFileName)); err != nil {
+		if err := removeEntries(dir); err != nil {
 			kept = append(kept, dir)
 			continue
 		}
@@ -76,4 +77,19 @@ func applyLeftoverCleanup(opts *Options, c leftoverCleanup) (removed, kept []str
 		removed = append(removed, dir)
 	}
 	return removed, kept
+}
+
+// removeEntries deletes the (already validated) entries of dir without
+// following symlinks.
+func removeEntries(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }

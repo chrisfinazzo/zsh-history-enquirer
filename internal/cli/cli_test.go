@@ -534,8 +534,9 @@ func TestExecuteSetupIsolated(t *testing.T) {
 }
 
 func TestExecuteSetupFlagsAndExitCodes(t *testing.T) {
+	// --add-path stays accepted (and ignored) for the 2.0.0 install.sh.
 	opts, err := ParseArgs([]string{"setup", "--add-path", "--best-effort"}, io.Discard)
-	if err != nil || opts.Setup == nil || !opts.Setup.AddPath || !opts.Setup.BestEffort {
+	if err != nil || opts.Setup == nil || !opts.Setup.BestEffort {
 		t.Fatalf("ParseArgs(setup --add-path --best-effort) = %+v, %v", opts.Setup, err)
 	}
 
@@ -550,7 +551,7 @@ func TestExecuteSetupFlagsAndExitCodes(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("ZSH_CUSTOM", "")
 	zshrc := filepath.Join(home, ".zshrc")
-	legacy := "zinit wait lucid for \\\n    multisrc='*.plugin.zsh' \\\n        zthxxx/zsh-history-enquirer \\\n    zsh-users/zsh-completions\n"
+	legacy := "if [[ -o interactive ]]; then\n  zinit light zthxxx/zsh-history-enquirer\nfi\n"
 	if err := os.WriteFile(zshrc, []byte(legacy), 0o644); err != nil {
 		t.Fatalf("write zshrc: %v", err)
 	}
@@ -572,7 +573,7 @@ func TestExecuteSetupFlagsAndExitCodes(t *testing.T) {
 		if stdout.Len() != 0 {
 			t.Fatalf("%v stdout = %q, want empty", tc.args, stdout.String())
 		}
-		if !strings.Contains(stderr.String(), "manual action required") || !strings.Contains(stderr.String(), zshrc+":3") {
+		if !strings.Contains(stderr.String(), "manual action required") || !strings.Contains(stderr.String(), zshrc+":2") {
 			t.Fatalf("%v stderr missing guidance:\n%s", tc.args, stderr.String())
 		}
 		got, err := os.ReadFile(zshrc)

@@ -186,26 +186,47 @@ func discoverPluginNearExecutable(execPath string) string {
 	return ""
 }
 
-// decidePathDir returns the executable directory to export on PATH from the
-// managed block, or "" when no PATH line is needed. Rules (any one suffices):
-// explicit --add-path; the existing managed block already exports the same
-// directory; or a standalone install whose directory is missing from $PATH.
-// Package-manager layouts (Homebrew, npm) already own PATH and are excluded
-// from the last rule.
-func decidePathDir(opts *Options, execPath string, layout installLayout, existingBlock, homeDir string) string {
-	if execPath == "" {
+// keptLegacyPathDir returns the directory of a PATH line written by the
+// 2.0.0 installer layout (~/.zshireki/bin) that must stay in the managed block:
+// only while that directory still holds the running zshireki and is missing
+// from $PATH. setup never adds PATH lines; installers place the binary in a
+// directory already on PATH.
+func keptLegacyPathDir(opts *Options, execPath, existingBlock, homeDir string) string {
+	if execPath == "" || existingBlock == "" {
 		return ""
 	}
-	dir := filepath.Dir(execPath)
-	switch {
-	case opts.AddPath:
-		return dir
-	case existingBlock != "" && strings.Contains(existingBlock, renderPathLine(dir, homeDir)):
-		return dir
-	case layout == layoutStandalone && opts.PathEnv != "" && !pathListContains(opts.PathEnv, dir):
-		return dir
+	for line := range strings.SplitSeq(existingBlock, "\n") {
+		dir, ok := parsePathLine(strings.TrimSpace(line), homeDir)
+		if !ok {
+			continue
+		}
+		if sameFile(filepath.Join(dir, filepath.Base(execPath)), execPath) && !pathListContains(opts.PathEnv, dir) {
+			return dir
+		}
 	}
 	return ""
+}
+
+var pathLineRe = regexp.MustCompile(`^\[\[ ":\$PATH:" == \*":(.+):"\* \]\] \|\| export PATH="(.+):\$PATH"$`)
+
+// parsePathLine reverses renderPathLine.
+func parsePathLine(line, homeDir string) (string, bool) {
+	m := pathLineRe.FindStringSubmatch(line)
+	if len(m) < 3 || m[1] != m[2] {
+		return "", false
+	}
+	body := m[1]
+	if strings.HasPrefix(body, "$HOME") && homeDir != "" {
+		body = filepath.Clean(homeDir) + body[len("$HOME"):]
+	}
+	var b strings.Builder
+	for i := 0; i < len(body); i++ {
+		if body[i] == '\\' && i+1 < len(body) {
+			i++
+		}
+		b.WriteByte(body[i])
+	}
+	return b.String(), true
 }
 
 func pathListContains(pathEnv, dir string) bool {

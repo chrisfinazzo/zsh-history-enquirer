@@ -81,7 +81,7 @@ func isFrameworkLoadLine(code string) bool {
 	case antigenCommand:
 		return fields[1] == "apply" || fields[1] == "bundle" || fields[1] == "bundles"
 	case "zplug", "antidote":
-		return fields[1] == "load"
+		return fields[1] == loadSubcommand
 	}
 	return false
 }

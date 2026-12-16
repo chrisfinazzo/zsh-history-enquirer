@@ -19,6 +19,7 @@ const (
 // finish configuration by hand when setup refuses to edit files.
 type guidanceInput struct {
 	cause         error
+	hints         []string
 	zshrcPath     string
 	resolved      string
 	block         string
@@ -86,10 +87,9 @@ func renderGuidance(in *guidanceInput) string {
 	switch in.reason {
 	case reasonLegacy:
 		next("Apply the edits above.")
-		if hasLegacy {
-			next("Remove the legacy package if it is still installed:\n" +
-				"       npm uninstall -g zsh-history-enquirer\n" +
-				"       brew uninstall zsh-history-enquirer")
+		if hasLegacy && len(in.hints) > 0 {
+			next("Clean up the zsh-history-enquirer leftovers found on this machine:\n       %s",
+				strings.Join(in.hints, "\n       "))
 		}
 		next("Re-run: zshireki setup")
 	case reasonNotWritable:

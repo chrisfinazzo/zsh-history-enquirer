@@ -52,14 +52,19 @@ type Options struct {
 	PluginPath     string
 	ZshrcPath      string
 	ExecutablePath string
-	// PathEnv is the $PATH setup runs with; a standalone executable directory
-	// missing from it gets exported from the managed block.
-	PathEnv    string
-	AddPath    bool
-	Uninstall  bool
-	DryRun     bool
-	BestEffort bool
-	Quiet      bool
+	// PathEnv is the $PATH setup runs with; it decides whether a 2.0.0
+	// installer PATH line in the managed block is still needed.
+	PathEnv string
+	// XDGDataHome, AntigenDir ($ADOTDIR) and HomebrewPrefixes locate legacy
+	// zsh-history-enquirer leftovers outside .zshrc (zinit clone, antigen
+	// cache, Homebrew keg); a nil HomebrewPrefixes skips the Homebrew probe.
+	XDGDataHome      string
+	AntigenDir       string
+	HomebrewPrefixes []string
+	Uninstall        bool
+	DryRun           bool
+	BestEffort       bool
+	Quiet            bool
 }
 
 // Result reports the outcome and resolved paths of a setup or uninstall run.
@@ -69,7 +74,7 @@ type Result struct {
 	ZshrcPath      string
 	ResolvedTarget string
 	PluginPath     string
-	// PathDir is the directory exported on PATH by the managed block, if any.
+	// PathDir is the directory a kept 2.0.0 installer PATH line exports, if any.
 	PathDir string
 	Note    string
 	// Guidance holds manual instructions when Action is ActionManualRequired.
@@ -79,6 +84,9 @@ type Result struct {
 	// deleted (or would be with --dry-run); Kept lists those left in place.
 	Removed []string
 	Kept    []string
+	// LegacyHints are cleanup commands for zsh-history-enquirer leftovers that
+	// setup detected outside .zshrc but does not remove itself.
+	LegacyHints []string
 	// RemovedPluginEntry reports that `zshireki` was dropped from plugins=(...).
 	RemovedPluginEntry bool
 	WasSymlink         bool
@@ -122,14 +130,16 @@ func Run(opts *Options) (Result, error) {
 func runInstall(opts *Options, res *Result, homeDir, existing string) (Result, error) {
 	legacy := planLegacyMigration(existing)
 	execPath := resolveExecutablePath(opts)
-	stableExec, layout := classifyExecutable(execPath)
+	stableExec, _ := classifyExecutable(execPath)
 	plugin := planPluginPath(opts, homeDir, execPath)
 	res.PluginPath = plugin.path
 
 	if len(legacy.unsafe) > 0 {
-		block, missing := manualBlock(opts, homeDir, stableExec, layout, existing, plugin)
+		block, missing := manualBlock(opts, homeDir, stableExec, existing, plugin)
 		res.Action = ActionManualRequired
+		res.LegacyHints = legacyResidueHints(opts, homeDir)
 		res.Guidance = renderGuidance(&guidanceInput{
+			hints:         res.LegacyHints,
 			reason:        reasonLegacy,
 			zshrcPath:     res.ZshrcPath,
 			resolved:      res.ResolvedTarget,
@@ -151,7 +161,7 @@ func runInstall(opts *Options, res *Result, homeDir, existing string) (Result, e
 	if block.found {
 		blockText = base[block.start:block.end]
 	}
-	res.PathDir = decidePathDir(opts, stableExec, layout, blockText, homeDir)
+	res.PathDir = keptLegacyPathDir(opts, stableExec, blockText, homeDir)
 
 	var body []string
 	if res.PathDir != "" {
@@ -174,6 +184,15 @@ func runInstall(opts *Options, res *Result, homeDir, existing string) (Result, e
 
 	updated := placeManagedBlock(base, body)
 	cleanup := planLeftoverCleanup(opts, homeDir, plugin.path)
+	if dir := legacyOMZPluginDir(opts, homeDir); isDir(dir) {
+		// Only the symlink the old npm postinstall created is removed.
+		if holdsOnlyLegacyPluginLink(dir) {
+			cleanup.remove = append(cleanup.remove, dir)
+		} else {
+			cleanup.kept = append(cleanup.kept, dir)
+		}
+	}
+	res.LegacyHints = legacyResidueHints(opts, homeDir)
 
 	if updated == existing && len(writes) == 0 && len(cleanup.remove) == 0 {
 		res.Action = ActionAlreadyConfigured
@@ -273,9 +292,9 @@ func notWritable(opts *Options, res *Result, homeDir string, cause error) (Resul
 		return *res, cause
 	}
 	execPath := resolveExecutablePath(opts)
-	stableExec, layout := classifyExecutable(execPath)
+	stableExec, _ := classifyExecutable(execPath)
 	plugin := planPluginPath(opts, homeDir, execPath)
-	block, missing := manualBlock(opts, homeDir, stableExec, layout, "", plugin)
+	block, missing := manualBlock(opts, homeDir, stableExec, "", plugin)
 	res.Action = ActionManualRequired
 	res.Guidance = renderGuidance(&guidanceInput{
 		reason:        reasonNotWritable,
@@ -292,13 +311,13 @@ func notWritable(opts *Options, res *Result, homeDir string, cause error) (Resul
 
 // manualBlock renders the managed block a user can paste by hand, plus the
 // widget path when only the embedded fallback (not yet written) is available.
-func manualBlock(opts *Options, homeDir, stableExec string, layout installLayout, existing string, plugin pluginPlan) (block, missingWidget string) {
+func manualBlock(opts *Options, homeDir, stableExec, existing string, plugin pluginPlan) (block, missingWidget string) {
 	blockText := ""
 	if b := findManagedBlock(existing); b.found {
 		blockText = existing[b.start:b.end]
 	}
 	var body []string
-	if dir := decidePathDir(opts, stableExec, layout, blockText, homeDir); dir != "" {
+	if dir := keptLegacyPathDir(opts, stableExec, blockText, homeDir); dir != "" {
 		body = append(body, renderPathLine(dir, homeDir))
 	}
 	body = append(body, sourceLine(plugin.path, homeDir))

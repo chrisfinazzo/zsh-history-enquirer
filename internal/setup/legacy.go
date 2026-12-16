@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -31,6 +32,15 @@ const (
 	// LegacyKindForkedLoader marks a `zshireki init zsh` subprocess loader
 	// replaced by the managed `source` block.
 	LegacyKindForkedLoader = "forked-loader"
+	// LegacyKindZinitEntry marks removal of the zsh-history-enquirer entry
+	// (plugin ID plus its ices) from a zinit `for` statement.
+	LegacyKindZinitEntry = "zinit-for-entry"
+	// LegacyKindZinitStatement marks a zinit `for` statement commented out
+	// because zsh-history-enquirer was its only plugin.
+	LegacyKindZinitStatement = "zinit-for-statement"
+	// LegacyKindHeredocLine marks a line removed from an `antigen bundles`
+	// heredoc, where comments are not possible.
+	LegacyKindHeredocLine = "antigen-bundles-line"
 )
 
 // LegacyChange describes one automatic edit applied to legacy
@@ -40,6 +50,20 @@ type LegacyChange struct {
 	Before string
 	After  string
 	Line   int
+	// EndLine is the last affected line for multi-line changes (0 = Line).
+	EndLine int
+}
+
+// lineEdit replaces or deletes one line of .zshrc.
+type lineEdit struct {
+	text string
+	del  bool
+}
+
+// heredocBody tracks an open heredoc while scanning .zshrc.
+type heredocBody struct {
+	spec    heredocSpec
+	antigen bool
 }
 
 // legacyRef is a legacy reference that cannot be edited safely.
@@ -66,10 +90,11 @@ var zinitBareIces = []string{
 	"compile", "run-atpull", "is-snippet", "for",
 }
 
-// planLegacyMigration finds legacy zsh-history-enquirer references outside the
-// zshireki managed block. Safe single-command forms are rewritten in the
-// returned content; anything else is reported as unsafe so setup can stop
-// without touching the file.
+// planLegacyMigration finds legacy zsh-history-enquirer references (and
+// `zshireki init zsh` subprocess loaders) outside the managed block, statement
+// by statement. Supported shapes are rewritten in the returned content;
+// anything else is reported as unsafe so setup can stop without touching the
+// file.
 func planLegacyMigration(content string) legacyPlan {
 	lines := splitLineSpans(content)
 	if len(lines) == 0 {
@@ -82,114 +107,98 @@ func planLegacyMigration(content string) legacyPlan {
 	declHasLegacy := false
 	if decl.found {
 		declHasLegacy = pluginsContainsToken(content[decl.openParenIdx+1:decl.closeParenIdx], legacyName)
-		for i, ln := range lines {
-			if ln.start <= decl.openParenIdx && decl.openParenIdx <= ln.end {
-				declFirst = i
-			}
-			if ln.start <= decl.closeParenIdx && decl.closeParenIdx <= ln.end {
-				declLast = i
-			}
-		}
+		declFirst, declLast = lineIndexAt(lines, decl.openParenIdx), lineIndexAt(lines, decl.closeParenIdx)
 	}
 
 	plan := legacyPlan{}
-	replaced := make(map[int]string)
-	depth := 0
-	continued := false
-	stmtStart := 0
-	prevCode := ""
+	edits := map[int]lineEdit{}
+	unsafe := func(line, first, last int, forked bool) {
+		plan.unsafe = append(plan.unsafe, legacyRef{line: line + 1, stmtStart: first + 1, stmtEnd: last + 1, forked: forked})
+	}
+	commentOut := func(l int, kind string) {
+		after := legacyDisabledPrefix + lines[l].text
+		if kind == LegacyKindForkedLoader {
+			after = forkedLoaderPrefix + lines[l].text
+		}
+		edits[l] = lineEdit{text: after}
+		plan.changes = append(plan.changes, LegacyChange{Kind: kind, Line: l + 1, Before: lines[l].text, After: after})
+	}
 
-	for i, ln := range lines {
+	depth := 0
+	var heredocs []heredocBody
+	var iceLines []int // consecutive top-level `zinit ice` lines right above
+
+	for i := 0; i < len(lines); i++ {
+		ln := lines[i]
+
+		if len(heredocs) > 0 {
+			if plan.scanHeredocLine(heredocs[0], ln, i, edits, unsafe) {
+				heredocs = heredocs[1:]
+			}
+			continue
+		}
+
 		inBlock := block.found && ln.start >= block.start && ln.end <= block.end
 		inDecl := decl.found && i >= declFirst && i <= declLast
 		code := strings.TrimSpace(stripInlineComment(ln.text))
-
-		if !continued {
-			stmtStart = i
+		if inBlock || inDecl || code == "" {
+			continue
 		}
-		endsCont := strings.HasSuffix(code, `\`)
 
-		if !inBlock && !inDecl && code != "" && containsForkedLoader(code) {
-			if !continued && !endsCont && depth == 0 && forkedLoaderRe.MatchString(code) {
-				after := forkedLoaderPrefix + ln.text
-				replaced[i] = after
-				plan.changes = append(plan.changes, LegacyChange{
-					Kind:   LegacyKindForkedLoader,
-					Line:   i + 1,
-					Before: ln.text,
-					After:  after,
-				})
+		st := lexStatement(content, ln.start)
+		last := lineIndexAt(lines, st.end)
+		if st.end == ln.end || last < i {
+			last = i
+		}
+		stmtCode := strings.TrimSpace(content[ln.start:lines[last].end])
+
+		switch {
+		case containsForkedLoader(stmtCode):
+			if last == i && depth == 0 && forkedLoaderRe.MatchString(code) {
+				commentOut(i, LegacyKindForkedLoader)
 			} else {
-				plan.unsafe = append(plan.unsafe, legacyRef{line: i + 1, stmtStart: stmtStart + 1, forked: true})
+				unsafe(i, i, last, true)
 			}
-		} else if !inBlock && !inDecl && code != "" && containsLegacyRef(code) {
-			// A preceding `zinit ice` applies to the next zinit command, so
-			// disabling this line would silently re-target those ices.
-			pendingIce := strings.HasPrefix(code, "zinit ") && strings.HasPrefix(prevCode, "zinit ice")
-			if !continued && !endsCont && depth == 0 && !pendingIce && isSafeLegacyCommand(code) {
-				after := legacyDisabledPrefix + ln.text
-				replaced[i] = after
-				plan.changes = append(plan.changes, LegacyChange{
-					Kind:   LegacyKindCommentedOut,
-					Line:   i + 1,
-					Before: ln.text,
-					After:  after,
-				})
-			} else {
-				plan.unsafe = append(plan.unsafe, legacyRef{line: i + 1, stmtStart: stmtStart + 1})
-			}
+		case statementHasLegacyRef(st, stmtCode):
+			plan.migrateStatement(lines, st, i, last, depth, iceLines, edits, commentOut, unsafe)
 		}
 
-		if !inDecl {
-			depth = max(0, depth+blockDepthDelta(code))
+		if last == i && depth == 0 && !st.listOp && isZinitIceCommand(code) {
+			iceLines = append(iceLines, i)
+		} else {
+			iceLines = nil
 		}
-		if code != "" {
-			prevCode = code
+		for _, spec := range st.heredocs {
+			isAntigenBundles := len(st.words) >= 2 && st.words[0].text == antigenCommand && st.words[1].text == "bundles"
+			heredocs = append(heredocs, heredocBody{spec: spec, antigen: isAntigenBundles})
 		}
-		continued = endsCont
+		for l := i; l <= last; l++ {
+			depth = max(0, depth+blockDepthDelta(strings.TrimSpace(stripInlineComment(lines[l].text))))
+		}
+		i = last
 	}
 
 	for idx := range plan.unsafe {
 		ref := &plan.unsafe[idx]
-		ref.stmtEnd = statementEnd(lines, ref.line-1) + 1
 		ref.hint = legacyEditHint(lines, *ref)
 	}
 	if len(plan.unsafe) > 0 {
+		plan.changes = nil
 		plan.updated = content
 		return plan
 	}
 
-	updated := content
-	if len(replaced) > 0 {
-		var b strings.Builder
-		b.Grow(len(content) + len(replaced)*len(legacyDisabledPrefix))
-		for i, ln := range lines {
-			if r, ok := replaced[i]; ok {
-				b.WriteString(r)
-			} else {
-				b.WriteString(ln.text)
-			}
-			if ln.next > ln.end {
-				b.WriteByte('\n')
-			}
-		}
-		updated = b.String()
-	}
-
+	updated := applyLineEdits(lines, edits)
 	if declHasLegacy {
 		if stripped, ok := removeOMZPlugin(updated, legacyName); ok {
 			tokenLine := declFirst
-			for i := declFirst; i <= declLast; i++ {
-				if strings.Contains(stripInlineComment(lines[i].text), legacyName) {
-					tokenLine = i
+			for l := declFirst; l <= declLast; l++ {
+				if strings.Contains(stripInlineComment(lines[l].text), legacyName) {
+					tokenLine = l
 					break
 				}
 			}
-			plan.changes = append(plan.changes, LegacyChange{
-				Kind:   LegacyKindPluginEntry,
-				Line:   tokenLine + 1,
-				Before: lines[tokenLine].text,
-			})
+			plan.changes = append(plan.changes, LegacyChange{Kind: LegacyKindPluginEntry, Line: tokenLine + 1, Before: lines[tokenLine].text})
 			updated = stripped
 		}
 	}
@@ -197,6 +206,107 @@ func planLegacyMigration(content string) legacyPlan {
 	slices.SortFunc(plan.changes, func(a, b LegacyChange) int { return a.Line - b.Line })
 	plan.updated = updated
 	return plan
+}
+
+// scanHeredocLine handles one line inside a heredoc body and reports whether
+// it is the closing delimiter. A legacy line can only be removed from an
+// `antigen bundles` heredoc, which cannot hold comments; anywhere else it is
+// data setup must not touch.
+func (plan *legacyPlan) scanHeredocLine(h heredocBody, ln lineSpan, i int, edits map[int]lineEdit, unsafe func(int, int, int, bool)) bool {
+	body := ln.text
+	if h.spec.stripTabs {
+		body = strings.TrimLeft(body, "\t")
+	}
+	if body == h.spec.delim {
+		return true
+	}
+	if !containsLegacyRef(body) {
+		return false
+	}
+	if fields := strings.Fields(body); h.antigen && unquote(fields[0]) == legacyRepo {
+		edits[i] = lineEdit{del: true}
+		plan.changes = append(plan.changes, LegacyChange{Kind: LegacyKindHeredocLine, Line: i + 1, Before: ln.text})
+	} else {
+		unsafe(i, i, i, false)
+	}
+	return false
+}
+
+// migrateStatement handles one statement that references zsh-history-enquirer.
+func (plan *legacyPlan) migrateStatement(
+	lines []lineSpan, st lexedStatement, first, last, depth int, iceLines []int,
+	edits map[int]lineEdit, commentOut func(int, string), unsafe func(int, int, int, bool),
+) {
+	if depth > 0 || st.listOp || !st.ok {
+		unsafe(first, first, last, false)
+		return
+	}
+	if zinitForIndex(st.words) >= 0 {
+		fe, ok := migrateZinitFor(lines, st, first, last)
+		if !ok {
+			unsafe(firstLegacyLine(lines, first, last), first, last, false)
+			return
+		}
+		maps.Copy(edits, fe.edits)
+		plan.changes = append(plan.changes, fe.change)
+		return
+	}
+	code := strings.TrimSpace(stripInlineComment(lines[first].text))
+	if first != last || !isSafeLegacyCommand(code) {
+		unsafe(firstLegacyLine(lines, first, last), first, last, false)
+		return
+	}
+	// `zinit ice` applies to the next zinit command, so the ice lines right
+	// above a legacy load are disabled together with it.
+	if fields := strings.Fields(code); len(fields) > 0 && isZinitCommand(fields[0]) {
+		for _, l := range iceLines {
+			commentOut(l, LegacyKindCommentedOut)
+		}
+	}
+	commentOut(first, LegacyKindCommentedOut)
+}
+
+func statementHasLegacyRef(st lexedStatement, stmtCode string) bool {
+	for _, w := range st.words {
+		if strings.Contains(w.text, legacyName) || unquote(w.text) == legacyBrewWidget {
+			return true
+		}
+	}
+	return len(st.words) == 0 && containsLegacyRef(stmtCode)
+}
+
+func firstLegacyLine(lines []lineSpan, first, last int) int {
+	for l := first; l <= last; l++ {
+		if containsLegacyRef(stripInlineComment(lines[l].text)) {
+			return l
+		}
+	}
+	return first
+}
+
+func isZinitIceCommand(code string) bool {
+	fields := strings.Fields(code)
+	return len(fields) >= 2 && isZinitCommand(fields[0]) && fields[1] == "ice" &&
+		!strings.HasSuffix(code, `\`) && !strings.ContainsAny(code, ";&|")
+}
+
+func applyLineEdits(lines []lineSpan, edits map[int]lineEdit) string {
+	var b strings.Builder
+	for i, ln := range lines {
+		e, ok := edits[i]
+		if ok && e.del {
+			continue
+		}
+		if ok {
+			b.WriteString(e.text)
+		} else {
+			b.WriteString(ln.text)
+		}
+		if ln.next > ln.end {
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
 }
 
 func containsForkedLoader(code string) bool {
@@ -249,8 +359,19 @@ func isSafeLegacyCommand(code string) bool {
 	switch fields[0] {
 	case antigenCommand:
 		return len(fields) == 3 && fields[1] == "bundle" && unquote(fields[2]) == legacyRepo
-	case zinitCommand:
-		return len(fields) == 3 && (fields[1] == "light" || fields[1] == "load") && unquote(fields[2]) == legacyRepo
+	case zinitCommand, "zi":
+		if len(fields) < 2 {
+			return false
+		}
+		switch fields[1] {
+		case "light", loadSubcommand:
+			return len(fields) == 3 && unquote(fields[2]) == legacyRepo
+		case "snippet":
+			return len(fields) >= 3 && strings.Contains(fields[len(fields)-1], legacyName)
+		}
+		return false
+	case "zgen", "zgenom":
+		return len(fields) >= 3 && fields[1] == loadSubcommand && unquote(fields[2]) == legacyRepo
 	case "zplug":
 		return len(fields) == 2 && unquote(fields[1]) == legacyRepo
 	case "autoload":
