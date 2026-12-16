@@ -98,9 +98,11 @@ writability preflight, so an aborted run changes nothing.
   legacy package removal commands, the re-run command, and the complete managed
   block to paste by hand.
 - **Exit codes**: `0` configured, already configured, removed, or nothing to
-  remove; `1` unexpected error (including invalid setup flags); `2` manual
-  action required. `--best-effort` turns `2` into `0` and still prints the
-  guidance, so package-manager installs never fail.
+  remove; `2` error (the CLI-wide `ExitError`, including invalid setup flags);
+  `3` manual action required. A dedicated code keeps "manual action" distinct
+  from older binaries rejecting a new flag such as `--add-path` with `2`.
+  `--best-effort` turns `3` into `0` and still prints the guidance, so
+  package-manager installs never fail.
 - **Idempotency & uninstall**: re-runs update the managed block in place,
   never duplicate manual `zshireki` references, and support `--dry-run`;
   `--uninstall` removes the managed block (including the PATH line) and the

@@ -475,6 +475,8 @@ func TestS08_InstallerLayoutPathInjectionSurvivesLoginProfile(t *testing.T) {
 	}
 }
 
+// TestS08_LegacyZinitForBlockStopsWithGuidance expects exit code 3 (manual
+// action required), mapped to 0 by --best-effort, with .zshrc left untouched.
 func TestS08_LegacyZinitForBlockStopsWithGuidance(t *testing.T) {
 	cfg := harness.LoadEnvConfig()
 	homeDir := t.TempDir()
@@ -489,7 +491,7 @@ func TestS08_LegacyZinitForBlockStopsWithGuidance(t *testing.T) {
 		args     []string
 		wantCode int
 	}{
-		{wantCode: 2},
+		{wantCode: 3},
 		{args: []string{"--best-effort"}, wantCode: 0},
 	} {
 		stdout, stderr, code := runSetupBinary(t, cfg.BinaryPath, homeDir, "/usr/local/bin:"+s08MinimalPath, tc.args...)

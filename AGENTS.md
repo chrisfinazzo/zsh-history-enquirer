@@ -56,7 +56,7 @@ perceptible lag at shell startup or during interactive recall:
    global `postinstall`, and Homebrew `post_install` delegate to it (package
    hooks with `--best-effort`); no other installer, hook, or runtime path may
    touch `~/.zshrc`. Setup stays symlink-safe and idempotent, writes nothing
-   unless every edit is provably safe, and otherwise stops with exit code `2`
+   unless every edit is provably safe, and otherwise stops with exit code `3`
    and step-by-step manual guidance. Every channel activates via zero-fork
    `source` of the static Zsh widget file.
 6. **Isolated verification**: Unit tests must have zero host side effects. E2E

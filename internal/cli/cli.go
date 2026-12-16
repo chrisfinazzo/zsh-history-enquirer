@@ -56,8 +56,8 @@ Setup Behavior:
 
 Setup Exit Codes:
   0  configured, already configured, removed, or nothing to remove
-  1  unexpected error
-  2  manual action required; no files were changed (0 with --best-effort)
+  2  error (including invalid setup flags)
+  3  manual action required; no files were changed (0 with --best-effort)
 
 Environment:
   HISTFILE             Default history file path when --history-file is omitted
@@ -274,17 +274,10 @@ func executeSetup(opts *config.SetupOptions, streams tty.IOStreams) int {
 	})
 	if err != nil {
 		fmt.Fprintf(streams.Stderr, "zshireki setup: %v\n", err)
-		return setupExitError
+		return config.ExitError
 	}
 	return reportSetup(opts, &res, streams)
 }
-
-// Setup-specific exit codes (see "Setup Exit Codes" in usageText).
-const (
-	setupExitOK     = 0
-	setupExitError  = 1
-	setupExitManual = 2
-)
 
 func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStreams) int {
 	prefix := "zshireki setup: "
@@ -295,17 +288,17 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 	if res.Action == setup.ActionManualRequired {
 		fmt.Fprint(streams.Stderr, res.Guidance)
 		if opts.BestEffort {
-			return setupExitOK
+			return config.ExitConfirm
 		}
-		return setupExitManual
+		return config.ExitManualAction
 	}
 
 	if opts.Quiet {
-		return setupExitOK
+		return config.ExitConfirm
 	}
 	if res.Action == setup.ActionSkipped {
 		fmt.Fprintf(streams.Stderr, "%sskipped (%s)\n", prefix, res.Note)
-		return setupExitOK
+		return config.ExitConfirm
 	}
 
 	targetDesc := res.ZshrcPath
@@ -337,7 +330,7 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 	if !opts.DryRun && (res.Action == setup.ActionInstalled || res.Action == setup.ActionUpdated || res.Action == setup.ActionRemoved) {
 		fmt.Fprintf(streams.Stdout, "%srestart your shell (exec zsh) to apply\n", prefix)
 	}
-	return setupExitOK
+	return config.ExitConfirm
 }
 
 // Execute runs the zshireki CLI with the provided arguments and I/O streams,
@@ -353,10 +346,6 @@ func Execute(args []string, streams tty.IOStreams) int {
 	opts, err := ParseArgs(args, streams.Stderr)
 	if err != nil {
 		fmt.Fprintf(streams.Stderr, "zshireki: %v\n", err)
-		if len(args) > 0 && args[0] == "setup" {
-			// Exit code 2 is reserved for "manual action required" in setup.
-			return setupExitError
-		}
 		return config.ExitError
 	}
 

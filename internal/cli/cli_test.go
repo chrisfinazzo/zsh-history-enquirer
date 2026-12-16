@@ -540,8 +540,8 @@ func TestExecuteSetupFlagsAndExitCodes(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	if code := Execute([]string{"setup", "--bogus"}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr}); code != 1 {
-		t.Fatalf("setup usage error exit = %d, want 1 (2 is reserved for manual action)", code)
+	if code := Execute([]string{"setup", "--bogus"}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr}); code != config.ExitError {
+		t.Fatalf("setup usage error exit = %d, want %d", code, config.ExitError)
 	}
 
 	home := t.TempDir()
@@ -559,9 +559,9 @@ func TestExecuteSetupFlagsAndExitCodes(t *testing.T) {
 		args     []string
 		wantCode int
 	}{
-		{args: []string{"setup"}, wantCode: 2},
-		{args: []string{"setup", "--best-effort"}, wantCode: 0},
-		{args: []string{"setup", "--best-effort", "--quiet"}, wantCode: 0},
+		{args: []string{"setup"}, wantCode: config.ExitManualAction},
+		{args: []string{"setup", "--best-effort"}, wantCode: config.ExitConfirm},
+		{args: []string{"setup", "--best-effort", "--quiet"}, wantCode: config.ExitConfirm},
 	} {
 		stdout.Reset()
 		stderr.Reset()
