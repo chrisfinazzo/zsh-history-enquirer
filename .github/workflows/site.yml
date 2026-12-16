@@ -4,15 +4,18 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'v*'
     paths:
       - 'site/**'
       - 'cmd/**'
       - 'internal/**'
+      - 'Taskfile.yml'
       - '.github/workflows/site.yml'
   workflow_dispatch:
 
 concurrency:
-  group: site-${{ github.ref }}
+  group: site-deploy
   cancel-in-progress: true
 
 permissions:

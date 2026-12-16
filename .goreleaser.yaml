@@ -15,7 +15,7 @@ builds:
         -s -w
         -X github.com/zthxxx/zshireki/internal/version.version={{.Version}}
         -X github.com/zthxxx/zshireki/internal/version.commit={{.ShortCommit}}
-        -X github.com/zthxxx/zshireki/internal/version.date={{.Date}}
+        -X github.com/zthxxx/zshireki/internal/version.date={{.CommitDate}}
     goos:
       - darwin
       - linux

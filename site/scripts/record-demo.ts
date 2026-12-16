@@ -156,7 +156,7 @@ try {
   const page = await context.newPage()
   page.on('pageerror', err => console.error('[pageerror]', err))
 
-  await page.goto(preview.url, { waitUntil: 'domcontentloaded' })
+  await page.goto(`${preview.url}?auto=0`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('[data-terminal-state="ready"]', { timeout: 60_000 })
 
   // Hide xterm scrollbar so the terminal-only capture has clean edges on all 4 sides.

@@ -13,11 +13,16 @@ vars:
   MODULE: github.com/zthxxx/zshireki
   BUILD_DIR: bin
   BUILD_VERSION:
-    sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
+    sh: |
+      ver=$(git describe --tags --always --dirty 2>/dev/null || echo "dev")
+      case "$ver" in
+        v[0-9]*) ver="${ver#v}" ;;
+      esac
+      printf '%s' "$ver"
   COMMIT:
-    sh: git rev-parse --short HEAD 2>/dev/null || echo "unknown"
+    sh: git rev-parse --short=7 HEAD 2>/dev/null || echo "unknown"
   DATE:
-    sh: date -u '+%Y-%m-%dT%H:%M:%SZ'
+    sh: TZ=UTC0 git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%SZ'
   HOST_ARCH:
     sh: |
       case "$(uname -m)" in

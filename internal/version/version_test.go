@@ -18,9 +18,9 @@ func TestResolve(t *testing.T) {
 		want      Info
 	}{
 		{
-			name:      "ldflags injected skips build info",
+			name:      "ldflags injected normalizes leading v and shortens commit",
 			ver:       "v1.2.3",
-			rev:       "abc1234",
+			rev:       "abc123456789",
 			buildDate: "2026-04-01T00:00:00Z",
 			bi: &debug.BuildInfo{
 				Main: debug.Module{Version: "v9.9.9"},
@@ -30,9 +30,21 @@ func TestResolve(t *testing.T) {
 				},
 			},
 			want: Info{
-				Version: "v1.2.3",
+				Version: "1.2.3",
 				Commit:  "abc1234",
 				Date:    "2026-04-01T00:00:00Z",
+			},
+		},
+		{
+			name:      "semver prerelease matches identically with or without leading v",
+			ver:       "v1.0.0-beta.0",
+			rev:       "1a2b3c4",
+			buildDate: "2026-12-16T07:00:00Z",
+			bi:        nil,
+			want: Info{
+				Version: "1.0.0-beta.0",
+				Commit:  "1a2b3c4",
+				Date:    "2026-12-16T07:00:00Z",
 			},
 		},
 		{
@@ -48,7 +60,7 @@ func TestResolve(t *testing.T) {
 				},
 			},
 			want: Info{
-				Version: "v0.3.1",
+				Version: "0.3.1",
 				Commit:  "0123456",
 				Date:    "2026-04-10T12:34:56Z",
 			},

@@ -644,6 +644,8 @@ subscribeDownloads((summary) => {
   }
 })
 
+const AUTO_OPEN_WIDGET = new URLSearchParams(window.location.search).get('auto') !== '0'
+
 async function startSession(): Promise<void> {
   cancelActiveDemo()
   bootFatalError = undefined
@@ -675,6 +677,8 @@ async function startSession(): Promise<void> {
     currentMachine = machine
     primary.term.ensureOpen()
     await primary.term.attach(machine, { reportBootStage: true, focusOnReady: true })
+    if (AUTO_OPEN_WIDGET && primary.term.state === 'ready' && activeTabId === primary.id && !activeDemoAbort)
+      primary.term.send('\x12')
   }
   catch (error) {
     currentMachine = undefined

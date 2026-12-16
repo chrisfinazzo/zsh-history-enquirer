@@ -44,8 +44,8 @@ func (i Info) String() string {
 
 func resolve(ver, rev, buildDate string, bi *debug.BuildInfo) Info {
 	info := Info{
-		Version: ver,
-		Commit:  rev,
+		Version: normalizeVersion(ver),
+		Commit:  shortenCommit(rev),
 		Date:    buildDate,
 	}
 	if info.Version != defaultVersion || bi == nil {
@@ -53,7 +53,7 @@ func resolve(ver, rev, buildDate string, bi *debug.BuildInfo) Info {
 	}
 
 	if bi.Main.Version != "" && bi.Main.Version != "(devel)" {
-		info.Version = bi.Main.Version
+		info.Version = normalizeVersion(bi.Main.Version)
 	}
 
 	for _, setting := range bi.Settings {
@@ -70,6 +70,15 @@ func resolve(ver, rev, buildDate string, bi *debug.BuildInfo) Info {
 	}
 
 	return info
+}
+
+// normalizeVersion strips a leading "v" from SemVer-like strings so GoReleaser,
+// Taskfile, and `go install` builds report identical versions.
+func normalizeVersion(ver string) string {
+	if len(ver) >= 2 && ver[0] == 'v' && ver[1] >= '0' && ver[1] <= '9' {
+		return ver[1:]
+	}
+	return ver
 }
 
 func shortenCommit(rev string) string {
