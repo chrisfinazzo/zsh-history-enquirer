@@ -34,9 +34,10 @@ user can:
 
 - **No background daemon or external database**: reads `$HISTFILE` directly on
   invocation with zero sync lag or schema drift.
-- **No automatic `.zshrc` mutation**: installation never edits user dotfiles;
-  every install channel activates by sourcing a static `.zsh` file with zero
-  subprocess forks at shell startup.
+- **No silent `.zshrc` mutation**: only `zshireki setup` edits dotfiles
+  (symlink-safe, idempotent, and stopping with manual guidance when an edit
+  is not provably safe); every install channel activates by sourcing a static
+  `.zsh` file with zero subprocess forks at shell startup.
 - **No auto-execution**: pressing `Enter` or `Tab` always places the command
   into the ZLE buffer for review and editing first.
 - **No opaque ranking heuristics**: filtering is deterministic case-insensitive
