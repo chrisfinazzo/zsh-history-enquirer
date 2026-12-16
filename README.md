@@ -233,14 +233,13 @@ zshireki setup
 
 ```zsh
 # >>> zshireki >>>
-[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
-[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+[[ -r "$HOME/.local/share/zshireki/zshireki.zsh" ]] && source "$HOME/.local/share/zshireki/zshireki.zsh"
 # <<< zshireki <<<
 ```
 
 - **One plain `source`, zero forks**: loading `zshireki` never starts a subprocess, so your prompt theme renders as fast as before. The block sources the installed widget file directly, which always matches the installed binary after upgrades.
 - **Placed after your framework**: with Oh My Zsh, Zinit, or Antigen, the block goes after the framework loads (by default at the end of `~/.zshrc`) so no other plugin re-binds `Ctrl+R`. It never uses `zinit snippet`, `antigen bundle`, or an Oh My Zsh `plugins=(...)` entry, because those keep stale copies of the widget and `zinit snippet` forks on first load.
-- **`PATH`**: when the `zshireki` binary lives outside your `PATH` (such as `~/.zshireki/bin` from the quick installer), the block also prepends its directory to `PATH` in `~/.zshrc`; `--add-path` forces this line. Homebrew and npm installs are already on `PATH` and get only the `source` line.
+- **No `PATH` changes**: every install channel puts the binary in a directory that is already on your `PATH` (the quick installer uses `<prefix>/bin`, such as `~/.local/bin`, with the widget in `<prefix>/share/zshireki/`, the same layout as Homebrew), so the block only sources the widget. A `PATH` line left by the 2.0.0 installer (`~/.zshireki/bin`) is kept only while that directory still holds the running `zshireki` and is missing from `PATH`; otherwise re-running removes it.
 - **Cleanup of earlier setups**: re-running removes what earlier `zshireki` betas added (`zinit snippet` or `antigen bundle` lines in the block, `zshireki` in `plugins=(...)`, and copied widget directories that contain nothing else).
 
 Preview changes with `zshireki setup --dry-run`, remove managed entries cleanly with `zshireki setup --uninstall`, or skip the npm post-install hook with `ZSHIREKI_NO_POSTINSTALL=1`.
@@ -250,9 +249,8 @@ Preview changes with `zshireki setup --dry-run`, remove managed entries cleanly 
 If you prefer managing `~/.zshrc` yourself, add one `source` line for the installed widget file near the **end** of `~/.zshrc`, after any plugin framework or `bindkey` setup so nothing overrides `Ctrl+R`:
 
 ```zsh
-# Quick installer (default ~/.zshireki)
-[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
-source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+# Quick installer (<prefix>/share/zshireki/zshireki.zsh for the prefix it reported, e.g. ~/.local)
+source "$HOME/.local/share/zshireki/zshireki.zsh"
 
 # Homebrew (Apple Silicon: /opt/homebrew, Intel macOS: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
 source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
@@ -390,33 +388,45 @@ Both widgets bind `Ctrl+R`. Remove the old one first, because a deferred plugin 
 
 #### What `zshireki setup` migrates automatically
 
-`zshireki setup` handles legacy references that sit on a line of their own:
+`zshireki setup` migrates every configuration the old channels wrote, in the same atomic write that adds its `source` block, and prints each change with its `file:line`:
 
-| Legacy line in `~/.zshrc` | Added by | Action |
+| Legacy configuration in `~/.zshrc` | Added by | Action |
 | --- | --- | --- |
-| `zsh-history-enquirer` inside `plugins=(...)` | `npm install -g zsh-history-enquirer` or the old `installer.zsh` one-liner (Oh My Zsh) | Removes the token |
-| `` source `npm root -g`/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh `` | Manual setup without Oh My Zsh | Comments out the line |
+| `zsh-history-enquirer` inside `plugins=(...)`, single- or multi-line | `npm install -g zsh-history-enquirer` or the old `installer.zsh` one-liner (Oh My Zsh) | Removes the entry |
+| `` source `npm root -g`/zsh-history-enquirer/zsh-history-enquirer.plugin.zsh `` or its `$(...)` form | Manual setup | Comments out the line |
 | `antigen bundle zthxxx/zsh-history-enquirer` | Antigen | Comments out the line |
-| `zinit light zthxxx/zsh-history-enquirer` (no ice modifiers) | Zinit | Comments out the line |
-| `zplug "zthxxx/zsh-history-enquirer"` | zplug | Comments out the line |
-| `autoload -U history_enquire` and `history_enquire` | Homebrew | Comments out both lines |
+| `zthxxx/zsh-history-enquirer` inside an `antigen bundles <<EOBUNDLES` heredoc | Antigen | Deletes the line (a heredoc cannot hold comments) |
+| `zinit light` / `zinit load zthxxx/zsh-history-enquirer`, with any `zinit ice …` lines right above it | Zinit | Comments out the load line and its ice lines (an ice applies to the next zinit command) |
+| `zthxxx/zsh-history-enquirer` inside a multi-line `zinit … for \` block, with its ice modifiers | Zinit | Removes the entry and the ice lines that belong to it; comments out the whole statement if it was the only plugin |
+| `zinit snippet …zsh-history-enquirer…`, `zplug "zthxxx/zsh-history-enquirer"`, `zgen load` / `zgenom load zthxxx/zsh-history-enquirer` | Zinit, zplug, zgen / zgenom | Comments out the line |
+| `autoload -U history_enquire` and `history_enquire`, or `bindkey … history_enquire` | Homebrew caveats, custom bindings | Comments out the lines |
 
-Commented-out lines carry the `# [zshireki setup] disabled legacy:` prefix. Delete them once you have reviewed them.
-
-`zshireki setup` also replaces a single-line `eval "$(zshireki init zsh)"` or `source <(zshireki init zsh)` loader with its `source` block, commenting the old line out with the `# [zshireki setup] replaced forked loader:` prefix, because such loaders fork a process on every shell start.
-
-#### What needs a manual edit
-
-`zshireki setup` does not edit a legacy reference inside a multi-line construct. Typical cases are a Zinit `for` block with ice modifiers, or a reference inside an `if` block or loop:
+For a Zinit `for` block such as
 
 ```zsh
 zinit light-mode depth=1 wait lucid for \
     multisrc='*.plugin.zsh' \
         zthxxx/zsh-history-enquirer \
-    zsh-users/zsh-autosuggestions
+    atinit="ZINIT[COMPINIT_OPTS]=-C" \
+        zdharma-continuum/fast-syntax-highlighting
 ```
 
-Delete the `zthxxx/zsh-history-enquirer \` line together with the ice lines directly above it that belong to it (`multisrc='*.plugin.zsh' \` here). If it was the last entry of the block, remove the trailing `\` from the line that is now last. Then run `zshireki setup` again.
+setup deletes the `multisrc='*.plugin.zsh' \` and `zthxxx/zsh-history-enquirer \` lines and keeps every other entry. It re-reads the rewritten statement before writing and only accepts it when the other entries are unchanged and the statement still ends on its last line.
+
+Commented-out lines carry the `# [zshireki setup] disabled legacy:` prefix; delete them once you have reviewed them. setup also deletes the Oh My Zsh plugin directory the old npm package created (`$ZSH_CUSTOM/plugins/zsh-history-enquirer`) when it holds nothing but that symlink, and prints cleanup commands for the leftovers it finds but does not remove (an antigen cache, a Zinit clone, the old npm package or Homebrew keg).
+
+`zshireki setup` also replaces a single-line `eval "$(zshireki init zsh)"` or `source <(zshireki init zsh)` loader with its `source` block, commenting the old line out with the `# [zshireki setup] replaced forked loader:` prefix, because such loaders fork a process on every shell start.
+
+#### What needs a manual edit
+
+setup stops without writing anything, prints each `file:line` with the edit to make, and exits with code `3` only when a legacy reference:
+
+- sits inside an `if`, a loop, or a function body;
+- is part of a list or pipeline with `;`, `&&`, `||`, or `|`;
+- is in a Zinit `for` block that cannot be rewritten and re-read cleanly (for example ice modifiers after the last plugin);
+- or when `~/.zshrc` is not writable.
+
+Make those edits, then run `zshireki setup` again.
 
 #### npm (including the `installer.zsh` one-liner)
 
@@ -425,9 +435,9 @@ The old package's uninstall hook runs `perl -i` over `~/.zshrc`. It deletes ever
 ```bash
 npm uninstall -g --ignore-scripts zsh-history-enquirer
 curl -fsSL https://zshireki.zthxxx.me/install | sh
-# Remove the Oh My Zsh plugin link the old package created
-rm -rf "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-history-enquirer"
 ```
+
+`zshireki setup` removes the Oh My Zsh plugin link the old package created.
 
 #### Homebrew
 
@@ -444,7 +454,7 @@ The old Homebrew formula asked you to add `autoload -U history_enquire` and `his
 
 #### Antigen, Zinit, zplug, or a manual `source`
 
-These setups load the plugin script, while the `zsh-history-enquirer` command comes from the npm package. Uninstall that as shown in [npm](#npm-including-the-installerzsh-one-liner), install `zshireki`, and let `zshireki setup` migrate the line. Then remove the cached plugin copy:
+These setups load the plugin script, while the `zsh-history-enquirer` command comes from the npm package. Uninstall that as shown in [npm](#npm-including-the-installerzsh-one-liner), install `zshireki`, and let `zshireki setup` migrate the configuration. Then remove the cached plugin copy (setup prints the command for each copy it finds):
 
 ```bash
 antigen purge zthxxx/zsh-history-enquirer    # Antigen
