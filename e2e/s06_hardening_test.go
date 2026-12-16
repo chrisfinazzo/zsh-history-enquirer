@@ -522,7 +522,8 @@ func TestS06_ZeroMatchTabAndMidLineCtrlGPreserveRBuffer(t *testing.T) {
 }
 
 func TestS06_LiteralWhitespaceQuotesVarsAndSubshellsZeroExpansion(t *testing.T) {
-	pwnDir, err := os.MkdirTemp("", "zp")
+	// Short absolute dir: macOS $TMPDIR (/var/folders/...) soft-wraps the command across rows.
+	pwnDir, err := os.MkdirTemp("/tmp", "zp")
 	if err != nil {
 		t.Fatalf("create short temp dir: %v", err)
 	}

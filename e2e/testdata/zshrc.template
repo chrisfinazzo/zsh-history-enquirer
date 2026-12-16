@@ -1,10 +1,18 @@
 # Isolated E2E Zsh configuration — never touches host dotfiles.
+
+# Login shells on some distros (e.g. OpenWrt /etc/banner) print a MOTD before .zshrc;
+# start from a blank screen so row assertions do not depend on the host's banner.
+print -n '\e[H\e[2J\e[3J'
 unsetopt BEEP
 unsetopt PROMPT_SP
 setopt EXTENDED_HISTORY
 setopt HIST_IGNORE_DUPS
 setopt HIST_IGNORE_SPACE
 setopt INTERACTIVE_COMMENTS
+
+# Login shells on Alpine/OpenWrt re-source /etc/profile, which resets PATH;
+# restore the session PATH so a binary outside the distro default dirs stays reachable.
+export PATH={{printf "%q" .PathEnv}}
 
 {{if not .SkipDefaultHistFile}}
 export HISTFILE={{printf "%q" .HistFile}}

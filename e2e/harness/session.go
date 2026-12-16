@@ -83,6 +83,7 @@ type zshrcTemplateData struct {
 	SkipDefaultHistFile bool
 	BinaryPath          string
 	InitBinaryCmd       string
+	PathEnv             string
 	PluginPath          string
 	PromptExpr          string
 	StateFile           string
@@ -152,6 +153,7 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 			SkipDefaultHistFile: opts.SkipDefaultHistFile,
 			BinaryPath:          envCfg.BinaryPath,
 			InitBinaryCmd:       initBinaryCmd,
+			PathEnv:             pathEnv,
 			PluginPath:          envCfg.PluginPath,
 			PromptExpr:          zshQuote(opts.Prompt),
 			StateFile:           stateFile,
