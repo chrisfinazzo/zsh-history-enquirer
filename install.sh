@@ -197,6 +197,19 @@ latest_tag_from_redirect() {
   esac
 }
 
+# latest_tag_from_atom prints the newest release tag, pre-releases included, from the
+# releases Atom feed, which is not subject to the API rate limit of shared egress IPs.
+latest_tag_from_atom() {
+  atom_url="${download_base%/download}.atom"
+  if [ "$downloader" = curl ]; then
+    feed=$(curl -fsSL "$atom_url" 2>/dev/null || true)
+  else
+    feed=$(wget -qO- "$atom_url" 2>/dev/null || true)
+  fi
+  # One XML tag per line, so the first match is the newest entry even in a single-line feed.
+  printf '%s\n' "$feed" | tr '<' '\n' | sed -n 's#.*/releases/tag/\([^"]*\)".*#\1#p' | head -n 1
+}
+
 resolve_version() {
   if [ -n "$version" ]; then
     version=${version#v}
@@ -215,6 +228,9 @@ resolve_version() {
       ;;
     beta)
       tag=$(api_get "$api_base/repos/$repo/releases?per_page=20" 2>/dev/null | first_release_tag || true)
+      if [ -z "$tag" ]; then
+        tag=$(latest_tag_from_atom)
+      fi
       if [ -z "$tag" ]; then
         die "could not list releases of $repo from $api_base (rate limited or unreachable).
        Set GITHUB_TOKEN, or pin a version with: --version <version>"

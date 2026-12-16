@@ -43,7 +43,8 @@ type s09LatestMode int
 const (
 	// s09LatestOK serves the stable release from the /releases/latest API.
 	s09LatestOK s09LatestMode = iota
-	// s09LatestAPIError fails the API so install.sh must use the HTML redirect.
+	// s09LatestAPIError fails every API call (rate limit) so install.sh must use
+	// the HTML redirect for stable and the releases Atom feed for beta.
 	s09LatestAPIError
 	// s09LatestNone mimics a repository with prereleases only (API 404, redirect without tag).
 	s09LatestNone
@@ -163,6 +164,20 @@ func (f *fakeReleaseServer) serve(w http.ResponseWriter, r *http.Request) {
 		default:
 			f.writeJSON(w, f.release(s09Stable, false, false))
 		}
+	case r.URL.Path == apiPrefix && mode == s09LatestAPIError:
+		http.Error(w, `{"message":"API rate limit exceeded"}`, http.StatusForbidden)
+	case r.URL.Path == webPrefix+".atom":
+		// The feed lists published releases newest first; drafts never appear in it.
+		w.Header().Set("Content-Type", "application/atom+xml")
+		var b strings.Builder
+		b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">`)
+		for _, v := range []string{s09Beta, s09Stable, s09OlderStable} {
+			fmt.Fprintf(&b, `<entry><id>tag:github.com,2008:Repository/1/v%s</id>`+
+				`<link rel="alternate" type="text/html" href="%s%s/tag/v%s"/><title>v%s</title></entry>`,
+				v, f.URL, webPrefix, v, v)
+		}
+		b.WriteString(`</feed>`)
+		_, _ = w.Write([]byte(b.String()))
 	case r.URL.Path == apiPrefix:
 		f.writeJSON(w, []s09Release{
 			f.release(s09Draft, true, false),
@@ -430,6 +445,17 @@ func TestS09_InstallerStableWithoutStableReleaseSuggestsBeta(t *testing.T) {
 
 func TestS09_InstallerBetaChannelPicksNewestPrerelease(t *testing.T) {
 	srv := newFakeReleaseServer(t)
+	homeDir := t.TempDir()
+
+	run := runInstaller(t, srv, homeDir, "--channel", "beta", "--no-setup")
+	requireInstallerExit(t, run, 0)
+	requireDownloaded(t, srv, s09Beta)
+	requireInstalledFiles(t, filepath.Join(homeDir, ".zshireki"))
+}
+
+func TestS09_InstallerBetaFallsBackToReleasesAtom(t *testing.T) {
+	srv := newFakeReleaseServer(t)
+	srv.setLatestMode(s09LatestAPIError)
 	homeDir := t.TempDir()
 
 	run := runInstaller(t, srv, homeDir, "--channel", "beta", "--no-setup")
