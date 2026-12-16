@@ -229,36 +229,40 @@ The quick installer, global `npm` / `pnpm` installs, and Homebrew `post_install`
 zshireki setup
 ```
 
-`zshireki setup` is idempotent, **preserves symlinks** (editing the resolved target atomically rather than replacing `~/.zshrc`), and adapts automatically to your Zsh setup:
+`zshireki setup` is idempotent, **preserves symlinks** (editing the resolved target atomically rather than replacing `~/.zshrc`), and writes the same managed block for every Zsh setup:
 
-- **Oh My Zsh**: installs `zshireki.plugin.zsh` into `${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zshireki/` and adds `zshireki` to `plugins=(...)`.
-- **Zinit**: appends a managed `zinit snippet` block.
-- **Antigen**: inserts a managed `antigen bundle` block directly before `antigen apply`.
-- **Bare / Direct Zsh**: appends a managed `source` block at the end of `~/.zshrc`.
-- **`PATH`**: when the `zshireki` binary lives outside your `PATH` (such as `~/.zshireki/bin` from the quick installer), the managed block also prepends its directory to `PATH` in `~/.zshrc`; `--add-path` forces this line.
+```zsh
+# >>> zshireki >>>
+[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
+[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+# <<< zshireki <<<
+```
+
+- **One plain `source`, zero forks**: loading `zshireki` never starts a subprocess, so your prompt theme renders as fast as before. The block sources the installed widget file directly, which always matches the installed binary after upgrades.
+- **Placed after your framework**: with Oh My Zsh, Zinit, or Antigen, the block goes after the framework loads (by default at the end of `~/.zshrc`) so no other plugin re-binds `Ctrl+R`. It never uses `zinit snippet`, `antigen bundle`, or an Oh My Zsh `plugins=(...)` entry, because those keep stale copies of the widget and `zinit snippet` forks on first load.
+- **`PATH`**: when the `zshireki` binary lives outside your `PATH` (such as `~/.zshireki/bin` from the quick installer), the block also prepends its directory to `PATH` in `~/.zshrc`; `--add-path` forces this line. Homebrew and npm installs are already on `PATH` and get only the `source` line.
+- **Cleanup of earlier setups**: re-running removes what earlier `zshireki` betas added (`zinit snippet` or `antigen bundle` lines in the block, `zshireki` in `plugins=(...)`, and copied widget directories that contain nothing else).
 
 Preview changes with `zshireki setup --dry-run`, remove managed entries cleanly with `zshireki setup --uninstall`, or skip the npm post-install hook with `ZSHIREKI_NO_POSTINSTALL=1`.
 
 #### Manual Setup (Fallback)
 
-If you prefer managing `~/.zshrc` manually, source the static widget file near the **end** of `~/.zshrc` (after any plugin framework or `bindkey` setup so nothing overrides `^R`):
+If you prefer managing `~/.zshrc` yourself, add one `source` line for the installed widget file near the **end** of `~/.zshrc`, after any plugin framework or `bindkey` setup so nothing overrides `Ctrl+R`:
 
 ```zsh
+# Quick installer (default ~/.zshireki)
+[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"
+source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+
 # Homebrew (Apple Silicon: /opt/homebrew, Intel macOS: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
 source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
 
-# Zinit (with `zshireki` binary on $PATH)
-zinit ice pick"plugin/zshireki.plugin.zsh"
-zinit light zthxxx/zshireki
-
-# Antigen (with `zshireki` binary on $PATH)
-antigen bundle zthxxx/zshireki --loc=plugin
-
-# npm / pnpm, `go install`, or standalone binary: generate once, then source
-mkdir -p ~/.config/zshireki
-zshireki init zsh > ~/.config/zshireki/zshireki.zsh
-source ~/.config/zshireki/zshireki.zsh
+# npm / pnpm global install: paste the literal path printed by
+#   echo "$(npm root -g)/zshireki/plugin/zshireki.plugin.zsh"
+source /usr/local/lib/node_modules/zshireki/plugin/zshireki.plugin.zsh
 ```
+
+Keep the path literal: running `brew --prefix`, `npm root -g`, or any other command inside `~/.zshrc` forks a process on every shell start. For `go install` or a standalone binary without a widget file next to it, run `zshireki setup`; it writes the widget to `~/.config/zshireki/zshireki.zsh` and sources it.
 
 > **Tip**: Enabling `setopt INC_APPEND_HISTORY` or `setopt SHARE_HISTORY` in `~/.zshrc` flushes newly run commands to `$HISTFILE` immediately so they appear in search without waiting for the shell to exit.
 
@@ -310,8 +314,8 @@ bindkey '^X^R' _zshireki_widget
 ### CLI Options
 
 ```text
-zshireki init zsh
-zshireki setup [--plugin <path>] [--zshrc <path>] [--uninstall] [--dry-run] [--best-effort] [--quiet]
+zshireki setup [--plugin <path>] [--zshrc <path>] [--add-path] [--uninstall] [--dry-run] [--best-effort] [--quiet]
+zshireki init zsh   # print the widget script for packagers; do not eval it in ~/.zshrc
 zshireki [flags] [-- <query>]
 ```
 
@@ -398,6 +402,8 @@ Both widgets bind `Ctrl+R`. Remove the old one first, because a deferred plugin 
 | `autoload -U history_enquire` and `history_enquire` | Homebrew | Comments out both lines |
 
 Commented-out lines carry the `# [zshireki setup] disabled legacy:` prefix. Delete them once you have reviewed them.
+
+`zshireki setup` also replaces a single-line `eval "$(zshireki init zsh)"` or `source <(zshireki init zsh)` loader with its `source` block, commenting the old line out with the `# [zshireki setup] replaced forked loader:` prefix, because such loaders fork a process on every shell start.
 
 #### What needs a manual edit
 

@@ -27,11 +27,16 @@ perceptible lag at shell startup or during interactive recall:
 - **Zero JS runtime on the hot path**: Node.js, Bun, or Deno MUST NEVER sit in
   the `zshireki` execution path. Only a lightweight POSIX `#!/bin/sh` `exec`
   shim is permitted for npm/pnpm packaging.
-- **Zero subprocess forks in `~/.zshrc` startup**: always activate via `source`
-  of a static `.zsh` file (`plugin/zshireki.plugin.zsh`, Homebrew
-  `pkgshare/zshireki.zsh`, or a one-time `zshireki init zsh > ...` file).
-  NEVER recommend `eval "$(zshireki init zsh)"` or `$(brew --prefix)` in
-  `~/.zshrc`.
+- **Zero subprocess forks in `~/.zshrc` startup**: activation is one `source`
+  of the installed widget file (`$ZSHIREKI_INSTALL/plugin/zshireki.plugin.zsh`,
+  Homebrew `pkgshare/zshireki.zsh`, npm `plugin/zshireki.plugin.zsh`, or the
+  file `zshireki setup` writes). The same line serves Oh My Zsh, Zinit, and
+  Antigen, placed after the framework loads; never `zinit snippet`,
+  `antigen bundle`, `plugins=(...)` copies, `eval "$(...)"`, or command
+  substitutions such as `$(brew --prefix)` in `~/.zshrc`. Docs and guidance
+  only say "source the installed widget file" or "run `zshireki setup`";
+  `zshireki init zsh` is for packagers and image builds. `e2e/s10` enforces
+  zero forks on setup-generated `.zshrc` files.
 - **Minimal forks inside `_zshireki_widget`**: expand `$PROMPT` / `$PS2`
   in-process with `print -v` (zero subshell fork); the single `zshireki`
   process capture is the only fork per `Ctrl+R` keypress.

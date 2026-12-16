@@ -1125,7 +1125,7 @@
                     tabindex="-1"
                     data-tab-target="plugin"
                   >
-                    Plugin manager
+                    Quick installer
                   </button>
                   <button
                     id="shell-tab-npm"
@@ -1149,7 +1149,7 @@
                     tabindex="-1"
                     data-tab-target="cache"
                   >
-                    Static cache
+                    zshireki setup
                   </button>
                 </div>
 
@@ -1169,20 +1169,16 @@
 
                 <div id="shell-panel-plugin" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-plugin" data-tab-panel="plugin" hidden>
                   <div class="code-row is-multiline">
-                    <code><span class="tok-comment"># Zinit</span>
-<span class="tok-cmd">zinit</span> <span class="tok-sub">ice</span> <span class="tok-val">pick</span><span class="tok-str">"plugin/zshireki.plugin.zsh"</span>
-<span class="tok-cmd">zinit</span> <span class="tok-sub">light</span> <span class="tok-path">zthxxx/zshireki</span>
-
-<span class="tok-comment"># Antigen</span>
-<span class="tok-cmd">antigen</span> <span class="tok-sub">bundle</span> <span class="tok-path">zthxxx/zshireki</span> <span class="tok-flag">--loc=plugin</span></code>
+                    <code><span class="tok-op">[[</span> <span class="tok-str">":</span><span class="tok-var">$PATH</span><span class="tok-str">:"</span> <span class="tok-op">==</span> <span class="tok-str">*":</span><span class="tok-var">$HOME</span><span class="tok-path">/.zshireki/bin</span><span class="tok-str">:"*</span> <span class="tok-op">]]</span> <span class="tok-op">||</span> <span class="tok-cmd">export</span> <span class="tok-val">PATH</span><span class="tok-op">=</span><span class="tok-str">"</span><span class="tok-var">$HOME</span><span class="tok-path">/.zshireki/bin</span><span class="tok-str">:</span><span class="tok-var">$PATH</span><span class="tok-str">"</span>
+<span class="tok-cmd">source</span> <span class="tok-str">"</span><span class="tok-var">$HOME</span><span class="tok-path">/.zshireki/plugin/zshireki.plugin.zsh</span><span class="tok-str">"</span></code>
                     <button
                       class="copy-btn"
                       type="button"
-                      data-copy='zinit ice pick"plugin/zshireki.plugin.zsh"&#10;zinit light zthxxx/zshireki'
+                      data-copy='[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"&#10;source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"'
                     >Copy</button>
                   </div>
                   <p class="panel-note">
-                    For custom plugin-manager setups when auto-setup is skipped. Also works with Oh My Zsh (<code>custom/plugins/zshireki</code>) or direct <code>source /path/to/plugin/zshireki.plugin.zsh</code>.
+                    For the quick installer layout (<code>~/.zshireki</code>). The same plain <code>source</code> works with Oh My Zsh, Zinit, and Antigen: place it after the framework loads. No <code>zinit snippet</code>, <code>antigen bundle</code>, or <code>plugins=(...)</code> entry, so nothing forks or caches a stale copy.
                   </p>
                 </div>
 
@@ -1206,19 +1202,16 @@
 
                 <div id="shell-panel-cache" class="panel-body" role="tabpanel" aria-labelledby="shell-tab-cache" data-tab-panel="cache" hidden>
                   <div class="code-row is-multiline">
-                    <code><span class="tok-comment"># Generate once after installing or upgrading:</span>
-<span class="tok-cmd">mkdir</span> <span class="tok-flag">-p</span> <span class="tok-path">~/.config/zshireki</span> <span class="tok-op">&amp;&amp;</span> <span class="tok-cmd">zshireki</span> <span class="tok-sub">init zsh</span> <span class="tok-op">&gt;</span> <span class="tok-path">~/.config/zshireki/init.zsh</span>
-
-<span class="tok-comment"># Add to ~/.zshrc (zero subprocess forks at startup):</span>
-<span class="tok-cmd">source</span> <span class="tok-path">~/.config/zshireki/init.zsh</span></code>
+                    <code><span class="tok-comment"># Writes one managed source block to ~/.zshrc (preview with --dry-run):</span>
+<span class="tok-cmd">zshireki</span> <span class="tok-sub">setup</span></code>
                     <button
                       class="copy-btn"
                       type="button"
-                      data-copy='mkdir -p ~/.config/zshireki &amp;&amp; zshireki init zsh &gt; ~/.config/zshireki/init.zsh&#10;# Add to ~/.zshrc:&#10;source ~/.config/zshireki/init.zsh'
+                      data-copy='zshireki setup'
                     >Copy</button>
                   </div>
                   <p class="panel-note">
-                    Manual fallback for GitHub Releases, <code>go install</code>, or versioned dotfiles. Tip: enable <code>setopt SHARE_HISTORY</code> or <code>INC_APPEND_HISTORY</code> so new commands appear immediately.
+                    Works for every install channel, including GitHub Releases and <code>go install</code>: it sources the installed widget file (writing it to <code>~/.config/zshireki/zshireki.zsh</code> when the binary ships without one), symlink-safe and with zero startup forks. Tip: enable <code>setopt SHARE_HISTORY</code> or <code>INC_APPEND_HISTORY</code> so new commands appear immediately.
                   </p>
                 </div>
               </div>

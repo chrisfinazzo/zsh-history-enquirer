@@ -47,9 +47,18 @@ renders every terminal byte through a real VT emulator:
   attributes, `cvt` responds immediately through the pump instead of stalling
   until timeout.
 - **Per-Test Filesystem Isolation**: every test allocates a fresh
-  `t.TempDir()` containing isolated `HOME`, `ZDOTDIR` (minimal `.zshrc`
-  running `eval "$(zshireki init zsh)"`), and `HISTFILE`. Host dotfiles and
-  environment state are never mounted or read.
+  `t.TempDir()` containing isolated `HOME`, `ZDOTDIR` (minimal `.zshrc` that
+  `source`s the widget file, the only supported activation), and `HISTFILE`.
+  An isolated `.zprofile` restores `HOME`, `PATH`, and `HISTFILE` after the
+  system login profile. Host dotfiles and environment state are never mounted
+  or read.
+- **Zero-Fork Startup Guard (`s10`)**: setup-generated `.zshrc` files for
+  direct, Oh My Zsh, Zinit, and Antigen layouts are wrapped in an xtrace whose
+  `PS4` prints `$ZSH_SUBSHELL`. Zsh emits each traced command from the process
+  that runs it, and every fork (external command, command substitution,
+  pipeline element, subshell) runs in a child with `$ZSH_SUBSHELL >= 1`, so a
+  trace containing only `+zf:0:` markers proves the load forked nothing. A
+  control case asserts the guard flags `eval "$(zshireki init zsh)"`.
 
 ## Precompiled Static Harness in Container Matrix
 
@@ -71,8 +80,8 @@ container):
 This verifies in one pass that:
 
 - `zshireki` has zero dynamic libc dependencies on both glibc and musl.
-- `eval "$(zshireki init zsh)"` and `_zshireki_widget` work identically
-  across real Zsh builds on both distributions.
+- Sourcing the widget file and `_zshireki_widget` work identically across real
+  Zsh builds on both distributions.
 
 ## Failure Diagnostics & Artifacts
 

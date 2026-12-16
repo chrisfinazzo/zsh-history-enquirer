@@ -26,9 +26,9 @@ Every release publishes precompiled static binaries for four primary targets:
 
 ## Installation Channels
 
-All channels deliver the identical `zshireki` CLI binary and activate via
-**zero-fork static `source`** in `~/.zshrc` (never `eval "$(zshireki init zsh)"`
-on every shell startup):
+All channels deliver the identical `zshireki` CLI binary and activate with
+one **zero-fork `source`** of the installed widget file in `~/.zshrc`, written
+by `zshireki setup` or added by hand; no subprocess runs at shell startup:
 
 ### 1. Install Script (`install.sh`)
 
@@ -78,8 +78,9 @@ on every shell startup):
   `darwin/{arm64,amd64}` and `linux/{arm64,amd64}` (no source compilation
   required on user machines).
 - Runs `zshireki setup --best-effort --plugin #{opt_pkgshare}/zshireki.zsh` in
-  `def post_install` to auto-configure `~/.zshrc` (symlink-safe, adapting to
-  Oh My Zsh, Zinit, Antigen, or direct `source`) when permitted. When setup
+  `def post_install` to auto-configure `~/.zshrc` (symlink-safe; one `source`
+  of `#{opt_pkgshare}/zshireki.zsh` placed after any Oh My Zsh / Zinit /
+  Antigen load) when permitted. When setup
   needs a manual edit (exit `3` without `--best-effort`) or cannot write
   `$HOME` from the Homebrew sandbox, it changes nothing, prints the guidance,
   and exits `0` so `brew install` never fails.
@@ -115,8 +116,10 @@ on every shell startup):
 ### 5. Zsh Plugin Managers
 
 - Repository includes standalone zero-fork `plugin/zshireki.plugin.zsh`
-  (byte-for-byte identical to `internal/shell/zshireki.zsh`) compatible with
-  Oh My Zsh, Zinit, Antigen, and manual `source`.
+  (byte-for-byte identical to `internal/shell/zshireki.zsh`). With Oh My Zsh,
+  Zinit, or Antigen it is loaded by the same plain `source` line after the
+  framework loads, never through `zinit snippet`, `antigen bundle`, or a
+  `plugins=(...)` entry, which fork or cache copies that go stale on upgrade.
 - Registers `_zshireki_widget` directly in pure Zsh with zero `eval` or
   subprocess calls; gracefully falls back to Zsh's native
   `.history-incremental-search-backward` if `zshireki` is absent from `PATH`.
@@ -125,8 +128,8 @@ on every shell startup):
 
 - Standard Go toolchain build (`CGO_ENABLED=0 go build ./cmd/zshireki`) or
   `task build` via `Taskfile.yml`.
-- Generate the static widget file once (`zshireki init zsh > ~/.config/zshireki/init.zsh`)
-  and `source` it from `~/.zshrc`.
+- Run `zshireki setup`, which writes the embedded widget to
+  `~/.config/zshireki/zshireki.zsh` and adds the `source` block to `~/.zshrc`.
 
 ## Interactive Web Sandbox & Demo Media
 

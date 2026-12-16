@@ -6,25 +6,30 @@ codes, and ZLE buffer state transitions.
 
 ## Zero-Fork Shell Activation
 
-Every distribution channel activates by sourcing a **static** Zsh script in
-`~/.zshrc` with **zero subprocess forks** at shell startup:
+`~/.zshrc` loads zshireki with exactly one `source` of the installed widget
+file and **zero subprocesses**: no `eval "$(...)"`, no command substitution,
+no `zinit snippet`, and no plugin-manager copies. A forked loader delays the
+first prompt (and any prompt theme) on every shell start. The widget file
+binds the key to `_zshireki_widget`; the binary only runs when that key is
+pressed.
 
 ```zsh
+# Quick installer (default ~/.zshireki)
+source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"
+
 # Homebrew (Apple Silicon: /opt/homebrew, Intel: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
 source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
 
-# Zsh plugin managers (Oh My Zsh, Zinit, Antigen) or extracted release archive
-source /path/to/zshireki/plugin/zshireki.plugin.zsh
-
-# One-time static file generation (go install, npm/pnpm, or standalone binary)
-# mkdir -p ~/.config/zshireki && zshireki init zsh > ~/.config/zshireki/init.zsh
-source ~/.config/zshireki/init.zsh
+# npm / pnpm global install (literal path; never `$(npm root -g)` in .zshrc)
+source /usr/local/lib/node_modules/zshireki/plugin/zshireki.plugin.zsh
 ```
 
-`plugin/zshireki.plugin.zsh` and `internal/shell/zshireki.zsh` (emitted by
-`zshireki init zsh`) are byte-for-byte identical standalone pure Zsh scripts
-with zero `eval` calls and zero startup subprocesses. Documentation and
-installers MUST NOT recommend `eval "$(zshireki init zsh)"` in `~/.zshrc`.
+Documentation, the site, setup guidance, and installers describe only two
+ways to activate: source the installed widget file, or run `zshireki setup`
+(which writes that `source` line). `plugin/zshireki.plugin.zsh` and
+`internal/shell/zshireki.zsh` are byte-for-byte identical pure Zsh scripts;
+`zshireki init zsh` prints the latter for packagers and image builds and is
+never part of `.zshrc` loading.
 
 ### Automatic Symlink-Safe Setup (`zshireki setup`)
 
@@ -38,18 +43,22 @@ writability preflight, so an aborted run changes nothing.
   `os.Lstat` and `filepath.EvalSymlinks` (with bounded `os.Readlink` traversal
   for dangling symlinks) and performs atomic temp-file + `os.Rename` strictly
   on the **resolved target**, never replacing a symlink with a regular file.
-- **Framework adaptation** (ignoring `#`-commented lines):
-  1. **Oh My Zsh**: installs `zshireki.plugin.zsh` under
-     `${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zshireki/` and adds `zshireki`
-     to `plugins=(...)` when parseable (falling back to direct `source` if
-     complex/absent).
-  2. **Zinit**: managed `# >>> zshireki >>> ... # <<< zshireki <<<` block
-     invoking `zinit snippet "<pluginPath>"`.
-  3. **Antigen**: managed `antigen bundle "<pluginDir>"` block inserted
-     immediately before the first non-comment `antigen apply` line (falling
-     back to direct `source` if `antigen apply` is absent).
-  4. **Direct / any other framework**: managed `source "<pluginPath>"` block
-     appended to the end of `.zshrc`.
+- **One block for every framework**: Oh My Zsh, Zinit, Antigen, and plain
+  Zsh all get the same managed `# >>> zshireki >>> ... # <<< zshireki <<<`
+  block: the optional PATH line, then
+  `[[ -r "<widget>" ]] && source "<widget>"`. Framework detection (ignoring
+  `#`-commented lines) only decides placement and the reported label: the
+  block goes after the last framework load statement (`source
+  $ZSH/oh-my-zsh.sh`, `antigen apply`/`bundle`, zinit commands including
+  multi-line `for` statements, `zplug load`, `antidote load`), which by default
+  means the end of `.zshrc`, so framework plugins cannot rebind `^R` after
+  zshireki. An existing block that sits before such a statement moves to the
+  end; one already after it is updated in place.
+- **No widget copies**: setup never uses `zinit snippet` (forks `cp` on first
+  load and caches a copy), `antigen bundle`, or `$ZSH_CUSTOM/plugins` with a
+  `plugins=(...)` entry. Copies go stale on upgrade, and Homebrew
+  `post_install` cannot refresh them from its sandbox; sourcing the stable path
+  always loads the installed version.
 - **Stable widget paths**: the referenced widget never contains a versioned
   directory.
 
@@ -93,7 +102,18 @@ writability preflight, so an aborted run changes nothing.
   Any other reference (zinit `for` blocks and ice lines, lines containing `;`,
   `&`, `|`, `<` or `>` anywhere, bodies of `if`/loops/functions, continued
   lines) is left to the user.
-- **Manual-required stop**: when a legacy reference cannot be edited safely or
+- **Subprocess loader migration**: a top-level line that is exactly
+  `eval "$(zshireki init zsh)"`, its backtick form, or
+  `source <(zshireki init zsh)` (optionally with a path to the binary) is
+  commented out with the prefix `# [zshireki setup] replaced forked loader:`
+  and replaced by the managed block. Any other line running
+  `zshireki init zsh` stops setup with guidance.
+- **Setup v2 leftovers**: re-runs replace `zinit snippet` / `antigen bundle`
+  lines inside the managed block, remove `zshireki` from `plugins=(...)`, and
+  delete `$ZSH_CUSTOM/plugins/zshireki/` and
+  `$XDG_CONFIG_HOME/zshireki/plugin/` when the directory holds nothing but the
+  widget file setup copied there; otherwise the directory is kept and reported.
+- **Manual-required stop**: when a legacy reference or subprocess loader cannot be edited safely or
   a target is not writable (`EPERM`, `EACCES`, `EROFS`, read-only symlink
   targets), setup writes nothing and prints guidance to `stderr`: the reason,
   each affected `file:line` with its statement, a concrete edit suggestion
@@ -108,8 +128,8 @@ writability preflight, so an aborted run changes nothing.
   package-manager installs never fail.
 - **Idempotency & uninstall**: re-runs update the managed block in place,
   never duplicate manual `zshireki` references, and support `--dry-run`;
-  `--uninstall` removes the managed block (including the PATH line) and the
-  OMZ `plugins=(...)` entry.
+  `--uninstall` removes the managed block (including the PATH line), the
+  `zshireki` entry in `plugins=(...)`, and the setup v2 widget copies.
 
 Interactive `zshireki` search invocations MUST NEVER modify `~/.zshrc` or any
 other user configuration file.
