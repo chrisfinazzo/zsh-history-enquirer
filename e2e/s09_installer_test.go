@@ -638,6 +638,10 @@ func TestS09_InstallerRootPrefersUsrLocalBin(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires root (root pass of task ci:e2e:run)")
 	}
+	// Writes the real /usr/local/bin; only the throwaway CI container opts in.
+	if os.Getenv("E2E_ALLOW_SYSTEM_WRITES") != "1" {
+		t.Skip("set E2E_ALLOW_SYSTEM_WRITES=1 to let this test write /usr/local/bin (container root pass only)")
+	}
 	const usrLocalBin = "/usr/local/bin"
 	exe := filepath.Join(usrLocalBin, "zshireki")
 	original, origErr := os.ReadFile(exe)
