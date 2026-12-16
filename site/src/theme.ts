@@ -34,7 +34,7 @@ export function applyColorScheme(scheme: ColorScheme, persist = false): void {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (meta) {
     const pageBg = getComputedStyle(document.documentElement).getPropertyValue('--page-bg').trim()
-    meta.content = pageBg || (scheme === 'light' ? '#f4f5f7' : '#090b0f')
+    meta.content = pageBg || (scheme === 'light' ? '#f3f2ee' : '#070a0f')
   }
 
   for (const listener of listeners)

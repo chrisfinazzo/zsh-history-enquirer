@@ -671,7 +671,7 @@ function renderLightbox(index: number): void {
   lightboxDesc.textContent = desc
   lightboxCounter.textContent = `${lightboxIndex + 1} / ${shotTriggers.length}`
   lightboxImg.src = src
-  lightboxImg.alt = `${tool} — ${scenario} (${theme} mode)`
+  lightboxImg.alt = `${tool}: ${scenario} (${theme} mode)`
 }
 
 function syncLightboxImageForTheme(): void {
@@ -764,7 +764,7 @@ for (const copyBtn of document.querySelectorAll<HTMLButtonElement>('[data-copy]'
   const originalLabel = copyBtn.textContent || 'Copy'
   copyBtn.addEventListener('click', async () => {
     const value = copyBtn.dataset.copy ?? ''
-    const codeEl = copyBtn.closest('.code-row')?.querySelector('code') ?? null
+    const codeEl = copyBtn.closest('.code-row, .code-window')?.querySelector('code') ?? null
     clearTimeout(resetTimer)
     try {
       if (!navigator.clipboard?.writeText)

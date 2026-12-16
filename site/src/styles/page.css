@@ -1,35 +1,88 @@
 /* zshireki interactive landing page — Archival Precision Terminal Instrument design system.
-   Obsidian dark / archival drafting-paper light, cyan/teal accent echoing zshireki's ▎ focus bar,
-   zero violet/lavender, equal container edges, quiet 120-150ms micro-interactions. */
+   Obsidian dark / warm Japanese drafting stone light, cyan/teal accent echoing zshireki's ▎ focus bar,
+   full-bleed architectural bands, continuous 1px rails, outer hatched drafting gutters,
+   zero violet/lavender, zero scroll-reveal, zero looping animations. */
 
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --page-bg: #090b0f;
-  --page-surface: #0f131a;
-  --page-surface-elevated: #151b24;
-  --page-surface-inset: #0b0e13;
-  --page-hover: #1c2430;
+  --page-bg: #070a0f;
+  --zone-compare-bg: #0a0f17;
+  --page-surface: #0e131c;
+  --page-surface-elevated: #141b27;
+  --page-surface-inset: #090d14;
+  --page-hover: #1a2332;
   --page-border: rgb(180 198 222 / 11%);
   --page-border-strong: rgb(180 198 222 / 22%);
   --page-top-rim: rgb(255 255 255 / 6%);
   --page-text: #eef2f7;
-  --page-secondary: #98a6b8;
-  --page-muted: #6c798c;
+  --page-secondary: #9aa9bc;
+  --page-muted: #6f7d92;
   --page-accent: #56d4e4;
   --page-accent-ink: #071318;
   --page-accent-soft: rgb(86 212 228 / 10%);
-  --page-accent-border: rgb(86 212 228 / 36%);
+  --page-accent-border: rgb(86 212 228 / 38%);
   --page-ok: #79d9a0;
+
+  /* Brand & etymology */
   --brand-zsh: #eef2f7;
   --brand-bridge: #a6dce5;
   --brand-reki: #56d4e4;
-  --etym-zsh: rgb(238 242 247 / 48%);
-  --etym-reki: rgb(86 212 228 / 64%);
-  --hero-glow-primary: rgb(86 212 228 / 11%);
+  --etym-zsh: rgb(238 242 247 / 52%);
+  --etym-reki: rgb(86 212 228 / 68%);
+
+  /* Architectural frame, rails, gutters & atmospheric light pools */
+  --rail-line: rgb(168 192 224 / 11%);
+  --rail-cross-color: rgb(168 192 224 / 34%);
+  --hatch-line: rgb(168 192 224 / 7%);
+  --grid-line: rgb(168 192 224 / 6.5%);
+  --catchlight: rgb(86 212 228 / 42%);
+  --catchlight-soft: rgb(168 198 228 / 16%);
+  --hero-skylight: rgb(86 212 228 / 11%);
+  --hero-skylight-secondary: rgb(72 132 192 / 9%);
+  --hero-glow-primary: rgb(86 212 228 / 12%);
   --hero-glow-secondary: rgb(72 132 192 / 10%);
-  --dot-grid: rgb(164 192 220 / 13%);
-  --card-shadow: 0 12px 32px rgb(0 0 0 / 36%);
+  --compare-pool-1: rgb(86 212 228 / 7.5%);
+  --compare-pool-2: rgb(70 118 172 / 8.5%);
+  --install-pool: rgb(86 212 228 / 8.5%);
+  --footer-horizon: rgb(86 212 228 / 10%);
+  --grain-opacity: 0.026;
+
+  /* Brightened keybind legend */
+  --kb-label: #c8d4e4;
+  --kb-sep: rgb(200 212 228 / 44%);
+  --kb-slash: rgb(200 212 228 / 54%);
+  --kb-key-fg: #f3f7fc;
+  --kb-key-bg: #18202e;
+  --kb-key-border: rgb(186 206 232 / 28%);
+  --kb-key-shadow: inset 0 1px 0 rgb(255 255 255 / 11%), 0 1px 2px rgb(0 0 0 / 38%);
+
+  /* Comparison card uniform 4-sided highlight + ambient glow */
+  --zcard-border: rgb(86 212 228 / 56%);
+  --zcard-border-hover: rgb(86 212 228 / 86%);
+  --zcard-shadow:
+    0 0 0 1px rgb(86 212 228 / 14%),
+    0 0 26px -4px rgb(86 212 228 / 22%),
+    0 0 56px -12px rgb(86 212 228 / 14%),
+    0 14px 36px rgb(0 0 0 / 48%);
+  --zcard-shadow-hover:
+    0 0 0 1px rgb(86 212 228 / 22%),
+    0 0 34px -2px rgb(86 212 228 / 30%),
+    0 0 68px -10px rgb(86 212 228 / 18%),
+    0 18px 40px rgb(0 0 0 / 54%);
+
+  /* WCAG AA+ Syntax highlighting (Dark on #090d14) */
+  --tok-cmd: #67e8f9;
+  --tok-sub: #93c5fd;
+  --tok-flag: #fbbf24;
+  --tok-str: #86efac;
+  --tok-var: #7dd3fc;
+  --tok-path: #d4deec;
+  --tok-op: #9fb0c7;
+  --tok-comment: #8195b0;
+  --tok-val: #fdba74;
+
+  --card-shadow: 0 12px 32px rgb(0 0 0 / 38%);
   --radius-lg: 12px;
   --radius-md: 8px;
   --radius-sm: 6px;
@@ -40,31 +93,83 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --page-bg: #f4f5f7;
-  --page-surface: #ffffff;
+  --page-bg: #f3f2ee;
+  --zone-compare-bg: #ebe9e1;
+  --page-surface: #fcfbf8;
   --page-surface-elevated: #ffffff;
-  --page-surface-inset: #eef1f5;
-  --page-hover: #e6ebf1;
-  --page-border: rgb(15 23 42 / 9%);
-  --page-border-strong: rgb(15 23 42 / 18%);
+  --page-surface-inset: #f0eee7;
+  --page-hover: #e5e2d9;
+  --page-border: rgb(28 36 48 / 10%);
+  --page-border-strong: rgb(28 36 48 / 20%);
   --page-top-rim: rgb(255 255 255 / 95%);
   --page-text: #131922;
-  --page-secondary: #475569;
-  --page-muted: #64748b;
-  --page-accent: #0e7488;
+  --page-secondary: #435063;
+  --page-muted: #5d6b7e;
+  --page-accent: #0c6e82;
   --page-accent-ink: #ffffff;
-  --page-accent-soft: rgb(14 116 136 / 8%);
-  --page-accent-border: rgb(14 116 136 / 30%);
-  --page-ok: #1a7446;
+  --page-accent-soft: rgb(12 110 130 / 8%);
+  --page-accent-border: rgb(12 110 130 / 32%);
+  --page-ok: #166c40;
+
+  /* Brand & etymology */
   --brand-zsh: #131922;
-  --brand-bridge: #1b5665;
-  --brand-reki: #0e7488;
-  --etym-zsh: rgb(19 25 34 / 44%);
-  --etym-reki: rgb(14 116 136 / 60%);
-  --hero-glow-primary: rgb(14 116 136 / 9%);
+  --brand-bridge: #195362;
+  --brand-reki: #0c6e82;
+  --etym-zsh: rgb(19 25 34 / 46%);
+  --etym-reki: rgb(12 110 130 / 64%);
+
+  /* Architectural frame, rails, gutters & atmospheric light pools */
+  --rail-line: rgb(28 36 48 / 11%);
+  --rail-cross-color: rgb(28 36 48 / 36%);
+  --hatch-line: rgb(28 36 48 / 6.5%);
+  --grid-line: rgb(28 36 48 / 5.5%);
+  --catchlight: rgb(12 110 130 / 34%);
+  --catchlight-soft: rgb(28 36 48 / 14%);
+  --hero-skylight: rgb(12 110 130 / 8%);
+  --hero-skylight-secondary: rgb(88 148 196 / 8.5%);
+  --hero-glow-primary: rgb(12 110 130 / 9%);
   --hero-glow-secondary: rgb(88 148 196 / 10%);
-  --dot-grid: rgb(15 23 42 / 9%);
-  --card-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 10px 28px rgb(15 23 42 / 6%);
+  --compare-pool-1: rgb(12 110 130 / 6.5%);
+  --compare-pool-2: rgb(118 148 176 / 8%);
+  --install-pool: rgb(12 110 130 / 7%);
+  --footer-horizon: rgb(12 110 130 / 8.5%);
+  --grain-opacity: 0.03;
+
+  /* Brightened keybind legend */
+  --kb-label: #293445;
+  --kb-sep: rgb(41 52 69 / 40%);
+  --kb-slash: rgb(41 52 69 / 48%);
+  --kb-key-fg: #111827;
+  --kb-key-bg: #ffffff;
+  --kb-key-border: rgb(28 36 48 / 24%);
+  --kb-key-shadow: inset 0 1px 0 rgb(255 255 255 / 95%), 0 1px 2px rgb(15 23 42 / 9%);
+
+  /* Comparison card uniform 4-sided highlight + ambient glow */
+  --zcard-border: rgb(12 110 130 / 54%);
+  --zcard-border-hover: rgb(12 110 130 / 82%);
+  --zcard-shadow:
+    0 0 0 1px rgb(12 110 130 / 12%),
+    0 0 24px -4px rgb(12 110 130 / 18%),
+    0 0 48px -10px rgb(12 110 130 / 13%),
+    0 10px 28px rgb(24 34 48 / 9%);
+  --zcard-shadow-hover:
+    0 0 0 1px rgb(12 110 130 / 20%),
+    0 0 32px -2px rgb(12 110 130 / 24%),
+    0 0 56px -8px rgb(12 110 130 / 16%),
+    0 14px 34px rgb(24 34 48 / 12%);
+
+  /* WCAG AA+ Syntax highlighting (Light on #f0eee7) */
+  --tok-cmd: #0a5c6e;
+  --tok-sub: #1d4ed8;
+  --tok-flag: #924c04;
+  --tok-str: #166534;
+  --tok-var: #0369a1;
+  --tok-path: #2c3849;
+  --tok-op: #475569;
+  --tok-comment: #596575;
+  --tok-val: #a84908;
+
+  --card-shadow: 0 1px 2px rgb(24 34 48 / 4%), 0 10px 26px rgb(24 34 48 / 6%);
 }
 
 *,
@@ -92,17 +197,16 @@ body {
   overflow-x: clip;
 }
 
-/* Precision masked dot grid in top backdrop */
-body::before {
+/* Subtle fixed SVG optical film/paper grain */
+body::after {
   content: '';
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: 99;
   pointer-events: none;
-  background-image: radial-gradient(circle, var(--dot-grid) 1px, transparent 1.4px);
-  background-size: 24px 24px;
-  background-position: 12px 12px;
-  mask-image: radial-gradient(ellipse 960px 520px at 50% 0, #000 10%, transparent 82%);
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
 }
 
 a {
@@ -136,7 +240,7 @@ a:focus-visible {
   position: fixed;
   top: -100px;
   left: 16px;
-  z-index: 100;
+  z-index: 120;
   padding: 10px 16px;
   border-radius: var(--radius-sm);
   background: var(--page-accent);
@@ -150,20 +254,205 @@ a:focus-visible {
   top: 16px;
 }
 
-/* Equal left/right container edges */
-.shell {
+/* ── Architectural Canvas, Full-Bleed Bands, Rails & Gutters ────────── */
+.page-canvas {
   position: relative;
   z-index: 1;
   min-height: 100svh;
-  width: min(1220px, calc(100% - 64px));
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
-/* ── Top Navbar (80px) ───────────────────────────────────────────────── */
+.page-canvas main {
+  flex: 1 0 auto;
+}
+
+/* Outer 315° diagonal-hatched drafting strips flanking the main rails on >=1320px */
+.page-gutters {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1292px, calc(100% - 48px));
+  pointer-events: none;
+  z-index: 2;
+}
+
+@media (min-width: 1320px) {
+  .page-gutters::before,
+  .page-gutters::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 44px;
+    background-image: repeating-linear-gradient(
+      315deg,
+      var(--hatch-line) 0 1px,
+      transparent 1px 10px
+    );
+  }
+
+  .page-gutters::before {
+    right: 100%;
+    border-left: 1px solid var(--rail-line);
+  }
+
+  .page-gutters::after {
+    left: 100%;
+    border-right: 1px solid var(--rail-line);
+  }
+}
+
+.band {
+  position: relative;
+  width: 100%;
+}
+
+.band-lit-bottom {
+  border-bottom: 1px solid var(--rail-line);
+}
+
+/* Full-bleed luminous center catchlight along section hairlines */
+.band-lit-bottom::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    90deg,
+    transparent 6%,
+    var(--catchlight-soft) 28%,
+    var(--catchlight) 50%,
+    var(--catchlight-soft) 72%,
+    transparent 94%
+  );
+}
+
+/* Framed content column with continuous 1px left/right structural rails */
+.container {
+  position: relative;
+  z-index: 1;
+  width: min(1292px, calc(100% - 48px));
+  margin-inline: auto;
+  padding-inline: 36px;
+  border-left: 1px solid var(--rail-line);
+  border-right: 1px solid var(--rail-line);
+}
+
+/* Crisp 11px '+' registration crosshairs at rail intersections */
+.rail-cross {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.rail-cross::before,
+.rail-cross::after {
+  content: '';
+  position: absolute;
+  background: var(--rail-cross-color);
+}
+
+.rail-cross::before {
+  left: 0;
+  top: 5px;
+  width: 11px;
+  height: 1px;
+}
+
+.rail-cross::after {
+  left: 5px;
+  top: 0;
+  width: 1px;
+  height: 11px;
+}
+
+.rail-cross-bl {
+  left: -6px;
+  bottom: -6px;
+}
+
+.rail-cross-br {
+  right: -6px;
+  bottom: -6px;
+}
+
+/* Atmospheric Band Backgrounds (4 distinct static light pools + breather cadence) */
+.band-header {
+  background-color: var(--page-bg);
+}
+
+.band-hero {
+  background-color: var(--page-bg);
+  background-image:
+    radial-gradient(ellipse 68% 42% at 50% -4%, var(--hero-skylight), transparent 72%),
+    radial-gradient(ellipse 46% 36% at 84% 12%, var(--hero-skylight-secondary), transparent 74%);
+}
+
+/* Masked 64px architectural grid in Hero */
+.band-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 64px 64px;
+  background-position: top center;
+  mask-image: radial-gradient(ellipse 80% 72% at 50% 18%, #000 18%, transparent 82%);
+}
+
+/* 28px hatched breather cadence bands */
+.band-breather {
+  background-color: var(--page-bg);
+}
+
+.breather-inner {
+  height: 28px;
+  padding-inline: 0;
+  background-image: repeating-linear-gradient(
+    315deg,
+    var(--hatch-line) 0 1px,
+    transparent 1px 10px
+  );
+}
+
+/* Elevated studio room for #compare */
+.band-compare {
+  background-color: var(--zone-compare-bg);
+  background-image:
+    radial-gradient(ellipse 62% 44% at 84% 12%, var(--compare-pool-1), transparent 72%),
+    radial-gradient(ellipse 56% 46% at 14% 86%, var(--compare-pool-2), transparent 74%);
+}
+
+/* Top skylight workbench for #install */
+.band-install {
+  background-color: var(--page-bg);
+  background-image:
+    radial-gradient(ellipse 66% 44% at 50% 0%, var(--install-pool), transparent 72%);
+}
+
+/* Upward horizon glow for Footer */
+.band-footer {
+  background-color: var(--page-bg);
+  background-image:
+    radial-gradient(ellipse 72% 96% at 50% 100%, var(--footer-horizon), transparent 74%);
+}
+
+/* ── Top Navbar (92px) ───────────────────────────────────────────────── */
 .site-header {
-  height: 80px;
+  height: 92px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -173,21 +462,23 @@ a:focus-visible {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  min-height: 44px;
+  gap: 14px;
+  min-height: 48px;
 }
 
 .brand-mark {
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
 }
 
 .brand-wordmark {
+  display: inline-flex;
+  align-items: center;
   font-family: var(--font-mono);
-  font-size: 24px;
+  font-size: clamp(27px, 2.6vw, 34px);
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
   line-height: 1;
 }
 
@@ -203,38 +494,52 @@ a:focus-visible {
   color: var(--brand-reki);
 }
 
-/* Borderless, softer same-hue etymology right after zshireki — no box, no pill, no '+' */
+/* Borderless, larger, optical-center-locked etymology right after zshireki */
 .brand-etym {
   display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  margin-left: 4px;
-  font-size: 13.5px;
+  align-items: center;
+  gap: 7px;
+  margin-left: 8px;
+  font-size: clamp(16.5px, 1.5vw, 20px);
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0.01em;
-  transform: translateY(2px);
   user-select: none;
 }
 
 .etym-zsh {
+  display: inline-block;
   font-family: var(--font-mono);
+  line-height: 1;
   color: var(--etym-zsh);
 }
 
+/* Out-of-flow ruby annotation so <rt>reki</rt> never shifts 歴史 off-center */
 .etym-kanji {
+  position: relative;
+  display: inline-block;
+  line-height: 1;
   color: var(--etym-reki);
-  ruby-position: over;
-  ruby-align: center;
+}
+
+.etym-kanji rp {
+  display: none;
 }
 
 .etym-kanji rt {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 2px);
+  transform: translateX(-50%);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 500;
+  line-height: 1;
   letter-spacing: 0.04em;
   color: var(--etym-reki);
   opacity: 0.88;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .page-nav {
@@ -331,7 +636,8 @@ a:focus-visible {
 
 /* ── Hero & Interactive Terminal Stage ───────────────────────────────── */
 .hero {
-  padding-top: 18px;
+  padding-top: 36px;
+  padding-bottom: 42px;
 }
 
 .hero-head {
@@ -348,25 +654,61 @@ a:focus-visible {
 
 .hero h1 {
   margin: 0;
-  font-size: clamp(30px, 3.5vw, 44px);
+  font-size: clamp(30px, 3.4vw, 44px);
   font-weight: 700;
   letter-spacing: -0.036em;
   line-height: 1.12;
   color: var(--page-text);
 }
 
+.hero-shortcut {
+  margin: 14px 0 0;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--page-text);
+}
+
+.hero-shortcut kbd {
+  min-height: 23px;
+  margin: 0 2px;
+  padding: 0 7px;
+  vertical-align: 1px;
+  font-size: 11.5px;
+  color: var(--kb-key-fg);
+  background: var(--kb-key-bg);
+  border-color: var(--kb-key-border);
+  box-shadow: var(--kb-key-shadow);
+}
+
+.hero-shortcut code {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--page-surface-elevated);
+  border: 1px solid var(--page-border-strong);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--page-accent);
+}
+
 .hero-lead {
   margin: 12px 0 0;
-  font-size: 15.5px;
-  line-height: 1.62;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 15px;
+  line-height: 1.58;
   color: var(--page-secondary);
+}
+
+.lead-line {
+  display: block;
 }
 
 .hero-actions {
   display: flex;
   align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
   padding-bottom: 2px;
 }
 
@@ -374,15 +716,15 @@ a:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 40px;
-  padding: 0 18px;
+  height: 42px;
+  padding: 0 20px;
   border-radius: var(--radius-sm);
   background: var(--page-accent);
   color: var(--page-accent-ink);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 650;
   letter-spacing: -0.01em;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 24%), 0 6px 20px -6px color-mix(in srgb, var(--page-accent) 45%, transparent);
   transition: transform 130ms ease, filter 130ms ease;
 }
 
@@ -393,15 +735,6 @@ a:focus-visible {
 
 .cta-primary:active {
   transform: translateY(0);
-}
-
-.hero-cue {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  color: var(--page-muted);
-  white-space: nowrap;
 }
 
 kbd {
@@ -422,7 +755,7 @@ kbd {
 
 /* Single Interactive Preset Dock right above the terminal */
 .preset-dock {
-  margin-top: 24px;
+  margin-top: 26px;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
@@ -459,7 +792,7 @@ kbd {
   width: 3px;
   border-radius: 0 2px 2px 0;
   background: var(--page-accent);
-  opacity: 0.32;
+  opacity: 0.34;
   transition: opacity 130ms ease, top 130ms ease, bottom 130ms ease;
 }
 
@@ -529,31 +862,33 @@ kbd {
 /* Localized ambient spotlight behind live terminal */
 .terminal-stage {
   position: relative;
+  z-index: 1;
   margin-top: 12px;
 }
 
 .terminal-stage::before {
   content: '';
   position: absolute;
-  inset: -44px -36px -52px;
+  inset: -44px -32px -48px;
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 68% 58% at 50% 42%, var(--hero-glow-primary), transparent 72%),
+    radial-gradient(ellipse 68% 58% at 50% 44%, var(--hero-glow-primary), transparent 72%),
     radial-gradient(ellipse 52% 48% at 24% 62%, var(--hero-glow-secondary), transparent 74%);
 }
 
-/* Quiet single-line keybinding legend strip right below terminal */
+/* Brightened keybinding legend strip right below terminal */
 .keybind-strip {
-  margin-top: 12px;
-  padding: 0 4px;
+  margin-top: 16px;
+  padding: 2px 4px 0;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
-  font-size: 12px;
-  color: var(--page-muted);
+  gap: 8px 16px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--kb-label);
 }
 
 .kb-pair {
@@ -564,23 +899,38 @@ kbd {
 }
 
 .kb-pair kbd {
-  min-height: 19px;
-  padding: 0 5px;
-  font-size: 10.5px;
-  color: var(--page-secondary);
-  background: var(--page-surface);
-  border-color: var(--page-border);
-  border-bottom-width: 1px;
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--kb-key-fg);
+  background: var(--kb-key-bg);
+  border: 1px solid var(--kb-key-border);
+  border-bottom-width: 2px;
+  box-shadow: var(--kb-key-shadow);
+}
+
+.kb-slash {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--kb-slash);
+  user-select: none;
+}
+
+.kb-action {
+  margin-left: 2px;
+  color: var(--kb-label);
 }
 
 .kb-sep {
-  opacity: 0.45;
+  color: var(--kb-sep);
   user-select: none;
 }
 
 /* ── Shared Section Rhythm ───────────────────────────────────────────── */
 .section {
-  padding-top: 96px;
+  padding-top: 72px;
+  padding-bottom: 76px;
 }
 
 .section-header {
@@ -589,7 +939,7 @@ kbd {
   justify-content: space-between;
   gap: 20px;
   flex-wrap: wrap;
-  margin-bottom: 28px;
+  margin-bottom: 32px;
 }
 
 .section-title-group {
@@ -618,7 +968,7 @@ kbd {
 
 .section-sub {
   margin: 0;
-  max-width: 480px;
+  max-width: 490px;
   font-size: 14px;
   line-height: 1.55;
   color: var(--page-secondary);
@@ -642,13 +992,15 @@ kbd {
 .compare-scenarios {
   display: flex;
   flex-direction: column;
-  gap: 40px;
+  gap: 44px;
+  overflow: visible;
 }
 
 .compare-scenario {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+  overflow: visible;
 }
 
 .scenario-head {
@@ -689,7 +1041,7 @@ kbd {
   color: var(--page-text);
 }
 
-/* Mobile-only segmented 3-tab switcher (visible < 640px) */
+/* Mobile-only segmented 3-tab switcher (visible <= 640px) */
 .mobile-tool-tabs {
   display: none;
   padding: 3px;
@@ -721,8 +1073,9 @@ kbd {
 .compare-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
   align-items: stretch;
+  overflow: visible;
 }
 
 .compare-card {
@@ -734,7 +1087,7 @@ kbd {
   background: var(--page-surface);
   box-shadow: var(--card-shadow), inset 0 1px 0 var(--page-top-rim);
   overflow: hidden;
-  transition: border-color 140ms ease, transform 140ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
 .compare-card:hover {
@@ -742,13 +1095,17 @@ kbd {
   transform: translateY(-2px);
 }
 
+/* Uniform 4-sided 1.5px border + multi-layered 4-sided ambient glow */
 .compare-card.is-zshireki {
-  border-color: var(--page-accent-border);
-  box-shadow: inset 0 2px 0 var(--page-accent), var(--card-shadow);
+  position: relative;
+  z-index: 1;
+  border: 1.5px solid var(--zcard-border);
+  box-shadow: var(--zcard-shadow);
 }
 
 .compare-card.is-zshireki:hover {
-  border-color: var(--page-accent);
+  border-color: var(--zcard-border-hover);
+  box-shadow: var(--zcard-shadow-hover);
 }
 
 .compare-card-top {
@@ -972,7 +1329,7 @@ kbd {
 .install-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
   align-items: stretch;
 }
 
@@ -1072,7 +1429,7 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 13px 14px;
   border: 1px solid var(--page-border);
   border-radius: var(--radius-sm);
   background: var(--page-surface-inset);
@@ -1082,10 +1439,12 @@ kbd {
   align-items: flex-start;
 }
 
-.code-row code {
+.code-row code,
+.code-window-body code {
+  display: block;
   font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.68;
   color: var(--page-text);
   overflow-x: auto;
   white-space: pre-wrap;
@@ -1096,6 +1455,45 @@ kbd {
 .code-row:not(.is-multiline) code {
   white-space: nowrap;
   word-break: normal;
+}
+
+/* Syntax highlighting tokens (WCAG AA+ in Dark & Light) */
+.tok-cmd {
+  color: var(--tok-cmd);
+  font-weight: 600;
+}
+
+.tok-sub {
+  color: var(--tok-sub);
+}
+
+.tok-flag {
+  color: var(--tok-flag);
+}
+
+.tok-str {
+  color: var(--tok-str);
+}
+
+.tok-var {
+  color: var(--tok-var);
+}
+
+.tok-path {
+  color: var(--tok-path);
+}
+
+.tok-op {
+  color: var(--tok-op);
+}
+
+.tok-comment {
+  color: var(--tok-comment);
+  font-style: italic;
+}
+
+.tok-val {
+  color: var(--tok-val);
 }
 
 .copy-btn {
@@ -1136,14 +1534,14 @@ kbd {
   text-underline-offset: 3px;
 }
 
-/* Full-width slim Custom keybind strip */
+/* Full-width Custom keybind strip with explicit ~/.zshrc file-tab window */
 .keybind-config-strip {
-  margin-top: 16px;
-  padding: 18px 20px;
+  margin-top: 18px;
+  padding: 20px;
   display: grid;
-  grid-template-columns: 0.85fr 1.15fr;
+  grid-template-columns: 0.84fr 1.16fr;
   align-items: center;
-  gap: 20px;
+  gap: 22px;
   border: 1px solid var(--page-border);
   border-radius: var(--radius-md);
   background: var(--page-surface);
@@ -1153,7 +1551,7 @@ kbd {
 .keybind-config-copy {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .keybind-config-title {
@@ -1166,19 +1564,84 @@ kbd {
 .keybind-config-copy p {
   margin: 0;
   font-size: 13px;
-  line-height: 1.58;
+  line-height: 1.6;
   color: var(--page-secondary);
 }
 
-.keybind-config-code {
+.code-window {
   margin: 0;
+  border: 1px solid var(--page-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--page-surface-inset);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.code-window-bar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding-right: 10px;
+  border-bottom: 1px solid var(--page-border);
+  background: var(--page-surface-elevated);
+}
+
+.code-window-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border-right: 1px solid var(--page-border);
+  background: var(--page-surface-inset);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--page-text);
+}
+
+.code-window-tab::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--page-accent);
+}
+
+.code-window-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--page-accent);
+  flex-shrink: 0;
+}
+
+.code-window-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.code-window-lang {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--page-muted);
+  text-transform: lowercase;
+}
+
+.code-window-body {
+  padding: 13px 16px;
+  overflow-x: auto;
 }
 
 /* ── Footer ──────────────────────────────────────────────────────────── */
 .page-footer {
-  margin-top: 96px;
-  padding: 28px 0 40px;
-  border-top: 1px solid var(--page-border);
+  padding-top: 34px;
+  padding-bottom: 44px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1243,14 +1706,23 @@ kbd {
 
 /* ── Responsive Breakpoints ──────────────────────────────────────────── */
 @media (max-width: 1024px) {
+  .container {
+    padding-inline: 24px;
+  }
+
   .preset-dock {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 960px) {
-  .shell {
-    width: calc(100% - 40px);
+  .container {
+    width: calc(100% - 32px);
+    padding-inline: 20px;
+  }
+
+  .page-gutters {
+    width: calc(100% - 32px);
   }
 
   .terminal-stage::before {
@@ -1272,21 +1744,36 @@ kbd {
 }
 
 @media (max-width: 640px) {
-  .shell {
-    width: calc(100% - 28px);
+  .container {
+    width: calc(100% - 32px);
+    padding-inline: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .rail-cross {
+    display: none;
+  }
+
+  .breather-inner {
+    height: 18px;
   }
 
   .site-header {
-    height: 68px;
+    height: 74px;
+  }
+
+  .brand {
+    gap: 10px;
   }
 
   .brand-mark {
-    width: 26px;
-    height: 26px;
+    width: 30px;
+    height: 30px;
   }
 
   .brand-wordmark {
-    font-size: 21px;
+    font-size: 24px;
   }
 
   .brand-etym {
@@ -1320,7 +1807,8 @@ kbd {
   }
 
   .hero {
-    padding-top: 10px;
+    padding-top: 20px;
+    padding-bottom: 28px;
   }
 
   .hero-actions {
@@ -1330,10 +1818,6 @@ kbd {
   .cta-primary {
     min-height: 44px;
     width: 100%;
-  }
-
-  .hero-cue {
-    display: none;
   }
 
   .preset-dock {
@@ -1360,7 +1844,8 @@ kbd {
   }
 
   .section {
-    padding-top: 64px;
+    padding-top: 48px;
+    padding-bottom: 52px;
   }
 
   /* Mobile 3-tab comparison switcher */
@@ -1384,7 +1869,8 @@ kbd {
   }
 
   .page-footer {
-    margin-top: 64px;
+    padding-top: 28px;
+    padding-bottom: 36px;
   }
 }
 
