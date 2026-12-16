@@ -624,7 +624,11 @@ main() {
   [ -f "$tmp_dir/extract/plugin/zshireki.plugin.zsh" ] ||
     die "archive $asset does not contain plugin/zshireki.plugin.zsh"
 
-  mkdir -p "$bin_dir" "$share_dir" || die "could not create $bin_dir or $share_dir"
+  # Under a umask such as Debian's 002 a plain mkdir leaves the widget dir group-writable;
+  # plugin managers add it to fpath, and compinit's compaudit then forks `getent` on every
+  # shell start. Directories created here are always 755.
+  (umask 022 && mkdir -p "$bin_dir" "$share_dir") || die "could not create $bin_dir or $share_dir"
+  chmod 755 "$share_dir" 2>/dev/null || true
 
   # Probe the binary from its final directory (TMPDIR may be mounted noexec) before replacing anything.
   probe="$bin_dir/.zshireki.probe.$$"
