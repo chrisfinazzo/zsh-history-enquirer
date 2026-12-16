@@ -371,16 +371,12 @@ func TestS08_NpmPostinstallHookWithSymlink(t *testing.T) {
 // resolvable inside the session.
 const s08MinimalPath = "/usr/sbin:/usr/bin:/sbin:/bin"
 
-// s08LegacyZinitFor mirrors a real-world zinit turbo `for` statement where the
-// multisrc ice line belongs to the legacy plugin entry right below it.
-const s08LegacyZinitFor = `
-zinit light-mode depth=1 wait lucid for \
-    multisrc='*.plugin.zsh' \
-        zthxxx/zsh-history-enquirer \
-    atinit="ZINIT[COMPINIT_OPTS]=-C" \
-        zdharma-continuum/fast-syntax-highlighting \
-    blockf \
-        zsh-users/zsh-completions
+// s08LegacyInsideIf keeps a legacy load inside an `if` body, a shape setup
+// refuses to edit automatically.
+const s08LegacyInsideIf = `
+if [[ -o interactive ]]; then
+  zinit light zthxxx/zsh-history-enquirer
+fi
 `
 
 // runSetupBinary runs `<binPath> setup <args...>` with an isolated HOME and an
@@ -411,38 +407,36 @@ func runSetupBinary(t *testing.T, binPath, homeDir, pathEnv string, args ...stri
 	return outBuf.String(), errBuf.String(), code
 }
 
-// TestS08_InstallerLayoutPathInjectionSurvivesLoginProfile installs the binary
-// outside every default PATH directory (install.sh layout) and checks the
-// PATH line written by `setup --add-path` keeps zshireki reachable in a login
-// shell, after /etc/profile (Alpine resets PATH there) and .zprofile ran.
-func TestS08_InstallerLayoutPathInjectionSurvivesLoginProfile(t *testing.T) {
+// TestS08_InstallerPrefixLayoutSourcesShareWidget mirrors install.sh, which
+// puts the binary into a directory already on PATH (<prefix>/bin) and the
+// widget into <prefix>/share/zshireki: setup writes only the source line.
+func TestS08_InstallerPrefixLayoutSourcesShareWidget(t *testing.T) {
 	cfg := harness.LoadEnvConfig()
 	homeDir := t.TempDir()
-	installDir := filepath.Join(homeDir, ".zshireki")
-	binPath := filepath.Join(installDir, "bin", "zshireki")
+	prefix := filepath.Join(homeDir, ".local")
+	binDir := filepath.Join(prefix, "bin")
+	binPath := filepath.Join(binDir, "zshireki")
 	copyFileWithMode(t, cfg.BinaryPath, binPath, 0o755)
-	copyFileWithMode(t, cfg.PluginPath, filepath.Join(installDir, "plugin", "zshireki.plugin.zsh"), 0o644)
+	copyFileWithMode(t, cfg.PluginPath, filepath.Join(prefix, "share", "zshireki", "zshireki.zsh"), 0o644)
 
 	zshrcPath := filepath.Join(homeDir, ".zshrc")
 	if err := os.WriteFile(zshrcPath, []byte(s08BaseZshrc(homeDir)), 0o644); err != nil {
 		t.Fatalf("write .zshrc: %v", err)
 	}
-
-	stdout, stderr, code := runSetupBinary(t, binPath, homeDir, s08MinimalPath, "--add-path")
+	sessionPath := binDir + ":" + s08MinimalPath
+	stdout, stderr, code := runSetupBinary(t, binPath, homeDir, sessionPath)
 	if code != 0 || !strings.Contains(stdout, "installed") {
-		t.Fatalf("setup --add-path exit=%d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Fatalf("setup exit=%d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	raw, err := os.ReadFile(zshrcPath)
 	if err != nil {
 		t.Fatalf("read .zshrc: %v", err)
 	}
-	for _, want := range []string{
-		`export PATH="$HOME/.zshireki/bin:$PATH"`,
-		`source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"`,
-	} {
-		if !strings.Contains(string(raw), want) {
-			t.Fatalf(".zshrc missing %q:\n%s", want, string(raw))
-		}
+	wantBlock := "# >>> zshireki >>>\n" +
+		`[[ -r "$HOME/.local/share/zshireki/zshireki.zsh" ]] && source "$HOME/.local/share/zshireki/zshireki.zsh"` +
+		"\n# <<< zshireki <<<\n"
+	if !strings.HasSuffix(string(raw), wantBlock) || strings.Contains(string(raw), "export PATH=") {
+		t.Fatalf(".zshrc must end with the source-only block:\n%s", string(raw))
 	}
 
 	s := harness.StartSession(t, harness.SessionOptions{
@@ -450,12 +444,9 @@ func TestS08_InstallerLayoutPathInjectionSurvivesLoginProfile(t *testing.T) {
 		Cols:           80,
 		HomeDir:        homeDir,
 		PreserveZshrc:  true,
-		PathOverride:   s08MinimalPath,
+		PathOverride:   sessionPath,
 		HistoryFixture: "seed.zsh_history",
 	})
-	runShellCommand(t, s, ` [[ $commands[zshireki] == $HOME/.zshireki/bin/zshireki ]] && print PATH_INJECT_OK`, "PATH_INJECT_OK")
-	s.SendKey(harness.KeyCtrlU)
-
 	openPicker(t, s)
 	s.Type("BASIC_RUN_OK_42")
 	s.WaitFor("installer-layout search match", defaultTimeout, func(sc harness.Screen) bool {
@@ -468,17 +459,62 @@ func TestS08_InstallerLayoutPathInjectionSurvivesLoginProfile(t *testing.T) {
 	}
 }
 
-// TestS08_LegacyZinitForBlockStopsWithGuidance expects exit code 3 (manual
-// action required), mapped to 0 by --best-effort, with .zshrc left untouched.
-func TestS08_LegacyZinitForBlockStopsWithGuidance(t *testing.T) {
+// TestS08_LegacyInstallerPathLineKeptWhileNeeded keeps a 2.0.0 installer
+// block working: its PATH line stays while ~/.zshireki/bin still holds the
+// running binary and is missing from PATH, so Ctrl+R keeps working.
+func TestS08_LegacyInstallerPathLineKeptWhileNeeded(t *testing.T) {
 	cfg := harness.LoadEnvConfig()
 	homeDir := t.TempDir()
+	installDir := filepath.Join(homeDir, ".zshireki")
+	binPath := filepath.Join(installDir, "bin", "zshireki")
+	copyFileWithMode(t, cfg.BinaryPath, binPath, 0o755)
+	copyFileWithMode(t, cfg.PluginPath, filepath.Join(installDir, "plugin", "zshireki.plugin.zsh"), 0o644)
+
+	oldBlock := "# >>> zshireki >>>\n" +
+		`[[ ":$PATH:" == *":$HOME/.zshireki/bin:"* ]] || export PATH="$HOME/.zshireki/bin:$PATH"` + "\n" +
+		`[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"` +
+		"\n# <<< zshireki <<<\n"
 	zshrcPath := filepath.Join(homeDir, ".zshrc")
-	original := s08BaseZshrc(homeDir) + s08LegacyZinitFor
+	original := s08BaseZshrc(homeDir) + "\n" + oldBlock
 	if err := os.WriteFile(zshrcPath, []byte(original), 0o644); err != nil {
 		t.Fatalf("write .zshrc: %v", err)
 	}
-	legacyLine := strings.Count(s08BaseZshrc(homeDir), "\n") + 4
+	stdout, stderr, code := runSetupBinary(t, binPath, homeDir, s08MinimalPath)
+	if code != 0 || !strings.Contains(stdout, "already-configured") {
+		t.Fatalf("setup exit=%d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	after, err := os.ReadFile(zshrcPath)
+	if err != nil {
+		t.Fatalf("read .zshrc: %v", err)
+	}
+	if string(after) != original {
+		t.Fatalf("2.0.0 block must stay unchanged while needed:\n%s", string(after))
+	}
+
+	s := harness.StartSession(t, harness.SessionOptions{
+		Rows:           24,
+		Cols:           80,
+		HomeDir:        homeDir,
+		PreserveZshrc:  true,
+		PathOverride:   s08MinimalPath,
+		HistoryFixture: "seed.zsh_history",
+	})
+	openPicker(t, s)
+	s.SendKey(harness.KeyEsc)
+	waitPickerClosed(t, s)
+}
+
+// TestS08_UnsafeLegacyReferenceStopsWithGuidance expects exit code 3 (manual
+// action required), mapped to 0 by --best-effort, with .zshrc left untouched.
+func TestS08_UnsafeLegacyReferenceStopsWithGuidance(t *testing.T) {
+	cfg := harness.LoadEnvConfig()
+	homeDir := t.TempDir()
+	zshrcPath := filepath.Join(homeDir, ".zshrc")
+	original := s08BaseZshrc(homeDir) + s08LegacyInsideIf
+	if err := os.WriteFile(zshrcPath, []byte(original), 0o644); err != nil {
+		t.Fatalf("write .zshrc: %v", err)
+	}
+	legacyLine := strings.Count(s08BaseZshrc(homeDir), "\n") + 3
 
 	for _, tc := range []struct {
 		args     []string
@@ -494,7 +530,6 @@ func TestS08_LegacyZinitForBlockStopsWithGuidance(t *testing.T) {
 		for _, want := range []string{
 			"manual action required; no files were changed",
 			fmt.Sprintf("%s:%d", zshrcPath, legacyLine),
-			"delete the zthxxx/zsh-history-enquirer entry together with the ice line(s)",
 			"Re-run: zshireki setup",
 			"# >>> zshireki >>>",
 		} {
@@ -550,7 +585,7 @@ source "$ZSH/oh-my-zsh.sh"
 	}
 
 	out := runZshirekiSetup(t, homeDir, nil)
-	if !strings.Contains(out, "removed legacy zsh-history-enquirer from plugins=(...)") {
+	if !strings.Contains(out, "removed zsh-history-enquirer from plugins=(...)") {
 		t.Fatalf("setup output missing legacy migration notice:\n%s", out)
 	}
 	updated, err := os.ReadFile(zshrcPath)
