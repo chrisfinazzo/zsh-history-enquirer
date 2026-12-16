@@ -26,8 +26,34 @@ source ~/.config/zshireki/init.zsh
 with zero `eval` calls and zero startup subprocesses. Documentation and
 installers MUST NOT recommend `eval "$(zshireki init zsh)"` in `~/.zshrc`.
 
-`zshireki` MUST NEVER automatically modify `~/.zshrc` or any other user
-configuration file during install or execution.
+### Automatic Symlink-Safe Setup (`zshireki setup`)
+
+`zshireki setup` provides idempotent, symlink-safe `~/.zshrc` configuration
+(invoked manually or via best-effort npm/Homebrew post-install hooks):
+
+- **Symlink preservation**: resolves `$ZDOTDIR/.zshrc` / `~/.zshrc` via
+  `os.Lstat` and `filepath.EvalSymlinks` (with bounded `os.Readlink` traversal
+  for dangling symlinks) and performs atomic temp-file + `os.Rename` strictly
+  on the **resolved target** — never replacing a symlink with a regular file.
+- **Framework adaptation** (ignoring `#`-commented lines):
+  1. **Oh My Zsh**: installs `zshireki.plugin.zsh` under
+     `${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zshireki/` and adds `zshireki`
+     to `plugins=(...)` when parseable (falling back to direct `source` if
+     complex/absent).
+  2. **Zinit**: appends a managed `# >>> zshireki >>> ... # <<< zshireki <<<`
+     block invoking `zinit snippet "<pluginPath>"`.
+  3. **Antigen**: inserts a managed `antigen bundle "<pluginDir>"` block
+     immediately before the first non-comment `antigen apply` line (falling
+     back to direct `source` if `antigen apply` is absent).
+  4. **Direct / Bare Zsh**: appends a managed `source "<pluginPath>"` block.
+- **Idempotency & Uninstall**: updates existing managed blocks in-place, avoids
+  duplicating manual `zshireki` references, supports `--dry-run`, and removes
+  managed blocks and OMZ `plugins=(...)` entries cleanly via `--uninstall`.
+- **Best-effort safety**: with `--best-effort`, permission/sandbox/read-only
+  errors (`EPERM`, `EACCES`, `EROFS`) skip gracefully with exit code `0`.
+
+Interactive `zshireki` search invocations MUST NEVER modify `~/.zshrc` or any
+other user configuration file.
 
 ### Custom Keybinding (`ZSHIREKI_KEYBIND`, `ZSHIREKI_KEYMAPS`)
 
@@ -46,15 +72,16 @@ specials such as `$keymaps`.
 
 ## CLI Syntax & Pre-`--` Subcommand Routing
 
-`zshireki` supports two invocation forms:
+`zshireki` supports three invocation forms:
 
 ```text
 zshireki init zsh
+zshireki setup [flags]
 zshireki [flags] [-- <query>]
 ```
 
-Subcommand routing (`init zsh`) is evaluated strictly **before** the `--`
-option terminator. Everything after `--` is treated unconditionally as the
+Subcommand routing (`init zsh`, `setup`) is evaluated strictly **before** the
+`--` option terminator. Everything after `--` is treated unconditionally as the
 initial query string.
 
 The ZLE widget always invokes:
@@ -76,7 +103,7 @@ interpretation when `$LBUFFER` is:
 
 - `--help`, `-h`, `--version`, `-v`, `--no-color`
 - `-la`, `-f /tmp/x`, `--limit 5`
-- `init` or `init zsh`
+- `init`, `init zsh`, or `setup`
 - Multiline text containing embedded newlines
 - An empty string `""`
 

@@ -15,10 +15,11 @@ func TestConstantsAndActions(t *testing.T) {
 	actions := map[Action]string{
 		ActionSearch:  "search",
 		ActionInitZsh: "init-zsh",
+		ActionSetup:   "setup",
 		ActionVersion: "version",
 		ActionHelp:    "help",
 	}
-	if len(actions) != 4 {
-		t.Fatalf("expected 4 distinct Action values, got %d", len(actions))
+	if len(actions) != 5 {
+		t.Fatalf("expected 5 distinct Action values, got %d", len(actions))
 	}
 }

@@ -144,9 +144,19 @@ class Zshireki < Formula
     pkgshare.install "plugin/zshireki.plugin.zsh" => "zshireki.zsh"
   end
 
+  def post_install
+    system bin/"zshireki", "setup", "--best-effort", "--plugin", opt_pkgshare/"zshireki.zsh"
+  end
+
   def caveats
     <<~EOS
-      Add the following line to your ~/.zshrc (zero subprocess forks at startup):
+      zshireki automatically configures ~/.zshrc when permitted (adapting to
+      Oh My Zsh, Zinit, Antigen, or direct source while preserving symlinks).
+
+      On sandboxed macOS Homebrew where post_install cannot write to $HOME, run:
+        zshireki setup
+
+      Or manually add the following line to your ~/.zshrc (zero subprocess forks at startup):
         source "#{opt_pkgshare}/zshireki.zsh"
 
       To customize the keybinding (default: ^R), set ZSHIREKI_KEYBIND before sourcing:

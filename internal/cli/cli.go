@@ -14,6 +14,7 @@ import (
 
 	"github.com/zthxxx/zshireki/internal/app"
 	"github.com/zthxxx/zshireki/internal/config"
+	"github.com/zthxxx/zshireki/internal/setup"
 	"github.com/zthxxx/zshireki/internal/shell"
 	"github.com/zthxxx/zshireki/internal/tty"
 	"github.com/zthxxx/zshireki/internal/version"
@@ -24,9 +25,11 @@ const usageText = `zshireki — lightweight inline Zsh history search widget
 Usage:
   zshireki [flags] [-- <query>]
   zshireki init zsh
+  zshireki setup [flags]
 
 Commands:
   init zsh    Print Zsh ZLE widget initialization script
+  setup       Auto-configure ~/.zshrc (symlink-safe; Oh My Zsh, Zinit, Antigen, or direct)
 
 Flags:
   -f, --history-file <path>   Path to Zsh history file (default $HISTFILE or ~/.zsh_history)
@@ -36,6 +39,14 @@ Flags:
       --debug                 Enable diagnostic logging to stderr
   -v, --version               Print version information and exit
   -h, --help                  Print this help message and exit
+
+Setup Flags (zshireki setup):
+      --plugin <path>         Explicit path to static Zsh widget script
+      --zshrc <path>          Explicit path to target .zshrc (default $ZDOTDIR/.zshrc or ~/.zshrc)
+      --uninstall             Remove zshireki configuration from .zshrc
+      --dry-run               Preview changes without writing any files
+      --best-effort           Exit 0 on permission/sandbox/read-only filesystem errors
+      --quiet                 Suppress informational output
 
 Environment:
   HISTFILE             Default history file path when --history-file is omitted
@@ -52,11 +63,14 @@ func Main() int {
 }
 
 // ParseArgs parses CLI arguments and relevant environment variables into
-// resolved runtime Options. Subcommand routing ("init zsh") is only evaluated
-// when args[0] is literally "init" prior to any "--" option terminator.
+// resolved runtime Options. Subcommand routing ("init zsh", "setup") is only
+// evaluated when args[0] literally matches prior to any "--" option terminator.
 func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 	if len(args) > 0 && args[0] == "init" {
 		return parseInitArgs(args[1:])
+	}
+	if len(args) > 0 && args[0] == "setup" {
+		return parseSetupArgs(args[1:], stderr)
 	}
 
 	fs := pflag.NewFlagSet("zshireki", pflag.ContinueOnError)
@@ -172,6 +186,105 @@ func parseInitArgs(rest []string) (config.Options, error) {
 	}, nil
 }
 
+func parseSetupArgs(rest []string, stderr io.Writer) (config.Options, error) {
+	fs := pflag.NewFlagSet("zshireki setup", pflag.ContinueOnError)
+	if stderr == nil {
+		fs.SetOutput(io.Discard)
+	} else {
+		fs.SetOutput(stderr)
+	}
+
+	pluginPath := fs.String("plugin", "", "explicit path to static Zsh widget script")
+	zshrcPath := fs.String("zshrc", "", "explicit path to target .zshrc")
+	uninstall := fs.Bool("uninstall", false, "remove zshireki configuration from .zshrc")
+	dryRun := fs.Bool("dry-run", false, "preview changes without writing files")
+	bestEffort := fs.Bool("best-effort", false, "exit 0 on permission/sandbox/read-only errors")
+	quiet := fs.Bool("quiet", false, "suppress informational output")
+	showHelp := fs.BoolP("help", "h", false, "print help message and exit")
+
+	if err := fs.Parse(rest); err != nil {
+		return config.Options{}, err
+	}
+	if *showHelp {
+		return config.Options{
+			Action: config.ActionHelp,
+			Limit:  config.DefaultLimit,
+		}, nil
+	}
+	if len(fs.Args()) > 0 {
+		return config.Options{}, fmt.Errorf("unexpected arguments for \"setup\": %s", strings.Join(fs.Args(), " "))
+	}
+	if fs.Changed("plugin") && *pluginPath == "" {
+		return config.Options{}, fmt.Errorf("--plugin must not be empty")
+	}
+	if fs.Changed("zshrc") && *zshrcPath == "" {
+		return config.Options{}, fmt.Errorf("--zshrc must not be empty")
+	}
+
+	return config.Options{
+		Action: config.ActionSetup,
+		Limit:  config.DefaultLimit,
+		Setup: &config.SetupOptions{
+			PluginPath: *pluginPath,
+			ZshrcPath:  *zshrcPath,
+			Uninstall:  *uninstall,
+			DryRun:     *dryRun,
+			BestEffort: *bestEffort,
+			Quiet:      *quiet,
+		},
+	}, nil
+}
+
+func executeSetup(opts *config.SetupOptions, streams tty.IOStreams) int {
+	if opts == nil {
+		opts = &config.SetupOptions{}
+	}
+	res, err := setup.Run(&setup.Options{
+		HomeDir:       os.Getenv("HOME"),
+		Zdotdir:       os.Getenv("ZDOTDIR"),
+		XDGConfigHome: os.Getenv("XDG_CONFIG_HOME"),
+		ZshCustom:     os.Getenv("ZSH_CUSTOM"),
+		PluginPath:    opts.PluginPath,
+		ZshrcPath:     opts.ZshrcPath,
+		Uninstall:     opts.Uninstall,
+		DryRun:        opts.DryRun,
+		BestEffort:    opts.BestEffort,
+		Quiet:         opts.Quiet,
+	})
+	if err != nil {
+		fmt.Fprintf(streams.Stderr, "zshireki setup: %v\n", err)
+		return config.ExitError
+	}
+
+	if res.Action == setup.ActionSkipped {
+		if !opts.Quiet {
+			if opts.Uninstall {
+				fmt.Fprintf(streams.Stderr, "zshireki setup: skipped (%s)\n", res.Note)
+			} else {
+				fmt.Fprintf(streams.Stderr, "zshireki setup: skipped (%s); run 'zshireki setup' manually to configure ~/.zshrc\n", res.Note)
+			}
+		}
+		return config.ExitConfirm
+	}
+
+	if !opts.Quiet {
+		prefix := ""
+		if opts.DryRun {
+			prefix = "[dry-run] "
+		}
+		targetDesc := res.ZshrcPath
+		if res.WasSymlink {
+			targetDesc = fmt.Sprintf("%s -> %s", res.ZshrcPath, res.ResolvedTarget)
+		}
+		if res.Manager != "" {
+			fmt.Fprintf(streams.Stdout, "%szshireki setup: %s (%s) in %s\n", prefix, res.Action, res.Manager, targetDesc)
+		} else {
+			fmt.Fprintf(streams.Stdout, "%szshireki setup: %s in %s\n", prefix, res.Action, targetDesc)
+		}
+	}
+	return config.ExitConfirm
+}
+
 // Execute runs the zshireki CLI with the provided arguments and I/O streams,
 // returning the process exit code.
 func Execute(args []string, streams tty.IOStreams) int {
@@ -202,6 +315,8 @@ func Execute(args []string, streams tty.IOStreams) int {
 		}
 		fmt.Fprint(streams.Stdout, script)
 		return config.ExitConfirm
+	case config.ActionSetup:
+		return executeSetup(opts.Setup, streams)
 	case config.ActionSearch:
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 		defer stop()

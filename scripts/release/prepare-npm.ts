@@ -208,6 +208,8 @@ async function main(): Promise<void> {
     join(mainPkgDir, "plugin", "zshireki.plugin.zsh"),
   );
   await chmod(join(mainPkgDir, "bin", "zshireki"), 0o755);
+  await chmod(join(mainPkgDir, "scripts", "postinstall.sh"), 0o755);
+  await chmod(join(mainPkgDir, "scripts", "preuninstall.sh"), 0o755);
 
   console.log(`==> Updated zshireki@${version} and synced README.md, LICENSE, and Zsh plugin`);
 }

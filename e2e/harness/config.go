@@ -24,30 +24,38 @@ const (
 // EnvConfig holds container/runtime paths injected via environment variables
 // (aligned with Taskfile.yml's ci:e2e:run contract).
 type EnvConfig struct {
-	Target      string
-	BinaryPath  string
-	PluginPath  string
-	TestdataDir string
-	ArtifactDir string
+	Target        string
+	BinaryPath    string
+	PluginPath    string
+	TestdataDir   string
+	NpmScriptsDir string
+	ArtifactDir   string
 }
 
 // LoadEnvConfig resolves runtime paths from environment variables with safe
 // fallbacks for local runs.
 func LoadEnvConfig() EnvConfig {
 	cfg := EnvConfig{
-		Target:      envOrDefault("E2E_TARGET", "local"),
-		BinaryPath:  envOrDefault("E2E_BINARY", "/usr/local/bin/zshireki"),
-		PluginPath:  envOrDefault("E2E_PLUGIN", "/e2e/plugin/zshireki.plugin.zsh"),
-		TestdataDir: envOrDefault("E2E_TESTDATA", "/e2e/testdata"),
-		ArtifactDir: envOrDefault("E2E_ARTIFACT_DIR", "/e2e/artifacts"),
+		Target:        envOrDefault("E2E_TARGET", "local"),
+		BinaryPath:    envOrDefault("E2E_BINARY", "/usr/local/bin/zshireki"),
+		PluginPath:    envOrDefault("E2E_PLUGIN", "/e2e/plugin/zshireki.plugin.zsh"),
+		TestdataDir:   envOrDefault("E2E_TESTDATA", "/e2e/testdata"),
+		NpmScriptsDir: envOrDefault("E2E_NPM_SCRIPTS", "/e2e/npm-scripts"),
+		ArtifactDir:   envOrDefault("E2E_ARTIFACT_DIR", "/e2e/artifacts"),
 	}
 
 	// Fallback to workspace-relative paths when executed directly on host.
-	if _, err := os.Stat(cfg.TestdataDir); err != nil {
-		if wd, wdErr := os.Getwd(); wdErr == nil {
+	if wd, wdErr := os.Getwd(); wdErr == nil {
+		if _, err := os.Stat(cfg.TestdataDir); err != nil {
 			localTestdata := filepath.Join(wd, "testdata")
 			if _, stErr := os.Stat(localTestdata); stErr == nil {
 				cfg.TestdataDir = localTestdata
+			}
+		}
+		if _, err := os.Stat(cfg.NpmScriptsDir); err != nil {
+			localScripts := filepath.Join(wd, "..", "npm-workspace", "zshireki", "scripts")
+			if _, stErr := os.Stat(localScripts); stErr == nil {
+				cfg.NpmScriptsDir = localScripts
 			}
 		}
 	}
@@ -80,6 +88,11 @@ type SessionOptions struct {
 	// .zshrc, and skips creating an empty ~/.zsh_history when no history fixture
 	// or bytes are provided.
 	SkipDefaultHistFile bool
+	// HomeDir overrides the per-test isolated HOME/ZDOTDIR when non-empty.
+	HomeDir string
+	// PreserveZshrc skips rendering zshrc.template so pre-existing .zshrc files
+	// (including symlinked or `zshireki setup`-managed configs) are booted as-is.
+	PreserveZshrc bool
 }
 
 func envOrDefault(key, fallback string) string {

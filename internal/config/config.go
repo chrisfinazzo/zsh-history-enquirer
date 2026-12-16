@@ -13,26 +13,39 @@ const (
 )
 
 // Action selects the top-level execution mode requested by CLI invocation.
-type Action int
+type Action uint8
 
 const (
 	// ActionSearch launches the interactive inline history search TUI.
 	ActionSearch Action = iota
 	// ActionInitZsh prints the Zsh ZLE integration script.
 	ActionInitZsh
+	// ActionSetup configures or removes zshireki integration in ~/.zshrc.
+	ActionSetup
 	// ActionVersion prints build version information.
 	ActionVersion
 	// ActionHelp prints CLI usage documentation.
 	ActionHelp
 )
 
+// SetupOptions holds flags specific to `zshireki setup`.
+type SetupOptions struct {
+	PluginPath string
+	ZshrcPath  string
+	Uninstall  bool
+	DryRun     bool
+	BestEffort bool
+	Quiet      bool
+}
+
 // Options holds resolved runtime configuration parsed from CLI flags and environment.
 type Options struct {
 	Query               string
 	HistoryFile         string
 	PromptPrefix        string
-	Action              Action
+	Setup               *SetupOptions
 	Limit               int
+	Action              Action
 	HistoryFileExplicit bool
 	NoColor             bool
 	AltScreen           bool

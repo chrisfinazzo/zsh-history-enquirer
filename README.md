@@ -107,19 +107,47 @@ install -m 755 bin/zshireki ~/.local/bin/zshireki   # or /usr/local/bin/zshireki
 
 ## Shell Setup
 
-`zshireki` never modifies your dotfiles automatically. Source the static widget
-script near the **end** of your `~/.zshrc` (after any plugin framework or
-`bindkey` setup so nothing overrides `^R`) — **zero subprocess forks** during
-shell startup:
+Global `npm`/`pnpm` installs and Homebrew `post_install` hooks automatically
+configure `~/.zshrc` (best-effort) using a **zero-fork static `source`**. You
+can also run `zshireki setup` directly at any time (for example, after building
+from source, extracting a GitHub Release, or on sandboxed macOS Homebrew where
+`post_install` cannot write to `$HOME`):
 
-### Homebrew
+```bash
+zshireki setup
+```
+
+`zshireki setup` is idempotent, **preserves symlinks** (atomically editing the
+resolved target rather than replacing `~/.zshrc`), and adapts automatically to
+your Zsh setup:
+
+- **Oh My Zsh**: installs `zshireki.plugin.zsh` into
+  `${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zshireki/` and adds `zshireki` to
+  `plugins=(...)`.
+- **Zinit**: appends a managed `zinit snippet` block.
+- **Antigen**: inserts a managed `antigen bundle` block directly before
+  `antigen apply`.
+- **Bare / Direct Zsh**: appends a managed `source` block at the end of
+  `~/.zshrc`.
+
+To preview without writing, run `zshireki setup --dry-run`. To remove managed
+entries cleanly, run `zshireki setup --uninstall`. To opt out of the npm
+post-install hook, set `ZSHIREKI_NO_POSTINSTALL=1`.
+
+### Manual Setup (Fallback)
+
+If you prefer managing `~/.zshrc` manually, source the static widget script
+near the **end** of `~/.zshrc` (after any plugin framework or `bindkey` setup
+so nothing overrides `^R`) — **zero subprocess forks** during shell startup:
+
+#### Homebrew
 
 ```zsh
 # Apple Silicon macOS (Intel macOS: /usr/local, Linuxbrew: /home/linuxbrew/.linuxbrew)
 source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zshireki/zshireki.zsh"
 ```
 
-### Zsh Plugin Managers
+#### Zsh Plugin Managers
 
 Install the `zshireki` binary on your `$PATH`, then load the standalone
 zero-fork `plugin/zshireki.plugin.zsh`:
@@ -140,7 +168,7 @@ antigen bundle zthxxx/zshireki --loc=plugin
 source /path/to/zshireki/plugin/zshireki.plugin.zsh
 ```
 
-### npm / pnpm, `go install`, or Standalone Binary
+#### npm / pnpm, `go install`, or Standalone Binary
 
 Generate the static widget file **once** (or source
 `plugin/zshireki.plugin.zsh` directly from your global `zshireki` package
@@ -148,13 +176,13 @@ directory):
 
 ```zsh
 mkdir -p ~/.config/zshireki
-zshireki init zsh > ~/.config/zshireki/init.zsh
+zshireki init zsh > ~/.config/zshireki/zshireki.zsh
 ```
 
 Then source it in `~/.zshrc`:
 
 ```zsh
-source ~/.config/zshireki/init.zsh
+source ~/.config/zshireki/zshireki.zsh
 ```
 
 > **Tip**: Because `zshireki` reads `$HISTFILE` directly, enabling
@@ -209,6 +237,7 @@ bindkey '^X^R' _zshireki_widget
 
 ```text
 zshireki init zsh
+zshireki setup [--plugin <path>] [--zshrc <path>] [--uninstall] [--dry-run] [--best-effort] [--quiet]
 zshireki [flags] [-- <query>]
 ```
 

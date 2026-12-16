@@ -26,9 +26,14 @@
   "bin": {
     "zshireki": "bin/zshireki"
   },
+  "scripts": {
+    "postinstall": "sh ./scripts/postinstall.sh",
+    "preuninstall": "sh ./scripts/preuninstall.sh"
+  },
   "files": [
     "bin/",
     "plugin/",
+    "scripts/",
     "README.md",
     "LICENSE"
   ],

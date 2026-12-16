@@ -111,7 +111,10 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 	}
 
 	envCfg := LoadEnvConfig()
-	homeDir := t.TempDir()
+	homeDir := opts.HomeDir
+	if homeDir == "" {
+		homeDir = t.TempDir()
+	}
 	histFile := filepath.Join(homeDir, ".zsh_history")
 	stateFile := filepath.Join(homeDir, ".zle_state")
 
@@ -142,20 +145,22 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 		}
 	}
 
-	if err := renderZshrc(envCfg, zshrcTemplateData{
-		HomeDir:             homeDir,
-		HistFile:            histFile,
-		SkipDefaultHistFile: opts.SkipDefaultHistFile,
-		BinaryPath:          envCfg.BinaryPath,
-		InitBinaryCmd:       initBinaryCmd,
-		PluginPath:          envCfg.PluginPath,
-		PromptExpr:          zshQuote(opts.Prompt),
-		StateFile:           stateFile,
-		ViMode:              opts.ViMode,
-		InitMode:            string(opts.InitMode),
-		ExtraZshrc:          opts.ExtraZshrc,
-	}); err != nil {
-		t.Fatalf("render .zshrc: %v", err)
+	if !opts.PreserveZshrc {
+		if err := renderZshrc(envCfg, zshrcTemplateData{
+			HomeDir:             homeDir,
+			HistFile:            histFile,
+			SkipDefaultHistFile: opts.SkipDefaultHistFile,
+			BinaryPath:          envCfg.BinaryPath,
+			InitBinaryCmd:       initBinaryCmd,
+			PluginPath:          envCfg.PluginPath,
+			PromptExpr:          zshQuote(opts.Prompt),
+			StateFile:           stateFile,
+			ViMode:              opts.ViMode,
+			InitMode:            string(opts.InitMode),
+			ExtraZshrc:          opts.ExtraZshrc,
+		}); err != nil {
+			t.Fatalf("render .zshrc: %v", err)
+		}
 	}
 
 	zshPath, err := exec.LookPath("zsh")

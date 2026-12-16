@@ -38,8 +38,13 @@ on every shell startup):
   (`pkgshare.install "plugin/zshireki.plugin.zsh" => "zshireki.zsh"`) for
   `darwin/{arm64,amd64}` and `linux/{arm64,amd64}` (no source compilation
   required on user machines).
-- Formula `caveats` instructs users to source `"#{opt_pkgshare}/zshireki.zsh"`
-  directly in `~/.zshrc` (with optional `ZSHIREKI_KEYBIND` customization).
+- Runs `zshireki setup --best-effort --plugin #{opt_pkgshare}/zshireki.zsh` in
+  `def post_install` to auto-configure `~/.zshrc` (symlink-safe, adapting to
+  Oh My Zsh, Zinit, Antigen, or direct `source`) when permitted.
+- Formula `caveats` notes that sandboxed macOS Homebrew environments where
+  `post_install` cannot write to `$HOME` can run `zshireki setup` (or manually
+  source `"#{opt_pkgshare}/zshireki.zsh"` in `~/.zshrc`, with optional
+  `ZSHIREKI_KEYBIND` customization).
 
 ### 2. npm / pnpm
 
@@ -52,6 +57,11 @@ on every shell startup):
   package and `exec`s the static binary directly—avoiding Node.js startup
   latency on every `Ctrl+R` invocation—and ships the static
   `plugin/zshireki.plugin.zsh` widget alongside it.
+- Ships POSIX `scripts/postinstall.sh` and `scripts/preuninstall.sh` hooks that
+  run `zshireki setup --best-effort` / `--uninstall` on global installs only
+  (`npm_config_global=true`), skipping automatically in CI (`CI=true`/`1`) or
+  when `ZSHIREKI_NO_POSTINSTALL=1` is set so local workspace installs never
+  modify developer dotfiles.
 
 ### 3. GitHub Releases
 

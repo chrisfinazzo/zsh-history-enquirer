@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,6 +62,46 @@ func TestParseArgs(t *testing.T) {
 			wantAction: config.ActionSearch,
 			wantQuery:  "init",
 			wantLimit:  config.DefaultLimit,
+		},
+		{
+			name:       "dash-dash protects setup subcommand",
+			args:       []string{"--", "setup"},
+			wantAction: config.ActionSearch,
+			wantQuery:  "setup",
+			wantLimit:  config.DefaultLimit,
+		},
+		{
+			name:       "setup subcommand default flags",
+			args:       []string{"setup"},
+			wantAction: config.ActionSetup,
+			wantLimit:  config.DefaultLimit,
+		},
+		{
+			name:       "setup --help returns ActionHelp",
+			args:       []string{"setup", "--help"},
+			wantAction: config.ActionHelp,
+			wantLimit:  config.DefaultLimit,
+		},
+		{
+			name:       "setup -h returns ActionHelp",
+			args:       []string{"setup", "-h"},
+			wantAction: config.ActionHelp,
+			wantLimit:  config.DefaultLimit,
+		},
+		{
+			name:    "setup unexpected positional arg errors",
+			args:    []string{"setup", "extra"},
+			wantErr: true,
+		},
+		{
+			name:    "setup empty --plugin errors",
+			args:    []string{"setup", "--plugin="},
+			wantErr: true,
+		},
+		{
+			name:    "setup empty --zshrc errors",
+			args:    []string{"setup", "--zshrc="},
+			wantErr: true,
 		},
 		{
 			name:       "dash-dash preserves leading and trailing spaces",
@@ -350,8 +391,25 @@ func TestExecuteFastPathsAndErrors(t *testing.T) {
 		if code != config.ExitConfirm {
 			t.Fatalf("exit code = %d, want 0", code)
 		}
-		if !strings.Contains(stdout.String(), "zshireki init zsh") || !strings.Contains(stdout.String(), "ZSHIREKI_LIMIT") {
+		if !strings.Contains(stdout.String(), "zshireki init zsh") ||
+			!strings.Contains(stdout.String(), "zshireki setup") ||
+			!strings.Contains(stdout.String(), "ZSHIREKI_LIMIT") {
 			t.Fatalf("help stdout missing usage:\n%s", stdout.String())
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("stderr = %q, want empty", stderr.String())
+		}
+	})
+
+	t.Run("setup --help", func(t *testing.T) {
+		t.Parallel()
+		var stdout, stderr bytes.Buffer
+		code := Execute([]string{"setup", "--help"}, tty.IOStreams{Stdout: &stdout, Stderr: &stderr})
+		if code != config.ExitConfirm {
+			t.Fatalf("exit code = %d, want 0", code)
+		}
+		if !strings.Contains(stdout.String(), "zshireki setup [flags]") || !strings.Contains(stdout.String(), "--best-effort") {
+			t.Fatalf("setup --help stdout missing setup flags:\n%s", stdout.String())
 		}
 		if stderr.Len() != 0 {
 			t.Fatalf("stderr = %q, want empty", stderr.String())
@@ -418,6 +476,56 @@ func TestExecuteFastPathsAndErrors(t *testing.T) {
 			t.Fatalf("stderr = %q, want path %q", stderr.String(), missing)
 		}
 	})
+}
+
+func TestExecuteSetupIsolated(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", "")
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("ZSH_CUSTOM", "")
+
+	zshrc := filepath.Join(home, "custom.zshrc")
+	plugin := filepath.Join(home, "zshireki.plugin.zsh")
+	if err := os.WriteFile(plugin, []byte("# widget\n"), 0o644); err != nil {
+		t.Fatalf("write plugin: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := Execute(
+		[]string{"setup", "--zshrc", zshrc, "--plugin", plugin},
+		tty.IOStreams{Stdout: &stdout, Stderr: &stderr},
+	)
+	if code != config.ExitConfirm {
+		t.Fatalf("setup exit code = %d, want 0 (stderr=%q)", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "installed") {
+		t.Fatalf("setup stdout = %q, want 'installed'", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("setup stderr = %q, want empty", stderr.String())
+	}
+	content, err := os.ReadFile(zshrc)
+	if err != nil {
+		t.Fatalf("read zshrc: %v", err)
+	}
+	if !strings.Contains(string(content), plugin) {
+		t.Fatalf("zshrc missing plugin path %q:\n%s", plugin, string(content))
+	}
+
+	// Quiet uninstall removes configuration without stdout/stderr noise.
+	stdout.Reset()
+	stderr.Reset()
+	code = Execute(
+		[]string{"setup", "--zshrc", zshrc, "--uninstall", "--quiet"},
+		tty.IOStreams{Stdout: &stdout, Stderr: &stderr},
+	)
+	if code != config.ExitConfirm {
+		t.Fatalf("uninstall exit code = %d, want 0 (stderr=%q)", code, stderr.String())
+	}
+	if stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("quiet uninstall produced output: stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
 }
 
 func TestFxGraphValid(t *testing.T) {
