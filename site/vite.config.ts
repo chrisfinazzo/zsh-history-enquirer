@@ -3,6 +3,7 @@ import type { DiskManifest } from './src/runtime/disk'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import { patchXtermReflowSource } from './src/terminal/xterm-reflow-patch.ts'
 
@@ -20,6 +21,11 @@ const PRELOAD_FONTS = [
   { file: 'fonts/HackNerdFontMono-Regular.ttf', type: 'font/ttf' },
   { file: 'fonts/HackNerdFontMono-Bold.ttf', type: 'font/ttf' },
 ] as const
+
+// Repository-root installer published verbatim so `curl -fsSL https://zshireki.zthxxx.me/install | sh`
+// serves the same script as the GitHub release asset.
+const INSTALL_SCRIPT_SOURCE = fileURLToPath(new URL('../install.sh', import.meta.url))
+const INSTALL_SCRIPT_ROUTES = ['install', 'install.sh'] as const
 
 /**
  * Inlines src/runtime/isolate-page.js at the top of production index.html so GitHub Pages
@@ -138,8 +144,33 @@ function patchXtermReflow(): Plugin {
 }
 
 /**
+ * Emits ../install.sh as dist/install and dist/install.sh (no copy kept under public/)
+ * and serves the same routes from the dev server.
+ */
+function publishInstallScript(): Plugin {
+  return {
+    name: 'zshireki:publish-install-script',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const route = req.url?.split('?', 1)[0].replace(/^\//, '')
+        if (!INSTALL_SCRIPT_ROUTES.some(name => name === route))
+          return next()
+        res.setHeader('Content-Type', 'text/x-shellscript; charset=utf-8')
+        res.end(readFileSync(INSTALL_SCRIPT_SOURCE))
+      })
+    },
+    generateBundle() {
+      const source = readFileSync(INSTALL_SCRIPT_SOURCE, 'utf8')
+      for (const fileName of INSTALL_SCRIPT_ROUTES)
+        this.emitFile({ type: 'asset', fileName, source })
+    },
+  }
+}
+
+/**
  * Guards against .gitignore files inside public/ (copied into dist/) silently hiding
- * self-hosted fonts or assets when peaceiris/actions-gh-pages runs `git add`.
+ * self-hosted fonts or assets when peaceiris/actions-gh-pages runs `git add`, and checks
+ * that the published installer routes match the repository-root install.sh.
  */
 function verifyDistAssets(): Plugin {
   let outDir = 'dist'
@@ -165,6 +196,12 @@ function verifyDistAssets(): Plugin {
         if (!existsSync(fontPath))
           throw new Error(`Missing required self-hosted font in build output: ${fontPath}`)
       }
+      const installScript = readFileSync(INSTALL_SCRIPT_SOURCE, 'utf8')
+      for (const route of INSTALL_SCRIPT_ROUTES) {
+        const routePath = path.join(outDir, route)
+        if (!existsSync(routePath) || readFileSync(routePath, 'utf8') !== installScript)
+          throw new Error(`Build output ${routePath} must be a verbatim copy of ${INSTALL_SCRIPT_SOURCE}`)
+      }
     },
   }
 }
@@ -179,7 +216,7 @@ export default defineConfig({
     // standalone ESM that must flow through zshireki:patch-xterm-reflow in dev mode.
     exclude: ['unkernel', '@xterm/xterm'],
   },
-  plugins: [patchXtermReflow(), isolatePage(), preloadAssets(), verifyDistAssets()],
+  plugins: [patchXtermReflow(), isolatePage(), preloadAssets(), publishInstallScript(), verifyDistAssets()],
   server: {
     headers: COI_HEADERS,
   },

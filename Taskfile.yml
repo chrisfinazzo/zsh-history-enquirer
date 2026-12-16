@@ -67,6 +67,11 @@ tasks:
     cmds:
       - pnpm exec markdownlint-cli2
 
+  lint:sh:
+    desc: Run shellcheck on the POSIX installer (must stay portable to dash, busybox ash and macOS sh)
+    cmds:
+      - shellcheck -s sh install.sh
+
   lint:no-root-go:
     desc: Verify zero .go files exist in the repository root directory
     cmds:
@@ -104,6 +109,7 @@ tasks:
     cmds:
       - task: lint:no-root-go
       - task: lint:no-test-deps
+      - task: lint:sh
       - task: lint:go
       - task: lint:md
 
@@ -235,10 +241,11 @@ tasks:
       - task: lint:md
 
   ci:lint:guard:
-    desc: CI — run repository structure and dependency isolation guards
+    desc: CI — run repository structure, dependency isolation and installer shellcheck guards
     cmds:
       - task: lint:no-root-go
       - task: lint:no-test-deps
+      - task: lint:sh
 
   ci:unit:
     desc: CI — run Go unit tests with race detection and coverage
@@ -308,6 +315,7 @@ tasks:
         if [ -d npm-workspace/zshireki/scripts ]; then
           chmod -R a+rX npm-workspace/zshireki/scripts
         fi
+        chmod a+r install.sh
 
         rm -rf "$ARTIFACT_DIR"
         mkdir -p "$ARTIFACT_DIR"
@@ -330,6 +338,7 @@ tasks:
           -e E2E_PLUGIN="/e2e/plugin/zshireki.plugin.zsh" \
           -e E2E_TESTDATA="/e2e/testdata" \
           -e E2E_NPM_SCRIPTS="/e2e/npm-scripts" \
+          -e E2E_INSTALL_SCRIPT="/e2e/install.sh" \
           -e E2E_ARTIFACT_DIR="/e2e/artifacts" \
           "$IMAGE" \
           /e2e/harness.test -test.v -test.count=1)
@@ -342,6 +351,7 @@ tasks:
         if [ -d npm-workspace/zshireki/scripts ]; then
           docker cp -L npm-workspace/zshireki/scripts "${cid}:/e2e/npm-scripts"
         fi
+        docker cp -L install.sh "${cid}:/e2e/install.sh"
         docker cp -L "$HARNESS_PATH" "${cid}:/e2e/harness.test"
 
         rc=0

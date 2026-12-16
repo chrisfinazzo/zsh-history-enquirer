@@ -145,6 +145,36 @@ Press `Enter` or `Tab` to insert the selected command onto your prompt without e
 
 ## Install
 
+### Quick Install (macOS & Linux)
+
+```bash
+curl -fsSL https://zshireki.zthxxx.me/install | sh
+```
+
+The script downloads the static binary for your platform (`darwin` / `linux`, `arm64` / `amd64`) from GitHub Releases, verifies its SHA-256 checksum, installs it to `~/.zshireki`, and runs `zshireki setup --add-path` to put it on your `PATH` and bind `Ctrl+R` in `~/.zshrc`. Run the same command again to upgrade.
+
+Choose a release channel or pin a version:
+
+```bash
+# Latest release including pre-releases
+curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --channel beta
+
+# Exact version
+curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --version 2.0.0
+
+# Custom location, without touching ~/.zshrc
+curl -fsSL https://zshireki.zthxxx.me/install | sh -s -- --install-dir ~/.local/zshireki --no-setup
+```
+
+| Flag | Environment variable | Default |
+| --- | --- | --- |
+| `--channel stable\|beta` | `ZSHIREKI_CHANNEL` | `stable` (latest non-pre-release) |
+| `--version <version>` | `ZSHIREKI_VERSION` | latest release of the channel |
+| `--install-dir <dir>` | `ZSHIREKI_INSTALL` | `~/.zshireki` |
+| `--no-setup` | `ZSHIREKI_NO_SETUP=1` | run `zshireki setup` |
+
+Without `curl`, use `wget -qO- https://zshireki.zthxxx.me/install | sh`. The same script is attached to every GitHub release as `install.sh`; set `GITHUB_TOKEN` if the GitHub API rate limit blocks version lookup. If `~/.zshrc` cannot be updated safely (for example a legacy `zsh-history-enquirer` entry or a read-only dotfile), the installer keeps the binary but leaves `~/.zshrc` untouched, prints the exact edits to make, and exits with code `3`; apply them and run `~/.zshireki/bin/zshireki setup --add-path`. Any other non-zero exit after the download means `zshireki setup` itself failed while the binary stayed installed; re-run with `--no-setup` to skip it.
+
 ### Ask your AI Agent
 
 Paste this directly to Claude Code, Codex, Cursor, Antigravity, or any coding agent:
@@ -171,7 +201,7 @@ pnpm add -g zshireki
 
 ### GitHub Releases
 
-Download the prebuilt archive for your platform (`darwin` / `linux`, `arm64` / `amd64`) and verify against `checksums.txt` on the [Releases page](https://github.com/zthxxx/zshireki/releases), then place `zshireki` on your `$PATH` (the archive also includes `plugin/zshireki.plugin.zsh`).
+Download the prebuilt archive for your platform (`darwin` / `linux`, `arm64` / `amd64`) and verify against `checksums.txt` on the [Releases page](https://github.com/zthxxx/zshireki/releases), then place `zshireki` on your `$PATH` (the archive also includes `plugin/zshireki.plugin.zsh`). The [quick installer](#quick-install-macos--linux) automates exactly these steps.
 
 ### Build from Source
 
@@ -193,7 +223,7 @@ install -m 755 bin/zshireki ~/.local/bin/zshireki
 
 ### Shell Setup
 
-Global `npm` / `pnpm` installs and Homebrew `post_install` hooks automatically configure `~/.zshrc` (best-effort) using a static `source` line with zero shell-startup forks. You can also run `zshireki setup` directly at any time (for example after building from source, extracting a release tarball, or on sandboxed macOS Homebrew where `post_install` cannot write to `$HOME`):
+The quick installer, global `npm` / `pnpm` installs, and Homebrew `post_install` hooks run `zshireki setup` automatically, configuring `~/.zshrc` with a static `source` line and zero shell-startup forks. You can also run `zshireki setup` directly at any time (for example after building from source, extracting a release tarball, or on sandboxed macOS Homebrew where `post_install` cannot write to `$HOME`):
 
 ```bash
 zshireki setup
@@ -205,6 +235,7 @@ zshireki setup
 - **Zinit**: appends a managed `zinit snippet` block.
 - **Antigen**: inserts a managed `antigen bundle` block directly before `antigen apply`.
 - **Bare / Direct Zsh**: appends a managed `source` block at the end of `~/.zshrc`.
+- **`PATH`**: when the `zshireki` binary lives outside your `PATH` (such as `~/.zshireki/bin` from the quick installer), the managed block also prepends its directory to `PATH` in `~/.zshrc`; `--add-path` forces this line.
 
 Preview changes with `zshireki setup --dry-run`, remove managed entries cleanly with `zshireki setup --uninstall`, or skip the npm post-install hook with `ZSHIREKI_NO_POSTINSTALL=1`.
 
