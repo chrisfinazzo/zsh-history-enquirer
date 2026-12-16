@@ -25,6 +25,7 @@ _s11_load_ids() {
   local id d f
   for id in "$@"; do
     d="$HOME/plugins/${id//\//---}"
+    [[ $id == /* ]] && d=$id   # absolute path: a local plugin loaded in place
     for f in "$d"/*.plugin.zsh(N); do source "$f"; done
   done
 }
@@ -65,6 +66,7 @@ _s11_load_ids() {
   local id d f
   for id in "$@"; do
     d="$HOME/plugins/${id//\//---}"
+    [[ $id == /* ]] && d=$id   # absolute path: a local plugin loaded in place
     for f in "$d"/*.plugin.zsh(N); do source "$f"; done
   done
 }
@@ -79,7 +81,8 @@ done
 `
 
 type s11Scenario struct {
-	name string
+	name      string
+	framework string // integration expected after migration
 	// prepare lays out stubs and legacy files under homeDir and returns the
 	// .zshrc tail appended to the base rc.
 	prepare func(t *testing.T, homeDir string) string
@@ -105,12 +108,13 @@ func s11LegacyPluginRepo(t *testing.T, homeDir string) {
 func s11Scenarios() []s11Scenario {
 	return []s11Scenario{
 		{
-			name: "zinit turbo for block with ices",
+			name:      "zinit turbo for block with ices",
+			framework: "zinit",
 			prepare: func(t *testing.T, homeDir string) string {
 				s11LegacyPluginRepo(t, homeDir)
-				s11WriteFile(t, filepath.Join(homeDir, "zinit-stub.zsh"), s11ZinitStub)
+				s11WriteFile(t, filepath.Join(homeDir, ".local", "share", "zinit", "zinit.git", "zinit.zsh"), s11ZinitStub)
 				return `
-source "$HOME/zinit-stub.zsh"
+source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
 zinit light-mode depth=1 wait lucid for \
     multisrc='*.plugin.zsh' \
         zthxxx/zsh-history-enquirer \
@@ -125,12 +129,13 @@ zinit light-mode depth=1 wait lucid for \
 			wantGone: []string{"zthxxx/zsh-history-enquirer", "multisrc="},
 		},
 		{
-			name: "zinit ice lines with light",
+			name:      "zinit ice lines with light",
+			framework: "zinit",
 			prepare: func(t *testing.T, homeDir string) string {
 				s11LegacyPluginRepo(t, homeDir)
-				s11WriteFile(t, filepath.Join(homeDir, "zinit-stub.zsh"), s11ZinitStub)
+				s11WriteFile(t, filepath.Join(homeDir, ".local", "share", "zinit", "zinit.git", "zinit.zsh"), s11ZinitStub)
 				return `
-source "$HOME/zinit-stub.zsh"
+source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
 zinit ice wait lucid
 zinit light zthxxx/zsh-history-enquirer
 `
@@ -138,7 +143,8 @@ zinit light zthxxx/zsh-history-enquirer
 			wantGone: []string{"zinit light zthxxx/zsh-history-enquirer", "zinit ice wait lucid"},
 		},
 		{
-			name: "oh-my-zsh plugin from the old npm postinstall",
+			name:      "oh-my-zsh plugin from the old npm postinstall",
+			framework: "oh-my-zsh",
 			prepare: func(t *testing.T, homeDir string) string {
 				pkgPlugin := filepath.Join(homeDir, "npm", "lib", "node_modules", "zsh-history-enquirer", "zsh-history-enquirer.plugin.zsh")
 				s11WriteFile(t, pkgPlugin, s11LegacyWidget)
@@ -162,7 +168,8 @@ source "$ZSH/oh-my-zsh.sh"
 			wantGone: []string{"zsh-history-enquirer"},
 		},
 		{
-			name: "antigen bundle and bundles heredoc",
+			name:      "antigen bundle and bundles heredoc",
+			framework: "antigen",
 			prepare: func(t *testing.T, homeDir string) string {
 				s11LegacyPluginRepo(t, homeDir)
 				s11WriteFile(t, filepath.Join(homeDir, "antigen-stub.zsh"), s11AntigenStub)
@@ -179,7 +186,8 @@ antigen apply
 			wantGone: []string{"zthxxx/zsh-history-enquirer"},
 		},
 		{
-			name: "homebrew caveat lines",
+			name:      "homebrew caveat lines",
+			framework: "direct",
 			prepare: func(t *testing.T, homeDir string) string {
 				s11WriteFile(t, filepath.Join(homeDir, "site-functions", "history_enquire"), s11LegacyWidget)
 				return `
@@ -213,7 +221,7 @@ func TestS11_LegacyConfigurationMigratesToZshireki(t *testing.T) {
 			prefix := filepath.Join(homeDir, ".local")
 			binPath := filepath.Join(prefix, "bin", "zshireki")
 			copyFileWithMode(t, cfg.BinaryPath, binPath, 0o755)
-			copyFileWithMode(t, cfg.PluginPath, filepath.Join(prefix, "share", "zshireki", "zshireki.zsh"), 0o644)
+			copyFileWithMode(t, cfg.PluginPath, filepath.Join(prefix, "share", "zshireki", "zshireki.plugin.zsh"), 0o644)
 			sessionPath := filepath.Dir(binPath) + ":" + s08MinimalPath
 
 			zshrcPath := filepath.Join(homeDir, ".zshrc")
@@ -244,7 +252,7 @@ func TestS11_LegacyConfigurationMigratesToZshireki(t *testing.T) {
 					t.Fatalf("legacy %q still active after setup:\n%s\nsetup stdout:\n%s", gone, migrated, stdout)
 				}
 			}
-			assertSourceBlockAfter(t, string(migrated), "bindkey -e")
+			assertZshirekiIntegration(t, string(migrated), sc.framework, "bindkey -e")
 
 			// Idempotent: a second run changes nothing.
 			stdout2, stderr2, code2 := runSetupBinary(t, binPath, homeDir, sessionPath)
