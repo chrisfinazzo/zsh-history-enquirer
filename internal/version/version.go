@@ -81,9 +81,20 @@ func normalizeVersion(ver string) string {
 	return ver
 }
 
+// shortenCommit abbreviates hexadecimal VCS revisions only; packagers inject
+// non-hash identifiers (Homebrew passes its tap user, "Homebrew") that must stay whole.
 func shortenCommit(rev string) string {
-	if len(rev) > shortCommitLen {
+	if len(rev) > shortCommitLen && isHex(rev) {
 		return rev[:shortCommitLen]
 	}
 	return rev
+}
+
+func isHex(s string) bool {
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
 }

@@ -36,6 +36,17 @@ func TestResolve(t *testing.T) {
 			},
 		},
 		{
+			name:      "non-hash packager revision is kept whole",
+			ver:       "2.0.0",
+			rev:       "Homebrew",
+			buildDate: "2026-12-16T00:00:00Z",
+			want: Info{
+				Version: "2.0.0",
+				Commit:  "Homebrew",
+				Date:    "2026-12-16T00:00:00Z",
+			},
+		},
+		{
 			name:      "semver prerelease matches identically with or without leading v",
 			ver:       "v1.0.0-beta.0",
 			rev:       "1a2b3c4",
