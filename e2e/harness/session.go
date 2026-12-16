@@ -83,7 +83,6 @@ type zshrcTemplateData struct {
 	SkipDefaultHistFile bool
 	BinaryPath          string
 	InitBinaryCmd       string
-	PathEnv             string
 	PluginPath          string
 	PromptExpr          string
 	StateFile           string
@@ -153,7 +152,6 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 			SkipDefaultHistFile: opts.SkipDefaultHistFile,
 			BinaryPath:          envCfg.BinaryPath,
 			InitBinaryCmd:       initBinaryCmd,
-			PathEnv:             pathEnv,
 			PluginPath:          envCfg.PluginPath,
 			PromptExpr:          zshQuote(opts.Prompt),
 			StateFile:           stateFile,
@@ -173,6 +171,10 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 	envHistFile := histFile
 	if opts.SkipDefaultHistFile {
 		envHistFile = ""
+	}
+
+	if err := writeLoginProfile(homeDir, envHistFile, pathEnv); err != nil {
+		t.Fatalf("write isolated .zprofile: %v", err)
 	}
 
 	cmd := exec.Command(zshPath, "-il")
@@ -646,6 +648,22 @@ func renderZshrc(cfg EnvConfig, data zshrcTemplateData) error {
 		return fmt.Errorf("execute template: %w", err)
 	}
 	return os.WriteFile(filepath.Join(data.HomeDir, ".zshrc"), buf.Bytes(), 0o600)
+}
+
+// writeLoginProfile re-asserts the isolated HOME, PATH and HISTFILE after the
+// system login profile: OpenWrt's /etc/profile resets HOME and HISTFILE, and
+// Alpine/OpenWrt reset PATH, which would otherwise point sessions at the host
+// user's real home directory.
+func writeLoginProfile(homeDir, histFile, pathEnv string) error {
+	var b strings.Builder
+	b.WriteString("export HOME=" + zshQuote(homeDir) + "\n")
+	b.WriteString("export PATH=" + zshQuote(pathEnv) + "\n")
+	if histFile != "" {
+		b.WriteString("export HISTFILE=" + zshQuote(histFile) + "\n")
+	} else {
+		b.WriteString("unset HISTFILE\n")
+	}
+	return os.WriteFile(filepath.Join(homeDir, ".zprofile"), []byte(b.String()), 0o600)
 }
 
 func buildIsolatedEnv(homeDir, histFile, pathEnv string, extra map[string]string) []string {
