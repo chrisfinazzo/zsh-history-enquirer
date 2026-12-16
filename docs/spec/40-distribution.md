@@ -28,7 +28,8 @@ Every release publishes precompiled static binaries for four primary targets:
 
 All channels deliver the identical `zshireki` CLI binary and activate with
 one **zero-fork `source`** of the installed widget file in `~/.zshrc`, written
-by `zshireki setup` or added by hand; no subprocess runs at shell startup:
+by `zshireki setup` or added by hand; loading zshireki adds no subprocess to
+shell startup, and forks the user's own `.zshrc` already has are left as they are:
 
 ### 1. Install Script (`install.sh`)
 

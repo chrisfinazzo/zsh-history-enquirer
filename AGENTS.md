@@ -36,7 +36,8 @@ perceptible lag at shell startup or during interactive recall:
   substitutions such as `$(brew --prefix)` in `~/.zshrc`. Docs and guidance
   only say "source the installed widget file" or "run `zshireki setup`";
   `zshireki init zsh` is for packagers and image builds. `e2e/s10` enforces
-  zero forks on setup-generated `.zshrc` files.
+  that loading zshireki adds zero forks; forks already in the user's own
+  `.zshrc` are out of scope and never edited.
 - **Minimal forks inside `_zshireki_widget`**: expand `$PROMPT` / `$PS2`
   in-process with `print -v` (zero subshell fork); the single `zshireki`
   process capture is the only fork per `Ctrl+R` keypress.

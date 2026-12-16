@@ -7,8 +7,10 @@ codes, and ZLE buffer state transitions.
 ## Zero-Fork Shell Activation
 
 `~/.zshrc` loads zshireki with exactly one `source` of the installed widget
-file and **zero subprocesses**: no `eval "$(...)"`, no command substitution,
-no `zinit snippet`, and no plugin-manager copies. A forked loader delays the
+file, so loading zshireki adds **zero subprocesses**: no `eval "$(...)"`, no
+command substitution, no `zinit snippet`, and no plugin-manager copies. Other
+lines of the user's `.zshrc`, including their own forks, are not zshireki's to
+change. A forked loader delays the
 first prompt (and any prompt theme) on every shell start. The widget file
 binds the key to `_zshireki_widget`; the binary only runs when that key is
 pressed.

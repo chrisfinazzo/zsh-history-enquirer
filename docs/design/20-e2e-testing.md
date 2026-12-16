@@ -54,10 +54,13 @@ renders every terminal byte through a real VT emulator:
   or read.
 - **Zero-Fork Startup Guard (`s10`)**: setup-generated `.zshrc` files for
   direct, Oh My Zsh, Zinit, and Antigen layouts are wrapped in an xtrace whose
-  `PS4` prints `$ZSH_SUBSHELL`. Zsh emits each traced command from the process
-  that runs it, and every fork (external command, command substitution,
-  pipeline element, subshell) runs in a child with `$ZSH_SUBSHELL >= 1`, so a
-  trace containing only `+zf:0:` markers proves the load forked nothing. A
+  `PS4` prints `$ZSH_SUBSHELL`, the source file (`%x`), and its line (`%I`).
+  Zsh emits each traced command from the process that runs it, and every fork
+  (external command, command substitution, pipeline element, subshell) runs in
+  a child with `$ZSH_SUBSHELL >= 1`. The guard fails on any forked record from
+  the widget file or from a zshireki line of `.zshrc` (the managed block or an
+  `init zsh` loader); forks the user's own `.zshrc` already has are out of
+  scope, and a case with such a fork asserts it is traced yet ignored. A
   control case asserts the guard flags `eval "$(zshireki init zsh)"`.
 
 ## Precompiled Static Harness in Container Matrix

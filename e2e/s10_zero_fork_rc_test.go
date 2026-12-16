@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,17 +12,21 @@ import (
 )
 
 // The zero-fork guard wraps a setup-generated .zshrc in an xtrace whose PS4
-// prints $ZSH_SUBSHELL. Zsh emits each traced command from the process that
-// runs it, and every fork (external command, $(...) / `...` substitution,
-// pipeline element, subshell, background job) runs in a child where
-// $ZSH_SUBSHELL is at least 1. A trace whose markers are all `+zf:0:` therefore
-// proves .zshrc loaded without forking a single process.
+// prints $ZSH_SUBSHELL plus the source file and line of each command. Zsh emits
+// each traced command from the process that runs it, and every fork (external
+// command, $(...) / `...` substitution, pipeline element, subshell, background
+// job) runs in a child where $ZSH_SUBSHELL is at least 1.
+//
+// The contract is that loading zshireki adds no fork; forks already present in
+// the user's own .zshrc are out of scope. A forked record therefore only counts
+// when it comes from the zshireki plugin file or from a zshireki line of .zshrc
+// (the managed block, or a `zshireki init zsh` loader).
 const (
 	zfTraceFile = ".zf.trace"
 	zfPrologue  = `exec {_zf_fd}>&2 2>>"$HOME/` + zfTraceFile + `"
 typeset -g _zf_ps=$options[promptsubst] _zf_ps4=$PS4
 setopt promptsubst
-PS4='+zf:${ZSH_SUBSHELL}:%N:%i> '
+PS4='+zf:${ZSH_SUBSHELL}:%x:%I> '
 setopt xtrace
 `
 	zfEpilogue = `
@@ -33,32 +38,77 @@ unset _zf_fd _zf_ps _zf_ps4
 `
 )
 
-var zfMarkerRe = regexp.MustCompile(`\+zf:(\d+):`)
+var zfRecordRe = regexp.MustCompile(`\+zf:(\d+):(.+?):(\d+)> `)
 
-// zfForkedRecords returns trace records emitted from a forked child.
-func zfForkedRecords(trace string) []string {
-	var forked []string
-	for _, line := range strings.Split(trace, "\n") {
-		for _, m := range zfMarkerRe.FindAllStringSubmatch(line, -1) {
-			if m[1] != "0" {
-				forked = append(forked, line)
-				break
+// zfTrace is the xtrace of one .zshrc load plus what is needed to attribute records.
+type zfTrace struct {
+	text          string
+	rcPath        string
+	pluginPath    string
+	zshirekiLines map[int]bool // 1-based line numbers of zshireki lines in the traced .zshrc
+}
+
+// forked returns every record emitted from a forked child; zshirekiOnly keeps
+// the ones attributable to loading zshireki.
+func (z zfTrace) forked(zshirekiOnly bool) []string {
+	var out []string
+	for _, line := range strings.Split(z.text, "\n") {
+		for _, m := range zfRecordRe.FindAllStringSubmatch(line, -1) {
+			if m[1] == "0" {
+				continue
 			}
+			if zshirekiOnly && !z.fromZshireki(m[2], m[3]) {
+				continue
+			}
+			out = append(out, line)
+			break
 		}
 	}
-	return forked
+	return out
+}
+
+func (z zfTrace) fromZshireki(file, line string) bool {
+	if file == z.pluginPath {
+		return true
+	}
+	if file != z.rcPath {
+		return false
+	}
+	n, err := strconv.Atoi(line)
+	return err == nil && z.zshirekiLines[n]
+}
+
+// zshirekiRcLines marks the managed block and any `zshireki init zsh` loader.
+func zshirekiRcLines(rc string) map[int]bool {
+	marked := map[int]bool{}
+	inBlock := false
+	for i, line := range strings.Split(rc, "\n") {
+		n := i + 1
+		switch {
+		case strings.HasPrefix(line, "# >>> zshireki >>>"):
+			inBlock = true
+			marked[n] = true
+		case strings.HasPrefix(line, "# <<< zshireki <<<"):
+			inBlock = false
+			marked[n] = true
+		case inBlock || strings.Contains(line, " init zsh"):
+			marked[n] = true
+		}
+	}
+	return marked
 }
 
 // startTracedSession wraps homeDir/.zshrc in the zero-fork guard, boots a real
 // login shell on it and returns the trace of the .zshrc load.
-func startTracedSession(t *testing.T, homeDir string) (*harness.Session, string) {
+func startTracedSession(t *testing.T, homeDir, pluginPath string) (*harness.Session, zfTrace) {
 	t.Helper()
 	zshrcPath := filepath.Join(homeDir, ".zshrc")
 	rc, err := os.ReadFile(zshrcPath)
 	if err != nil {
 		t.Fatalf("read .zshrc: %v", err)
 	}
-	if err := os.WriteFile(zshrcPath, []byte(zfPrologue+string(rc)+zfEpilogue), 0o644); err != nil {
+	traced := zfPrologue + string(rc) + zfEpilogue
+	if err := os.WriteFile(zshrcPath, []byte(traced), 0o644); err != nil {
 		t.Fatalf("write traced .zshrc: %v", err)
 	}
 
@@ -70,14 +120,19 @@ func startTracedSession(t *testing.T, homeDir string) (*harness.Session, string)
 		PathOverride:   s08MinimalPath,
 		HistoryFixture: "seed.zsh_history",
 	})
-	trace, err := os.ReadFile(filepath.Join(homeDir, zfTraceFile))
+	text, err := os.ReadFile(filepath.Join(homeDir, zfTraceFile))
 	if err != nil {
 		t.Fatalf("read zero-fork trace: %v", err)
 	}
-	if !strings.Contains(string(trace), "unsetopt xtrace") {
-		t.Fatalf("trace did not cover the whole .zshrc:\n%s", trace)
+	if !strings.Contains(string(text), "unsetopt xtrace") {
+		t.Fatalf("trace did not cover the whole .zshrc:\n%s", text)
 	}
-	return s, string(trace)
+	return s, zfTrace{
+		text:          string(text),
+		rcPath:        zshrcPath,
+		pluginPath:    pluginPath,
+		zshirekiLines: zshirekiRcLines(traced),
+	}
 }
 
 func TestS10_SetupGeneratedZshrcLoadsWithoutForking(t *testing.T) {
@@ -87,6 +142,12 @@ func TestS10_SetupGeneratedZshrcLoadsWithoutForking(t *testing.T) {
 		anchor string
 	}{
 		{name: "direct", anchor: "bindkey -e"},
+		{
+			// Forks the user already had are not zshireki's; the guard must ignore them.
+			name:   "direct with pre-existing user fork",
+			stub:   "_user_greeting=$(print -r -- user-owned-fork)\n",
+			anchor: "user-owned-fork)",
+		},
 		{
 			name: "oh-my-zsh",
 			stub: `
@@ -150,17 +211,21 @@ antigen apply
 			}
 			assertSourceBlockAfter(t, string(generated), fw.anchor)
 
-			s, trace := startTracedSession(t, homeDir)
-			if forked := zfForkedRecords(trace); len(forked) > 0 {
-				t.Fatalf(".zshrc forked %d time(s) while loading:\n%s\n\nfull trace:\n%s",
-					len(forked), strings.Join(forked, "\n"), trace)
+			s, trace := startTracedSession(t, homeDir, pluginPath)
+			if forked := trace.forked(true); len(forked) > 0 {
+				t.Fatalf("loading zshireki forked %d time(s):\n%s\n\nfull trace:\n%s",
+					len(forked), strings.Join(forked, "\n"), trace.text)
+			}
+			if strings.Contains(fw.stub, "user-owned-fork") &&
+				!strings.Contains(strings.Join(trace.forked(false), "\n"), "user-owned-fork") {
+				t.Fatalf("guard did not trace the user's own fork, so ignoring it proves nothing:\n%s", trace.text)
 			}
 			for _, want := range []string{
 				"> source " + pluginPath,
 				"> bindkey -M emacs -- '^R' _zshireki_widget",
 			} {
-				if !strings.Contains(trace, want) {
-					t.Fatalf("trace missing %q (widget not loaded under the guard):\n%s", want, trace)
+				if !strings.Contains(trace.text, want) {
+					t.Fatalf("trace missing %q (widget not loaded under the guard):\n%s", want, trace.text)
 				}
 			}
 
@@ -178,10 +243,10 @@ antigen apply
 		if err := os.WriteFile(filepath.Join(homeDir, ".zshrc"), []byte(rc), 0o644); err != nil {
 			t.Fatalf("write .zshrc: %v", err)
 		}
-		_, trace := startTracedSession(t, homeDir)
-		forked := zfForkedRecords(trace)
+		_, trace := startTracedSession(t, homeDir, cfg.PluginPath)
+		forked := trace.forked(true)
 		if len(forked) == 0 || !strings.Contains(strings.Join(forked, "\n"), "init zsh") {
-			t.Fatalf("guard missed the forked loader; forked records=%q\nfull trace:\n%s", forked, trace)
+			t.Fatalf("guard missed the forked loader; forked records=%q\nfull trace:\n%s", forked, trace.text)
 		}
 	})
 }
