@@ -121,10 +121,10 @@
                 data-preset-demo="inline"
                 aria-pressed="false"
                 disabled
-                title="Open inline Ctrl+R directly beneath Jovial’s two-line prompt with zero alt-screen"
+                title="Trigger Ctrl+R history search directly beneath the live prompt"
               >
                 <span class="preset-idx">01</span>
-                <span class="preset-label">Inline Ctrl+R</span>
+                <span class="preset-label">Ctrl+R (trigger search)</span>
               </button>
               <button
                 class="preset-btn"
@@ -132,10 +132,10 @@
                 data-preset-demo="multiword"
                 aria-pressed="false"
                 disabled
-                title="Type reversed terms (`prod docker`) for unordered AND matching and step with ^R"
+                title="Type unordered keywords (`prod docker`) to test multi-word matching"
               >
                 <span class="preset-idx">02</span>
-                <span class="preset-label">Multi-word AND</span>
+                <span class="preset-label">Multi word match</span>
               </button>
               <button
                 class="preset-btn"
@@ -143,10 +143,10 @@
                 data-preset-demo="long-wrap"
                 aria-pressed="false"
                 disabled
-                title="Wrap 250+ char commands with continuous ▎ focus bar, ╭│╰ rails, and hanging indent"
+                title="Inspect 250+ char commands with wrapped lines and structural rails"
               >
                 <span class="preset-idx">03</span>
-                <span class="preset-label">250+ char wrap</span>
+                <span class="preset-label">Long command wrap (250+ char)</span>
               </button>
               <button
                 class="preset-btn"
@@ -154,10 +154,10 @@
                 data-preset-demo="multiline-scroll"
                 aria-pressed="false"
                 disabled
-                title="Auto-expand up to floor(2/3 * H) on a 28-line YAML block, scroll inside with PageDown, and insert intact"
+                title="Expand a 28-line YAML history command, scroll inside, and insert intact"
               >
                 <span class="preset-idx">04</span>
-                <span class="preset-label">Auto-expand &amp; scroll</span>
+                <span class="preset-label">Multi line command expand</span>
               </button>
               <button
                 class="preset-btn"
@@ -165,11 +165,59 @@
                 data-preset-demo="multiline-esc"
                 aria-pressed="false"
                 disabled
-                title="Type a 2-line loop draft, open Ctrl+R, then Esc restores both lines and prompt intact"
+                title="Open Ctrl+R on a 2-line draft, then cancel and restore both lines and prompt intact"
               >
                 <span class="preset-idx">05</span>
-                <span class="preset-label">Lossless Esc</span>
+                <span class="preset-label">Lossless Cancel</span>
               </button>
+            </div>
+
+            <div class="tool-switcher-bar">
+              <div class="tool-switcher-left">
+                <span class="tool-switcher-label"><kbd>Ctrl+R</kbd></span>
+                <div id="tool-switcher" class="tool-radio-group" role="radiogroup" aria-label="Ctrl+R history search tool">
+                  <button
+                    class="tool-radio is-checked"
+                    type="button"
+                    role="radio"
+                    aria-checked="true"
+                    data-history-tool="zshireki"
+                    tabindex="0"
+                    disabled
+                    title="Send Ctrl+C, bind Ctrl+R to zshireki, and open Ctrl+R search"
+                  >
+                    <span class="tool-radio-dot" aria-hidden="true"></span>
+                    <span class="tool-radio-label">zshireki</span>
+                  </button>
+                  <button
+                    class="tool-radio"
+                    type="button"
+                    role="radio"
+                    aria-checked="false"
+                    data-history-tool="fzf"
+                    tabindex="-1"
+                    disabled
+                    title="Send Ctrl+C, bind Ctrl+R to stock fzf, and open Ctrl+R search"
+                  >
+                    <span class="tool-radio-dot" aria-hidden="true"></span>
+                    <span class="tool-radio-label">fzf</span>
+                  </button>
+                  <button
+                    class="tool-radio"
+                    type="button"
+                    role="radio"
+                    aria-checked="false"
+                    data-history-tool="builtin"
+                    tabindex="-1"
+                    disabled
+                    title="Send Ctrl+C, bind Ctrl+R to zsh built-in search, and open Ctrl+R search"
+                  >
+                    <span class="tool-radio-dot" aria-hidden="true"></span>
+                    <span class="tool-radio-label">zsh built-in</span>
+                  </button>
+                </div>
+              </div>
+              <code id="tool-binding-readout" class="tool-binding-readout" aria-live="polite">bindkey '^R' _zshireki_widget</code>
             </div>
 
             <div class="terminal-stage">

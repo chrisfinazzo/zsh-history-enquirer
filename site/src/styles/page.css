@@ -785,21 +785,22 @@ kbd {
   border-radius: var(--radius-xs);
 }
 
-/* Single Interactive Preset Dock right above the terminal */
+/* Single Interactive Preset Dock right above the tool switcher & terminal */
 .preset-dock {
-  margin-top: 26px;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .preset-btn {
   position: relative;
+  flex: 1 0 auto;
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 42px;
-  padding: 8px 13px 8px 15px;
+  gap: 8px;
+  min-height: 40px;
+  padding: 7px 13px 7px 14px;
   border: 1px solid var(--page-border);
   border-radius: var(--radius-sm);
   background: var(--page-surface);
@@ -839,13 +840,12 @@ kbd {
 }
 
 .preset-label {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
   color: var(--page-secondary);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   transition: color 130ms ease;
 }
 
@@ -891,11 +891,142 @@ kbd {
   cursor: default;
 }
 
+/* Ctrl+R History Tool Radio Group Bar */
+.tool-switcher-bar {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 5px 12px;
+  border: 1px solid var(--page-border);
+  border-radius: var(--radius-sm);
+  background: var(--page-surface);
+  box-shadow: inset 0 1px 0 var(--page-top-rim);
+}
+
+.tool-switcher-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tool-switcher-label {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.tool-switcher-label kbd {
+  min-height: 24px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--kb-key-fg);
+  background: var(--kb-key-bg);
+  border-color: var(--kb-key-border);
+  box-shadow: var(--kb-key-shadow);
+}
+
+.tool-radio-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tool-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--page-secondary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.tool-radio-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--page-border-strong);
+  background: var(--page-surface-inset);
+  flex-shrink: 0;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.tool-radio-dot::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--page-accent);
+  transform: scale(0);
+  transition: transform 130ms ease;
+}
+
+.tool-radio:hover:not(:disabled) {
+  color: var(--page-text);
+  border-color: var(--page-border-strong);
+  background: var(--page-hover);
+}
+
+.tool-radio:hover:not(:disabled) .tool-radio-dot {
+  border-color: var(--page-accent-border);
+}
+
+.tool-radio.is-checked,
+.tool-radio[aria-checked='true'] {
+  color: var(--page-text);
+  font-weight: 600;
+  border-color: var(--page-accent-border);
+  background: color-mix(in srgb, var(--page-accent-soft) 92%, var(--page-surface-elevated));
+  box-shadow: 0 0 0 1px var(--page-accent-soft);
+}
+
+.tool-radio.is-checked .tool-radio-dot,
+.tool-radio[aria-checked='true'] .tool-radio-dot {
+  border-color: var(--page-accent);
+}
+
+.tool-radio.is-checked .tool-radio-dot::after,
+.tool-radio[aria-checked='true'] .tool-radio-dot::after {
+  transform: scale(1);
+}
+
+.tool-radio:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.tool-binding-readout {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--page-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Localized ambient spotlight behind live terminal */
 .terminal-stage {
   position: relative;
   z-index: 1;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .terminal-stage::before {
@@ -1746,9 +1877,11 @@ kbd {
   .container {
     padding-inline: 24px;
   }
+}
 
-  .preset-dock {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (max-width: 780px) {
+  .tool-binding-readout {
+    display: none;
   }
 }
 
@@ -1858,22 +1991,52 @@ kbd {
   }
 
   .preset-dock {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 6px;
   }
 
   .preset-btn {
-    min-height: 44px;
+    min-height: 40px;
     gap: 6px;
-    padding: 8px 8px 8px 11px;
+    padding: 7px 10px 7px 11px;
   }
 
   .preset-label {
-    font-size: 11px;
+    font-size: 12px;
   }
 
-  .preset-btn:last-child {
-    grid-column: 1 / -1;
+  .tool-switcher-bar {
+    padding: 5px 8px;
+  }
+
+  .tool-switcher-left {
+    gap: 6px;
+    width: 100%;
+  }
+
+  .tool-switcher-label kbd {
+    min-height: 22px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+
+  .tool-radio-group {
+    gap: 4px;
+  }
+
+  .tool-radio {
+    height: 32px;
+    gap: 5px;
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+
+  .tool-radio-dot {
+    width: 12px;
+    height: 12px;
+  }
+
+  .tool-radio-dot::after {
+    inset: 2.5px;
   }
 
   .keybind-strip {

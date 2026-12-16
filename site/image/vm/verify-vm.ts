@@ -288,7 +288,43 @@ try {
   await pty.write('\x03')
   await waitFor('fresh prompt after Ctrl+C (3)', (_raw, plain) => plain.slice(beforeBreak3).includes('╭─'), 8_000)
 
-  // 9. Final shell health check
+  // 9. Verify instant Ctrl+R tool switching (fzf -> zsh built-in -> zshireki) without history pollution
+  const beforeFzfSwitch = rawOutput.length
+  await pty.write('\x1B[9002~')
+  await waitFor('zshireki-tool:fzf OSC', raw => raw.slice(beforeFzfSwitch).includes('\x1B]777;zshireki-tool:fzf\x07'), 8_000)
+  const beforeFzfCtrlR = stripAnsi(rawOutput).length
+  await pty.write('\x12')
+  await waitFor('fzf Ctrl+R opens stock history list', (_raw, plain) => {
+    const seg = plain.slice(beforeFzfCtrlR)
+    return /\b\d+\/\d+\b/.test(seg) && seg.includes('────')
+  }, 10_000)
+  const beforeFzfCancel = stripAnsi(rawOutput).length
+  await pty.write('\x03')
+  await waitFor('Ctrl+C exits fzf cleanly', (_raw, plain) => plain.slice(beforeFzfCancel).includes('╰─'), 8_000)
+  log('verified Ctrl+R switch to stock fzf and Ctrl+C exit')
+
+  const beforeBuiltinSwitch = rawOutput.length
+  await pty.write('\x1B[9003~')
+  await waitFor('zshireki-tool:builtin OSC', raw => raw.slice(beforeBuiltinSwitch).includes('\x1B]777;zshireki-tool:builtin\x07'), 8_000)
+  const beforeBuiltinCtrlR = stripAnsi(rawOutput).length
+  await pty.write('\x12')
+  await waitFor('zsh built-in Ctrl+R opens bck-i-search', (_raw, plain) => plain.slice(beforeBuiltinCtrlR).includes('bck-i-search:'), 8_000)
+  await pty.write('\x03')
+  await new Promise(resolve => setTimeout(resolve, 120))
+  log('verified Ctrl+R switch to zsh built-in and Ctrl+C exit')
+
+  const beforeZshirekiSwitch = rawOutput.length
+  await pty.write('\x1B[9001~')
+  await waitFor('zshireki-tool:zshireki OSC', raw => raw.slice(beforeZshirekiSwitch).includes('\x1B]777;zshireki-tool:zshireki\x07'), 8_000)
+  const beforeZshirekiCtrlR = stripAnsi(rawOutput).length
+  await pty.write('\x12')
+  await waitFor('zshireki Ctrl+R re-enabled', (_raw, plain) => plain.slice(beforeZshirekiCtrlR).includes('▎'), 8_000)
+  const beforeZshirekiCancel = stripAnsi(rawOutput).length
+  await pty.write('\x03')
+  await waitFor('Ctrl+C exits zshireki cleanly', (_raw, plain) => plain.slice(beforeZshirekiCancel).includes('╭─'), 8_000)
+  log('verified Ctrl+R switch back to zshireki')
+
+  // 10. Final shell health check
   const beforeFinal = stripAnsi(rawOutput).length
   await pty.write('echo VERIFY_OK\r')
   await waitFor('final shell health check', (_raw, plain) => plain.slice(beforeFinal).includes('VERIFY_OK'), 8_000)

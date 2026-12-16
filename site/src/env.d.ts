@@ -8,11 +8,13 @@ interface ZshirekiDemoHandle {
   readonly cpus: number
   readonly cols: number
   readonly rows: number
+  readonly tool: 'zshireki' | 'fzf' | 'builtin'
   screenText: () => string
   bufferText: () => string
   send: (data: string) => void
   type: (text: string, delayMs?: number) => Promise<void>
   runChip: (id: string) => Promise<void>
+  selectTool: (tool: 'zshireki' | 'fzf' | 'builtin') => Promise<void>
   setTheme: (scheme: 'dark' | 'light') => void
 }
 

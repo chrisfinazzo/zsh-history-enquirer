@@ -47,6 +47,51 @@ if [[ -r "${XDG_CONFIG_HOME}/zshireki-init.zsh" ]]; then
   source "${XDG_CONFIG_HOME}/zshireki-init.zsh"
 fi
 
+# Instant, history-free Ctrl+R tool switchers invoked by the page's radio group via
+# private CSI sequences. Emits OSC 777 acknowledgement so the UI triggers ^R right after.
+_zshireki_bind_ctrl_r() {
+  emulate -L zsh
+  local widget=$1 km
+  for km in emacs viins vicmd; do
+    bindkey -M "$km" '^R' "$widget"
+  done
+}
+
+_zshireki_use_zshireki() {
+  emulate -L zsh
+  _zshireki_bind_ctrl_r _zshireki_widget
+  print -rn -- $'\e]777;zshireki-tool:zshireki\a' > /dev/tty 2>/dev/null || print -rn -- $'\e]777;zshireki-tool:zshireki\a'
+}
+
+_zshireki_use_fzf() {
+  emulate -L zsh
+  if (( ! ${+functions[fzf-history-widget]} )) && [[ -r "${XDG_CONFIG_HOME}/fzf-init.zsh" ]]; then
+    source "${XDG_CONFIG_HOME}/fzf-init.zsh"
+  fi
+  if (( ${+functions[fzf-history-widget]} )); then
+    _zshireki_bind_ctrl_r fzf-history-widget
+  fi
+  print -rn -- $'\e]777;zshireki-tool:fzf\a' > /dev/tty 2>/dev/null || print -rn -- $'\e]777;zshireki-tool:fzf\a'
+}
+
+_zshireki_use_builtin() {
+  emulate -L zsh
+  _zshireki_bind_ctrl_r history-incremental-search-backward
+  print -rn -- $'\e]777;zshireki-tool:builtin\a' > /dev/tty 2>/dev/null || print -rn -- $'\e]777;zshireki-tool:builtin\a'
+}
+
+zle -N _zshireki_use_zshireki
+zle -N _zshireki_use_fzf
+zle -N _zshireki_use_builtin
+() {
+  local km
+  for km in emacs viins vicmd; do
+    bindkey -M "$km" '\e[9001~' _zshireki_use_zshireki
+    bindkey -M "$km" '\e[9002~' _zshireki_use_fzf
+    bindkey -M "$km" '\e[9003~' _zshireki_use_builtin
+  done
+}
+
 # Fast Syntax Highlighting offline work dir: ships prebuilt secondary_theme.zsh sourcing
 # share/free_theme.zsh so offline shells never stall 5s on DNS resolution.
 # Reference: fast-syntax-highlighting@4672ad5 fast-syntax-highlighting.plugin.zsh
@@ -60,7 +105,8 @@ typeset -g FAST_WORK_DIR="${XDG_CONFIG_HOME}/fsh"
   ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=40
   ZSH_AUTOSUGGEST_MANUAL_REBIND=1
   source "${ZSH_PLUGINS_DIR}/zsh-autosuggestions/zsh-autosuggestions.zsh"
-  ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(_zshireki_widget)
+  ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(_zshireki_widget fzf-history-widget)
+  ZSH_AUTOSUGGEST_IGNORE_WIDGETS+=(_zshireki_use_zshireki _zshireki_use_fzf _zshireki_use_builtin)
   unset ZSH_AUTOSUGGEST_USE_ASYNC
   if zle 2>/dev/null; then
     _zsh_autosuggest_start

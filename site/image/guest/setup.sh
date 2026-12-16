@@ -57,6 +57,10 @@ chmod 0755 /usr/local/bin/zshireki
 # the 7+ MiB Go binary just to bind ^R, keeping the unkernel boot bundle minimal.
 /usr/local/bin/zshireki init zsh > "$XDG_CONFIG_HOME/zshireki-init.zsh"
 chmod 644 "$XDG_CONFIG_HOME/zshireki-init.zsh"
+# Pre-render stock `fzf --zsh` (unmodified) so switching to fzf via the UI radio group
+# avoids a subprocess fork at click time while remaining outside the initial boot bundle.
+fzf --zsh > "$XDG_CONFIG_HOME/fzf-init.zsh"
+chmod 644 "$XDG_CONFIG_HOME/fzf-init.zsh"
 
 step "install guest rootfs, zsh plugins, and set root login shell"
 cp -R "$P/rootfs/." /
@@ -95,6 +99,7 @@ zsh -c '
   set -e
   zcompile ~/.zshrc
   zcompile "$XDG_CONFIG_HOME/zshireki-init.zsh"
+  zcompile "$XDG_CONFIG_HOME/fzf-init.zsh"
   for f in \
     "$XDG_DATA_HOME/zsh-plugins/jovial/jovial.zsh-theme" \
     "$XDG_DATA_HOME/zsh-plugins/jovial/jovial.plugin.zsh" \
@@ -138,6 +143,11 @@ smoke_out=$(HISTFILE=/dev/null zsh +m -i -c '
   source "$FAST_WORK_DIR/secondary_theme.zsh"
   (( ${+FAST_HIGHLIGHT_STYLES[freedefault]} )) || { print -ru2 -- "FSH free_theme.zsh did not set freedefault"; exit 1; }
   (( ${+functions[_zsh_autosuggest_start]} )) || { print -ru2 -- "zsh-autosuggestions not loaded"; exit 1; }
+  (( ${+functions[_zshireki_use_zshireki]} && ${+functions[_zshireki_use_fzf]} && ${+functions[_zshireki_use_builtin]} )) || {
+    print -ru2 -- "Ctrl+R switcher widgets not registered"
+    exit 1
+  }
+  [[ -r "$XDG_CONFIG_HOME/fzf-init.zsh" ]] || { print -ru2 -- "missing fzf-init.zsh"; exit 1; }
   print -r -- "FSH_OK=1"
   print -r -- "BIND=$(bindkey "^R")"
 ' </dev/null 2>"$smoke_err") || fail "offline zsh startup failed: $smoke_out | stderr: $(cat "$smoke_err")"

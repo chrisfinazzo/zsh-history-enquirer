@@ -206,6 +206,33 @@ export class InteractiveTerminal {
     return lines.join('\n')
   }
 
+  /** Resolves true once the guest emits OSC 777 matching `expected`, or false on abort/timeout. */
+  waitForOsc777(expected: string, signal?: AbortSignal, timeoutMs = 8000): Promise<boolean> {
+    if (signal?.aborted)
+      return Promise.resolve(false)
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = (value: boolean) => {
+        if (settled)
+          return
+        settled = true
+        clearTimeout(timer)
+        disposable.dispose()
+        signal?.removeEventListener('abort', onAbort)
+        resolve(value)
+      }
+      const disposable = this.term.parser.registerOscHandler(777, (data) => {
+        if (data !== expected)
+          return false
+        finish(true)
+        return true
+      })
+      const onAbort = () => finish(false)
+      const timer = setTimeout(() => finish(false), timeoutMs)
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+
   async attach(machine: LinuxMachine, options: { reportBootStage?: boolean, focusOnReady?: boolean } = {}): Promise<void> {
     const { reportBootStage = true, focusOnReady = true } = options
     this.#abort.abort()

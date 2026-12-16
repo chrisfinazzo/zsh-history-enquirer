@@ -4,10 +4,11 @@ import './styles/fonts.css'
 import './styles/page.css'
 import './styles/terminal-theme.css'
 
+import type { HistoryTool } from './demos'
 import type { LinuxBootSnapshot, LinuxMachine } from './runtime/kernel'
 import type { TerminalState } from './terminal/terminal'
 import type { ColorScheme } from './terminal/themes'
-import { PRESET_DEMOS } from './demos'
+import { getHistoryToolSpec, isHistoryTool, PRESET_DEMOS, switchHistoryTool } from './demos'
 import { attachTerminalResize } from './resize'
 import { subscribeDownloads } from './runtime/downloads'
 import {
@@ -42,15 +43,22 @@ const bootError = byId<HTMLElement>('boot-error')
 const bootUnsupported = byId<HTMLElement>('boot-unsupported')
 const bootRetry = byId<HTMLButtonElement>('boot-retry')
 const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-preset-demo]')]
+const toolRadios = [...document.querySelectorAll<HTMLButtonElement>('[data-history-tool]')]
+const toolBindingReadout = byId<HTMLElement>('tool-binding-readout')
 
 const BOOT_STAGE_KEYS: ReadonlyArray<keyof LinuxBootSnapshot> = ['kernel', 'disk', 'boot', 'shell']
 const DEFAULT_BOOT_HEADING = 'Loading offline Linux image…'
 const DEFAULT_BOOT_STAGE_DETAIL = 'aarch64 VM'
-const READY_STATUS_TEXT = 'Ready · Press Ctrl+R to search 57 preloaded commands, or pick a preset above'
+
+function readyStatusText(tool: HistoryTool): string {
+  const spec = getHistoryToolSpec(tool)
+  return `Ready · Ctrl+R → ${spec.label} · Press Ctrl+R to search 57 preloaded commands, or pick a preset above`
+}
 
 interface TabEntry {
   id: number
   term: InteractiveTerminal
+  tool: HistoryTool
   panel: HTMLDivElement
   item: HTMLDivElement
   button: HTMLButtonElement
@@ -194,7 +202,7 @@ function createTab(label = '~/workspace'): TabEntry {
       dimsBadge.textContent = `${cols} × ${rows}`
   })
 
-  const entry: TabEntry = { id, term, panel, item, button, closeBtn }
+  const entry: TabEntry = { id, term, tool: 'zshireki', panel, item, button, closeBtn }
   tabs.set(id, entry)
   syncTabCloseButtons()
   return entry
@@ -241,6 +249,7 @@ function refreshOpenTerminalsForTheme(scheme: ColorScheme): void {
   if (currentMachine && isMachineAlive(currentMachine)) {
     const machine = currentMachine
     for (const entry of tabs.values()) {
+      entry.tool = 'zshireki'
       void entry.term.attach(machine, {
         reportBootStage: false,
         focusOnReady: entry.id === activeTabId,
@@ -327,6 +336,18 @@ function setActivePresetUi(id: string | undefined): void {
   }
 }
 
+function syncToolRadioUi(tool: HistoryTool, ready: boolean): void {
+  const spec = getHistoryToolSpec(tool)
+  for (const radio of toolRadios) {
+    const checked = radio.dataset.historyTool === tool
+    radio.classList.toggle('is-checked', checked)
+    radio.setAttribute('aria-checked', String(checked))
+    radio.tabIndex = checked ? 0 : -1
+    radio.disabled = !ready
+  }
+  toolBindingReadout.textContent = spec.binding
+}
+
 function cancelActiveDemo(): void {
   if (activeDemoAbort) {
     activeDemoAbort.abort()
@@ -334,8 +355,9 @@ function cancelActiveDemo(): void {
   }
   activeDemoId = undefined
   setActivePresetUi(undefined)
-  if (activeTab()?.term.state === 'ready')
-    statusLine.textContent = READY_STATUS_TEXT
+  const tab = activeTab()
+  if (tab?.term.state === 'ready')
+    statusLine.textContent = readyStatusText(tab.tool)
 }
 
 async function runPresetDemo(id: string): Promise<void> {
@@ -356,15 +378,46 @@ async function runPresetDemo(id: string): Promise<void> {
   tab.term.focus()
 
   try {
-    await demo.run(tab.term, controller.signal)
+    await demo.run(tab.term, controller.signal, tab.tool)
   }
   finally {
     if (activeDemoAbort === controller) {
       activeDemoAbort = undefined
       activeDemoId = undefined
       setActivePresetUi(undefined)
-      if (activeTab()?.term.state === 'ready')
-        statusLine.textContent = READY_STATUS_TEXT
+      const current = activeTab()
+      if (current?.term.state === 'ready')
+        statusLine.textContent = readyStatusText(current.tool)
+    }
+  }
+}
+
+async function selectHistoryTool(tool: HistoryTool): Promise<void> {
+  const tab = activeTab()
+  if (!tab || tab.term.state !== 'ready')
+    return
+  const spec = getHistoryToolSpec(tool)
+
+  cancelActiveDemo()
+  const controller = new AbortController()
+  activeDemoAbort = controller
+  activeDemoId = `tool:${tool}`
+
+  tab.tool = tool
+  syncToolRadioUi(tool, true)
+  statusLine.textContent = `Switching Ctrl+R to ${spec.label}…`
+  tab.term.focus()
+
+  try {
+    await switchHistoryTool(tab.term, tool, controller.signal)
+  }
+  finally {
+    if (activeDemoAbort === controller) {
+      activeDemoAbort = undefined
+      activeDemoId = undefined
+      const current = activeTab()
+      if (current?.term.state === 'ready')
+        statusLine.textContent = readyStatusText(current.tool)
     }
   }
 }
@@ -380,6 +433,38 @@ for (const btn of presetButtons) {
     void runPresetDemo(id)
   })
 }
+
+// Wire the Ctrl+R history tool radio group (supports clicking already-selected option too)
+toolRadios.forEach((radio, index) => {
+  radio.disabled = true
+  radio.addEventListener('click', () => {
+    const tool = radio.dataset.historyTool
+    if (!isHistoryTool(tool))
+      return
+    terminalWindow.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    void selectHistoryTool(tool)
+  })
+  radio.addEventListener('keydown', (event) => {
+    let nextIndex: number | undefined
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
+      nextIndex = (index + 1) % toolRadios.length
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+      nextIndex = (index - 1 + toolRadios.length) % toolRadios.length
+    else if (event.key === 'Home')
+      nextIndex = 0
+    else if (event.key === 'End')
+      nextIndex = toolRadios.length - 1
+    if (nextIndex === undefined)
+      return
+    event.preventDefault()
+    const nextRadio = toolRadios[nextIndex]
+    const nextTool = nextRadio.dataset.historyTool
+    if (!isHistoryTool(nextTool))
+      return
+    nextRadio.focus()
+    void selectHistoryTool(nextTool)
+  })
+})
 
 // Wire Mobile Virtual Key Bar
 const MOBILE_KEY_MAP: Readonly<Record<string, string>> = {
@@ -451,6 +536,7 @@ function syncUiFromActiveTab(): void {
 
   for (const btn of presetButtons)
     btn.disabled = !ready
+  syncToolRadioUi(tab?.tool ?? 'zshireki', ready)
   for (const keyBtn of document.querySelectorAll<HTMLButtonElement>('[data-key]'))
     keyBtn.disabled = !ready
   newTabBtn.disabled = !ready
@@ -464,7 +550,7 @@ function syncUiFromActiveTab(): void {
     vmBadge.textContent = `${tab.term.cpus} ${tab.term.cpus === 1 ? 'CPU' : 'CPUs'} · Alpine aarch64 · Jovial`
     vmBadge.dataset.state = 'ready'
     if (!activeDemoId)
-      statusLine.textContent = READY_STATUS_TEXT
+      statusLine.textContent = readyStatusText(tab.tool)
   }
   else if (state === 'error') {
     const unsupported = Boolean(bootFatalError?.unsupported)
@@ -613,10 +699,13 @@ newTabBtn.addEventListener('click', () => {
 resetBtn.addEventListener('click', () => {
   cancelActiveDemo()
   const tab = activeTab()
-  if (tab && currentMachine && isMachineAlive(currentMachine))
+  if (tab && currentMachine && isMachineAlive(currentMachine)) {
+    tab.tool = 'zshireki'
     void tab.term.attach(currentMachine, { reportBootStage: false, focusOnReady: true })
-  else
+  }
+  else {
     void startSession()
+  }
 })
 
 bootRetry.addEventListener('click', () => {
@@ -802,11 +891,15 @@ window.__ZSHIREKI_DEMO__ = {
   get rows() {
     return activeTab()?.term.rows ?? 0
   },
+  get tool() {
+    return activeTab()?.tool ?? 'zshireki'
+  },
   screenText: () => activeTab()?.term.screenText() ?? '',
   bufferText: () => activeTab()?.term.bufferText() ?? '',
   send: (data: string) => activeTab()?.term.send(data),
   type: (text: string, delayMs?: number) => activeTab()?.term.type(text, delayMs) ?? Promise.resolve(),
   runChip: (id: string) => runPresetDemo(id),
+  selectTool: (tool: HistoryTool) => selectHistoryTool(tool),
   setTheme: (scheme: ColorScheme) => applyColorScheme(scheme, false),
 }
 
