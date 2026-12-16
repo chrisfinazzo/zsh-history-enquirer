@@ -143,13 +143,21 @@ api_get() {
   fi
 }
 
-# download <url> <dest>
+# download <url> <dest>: retries whole attempts because curl --retry skips mid-transfer
+# resets (e.g. "HTTP/2 stream was not closed cleanly") and wget has no portable retry flag.
 download() {
-  if [ "$downloader" = curl ]; then
-    curl -fsSL --retry 2 -o "$2" "$1"
-  else
-    wget -q -O "$2" "$1"
-  fi
+  attempt=1
+  while :; do
+    if [ "$downloader" = curl ]; then
+      curl -fsSL --retry 2 -o "$2" "$1" && return 0
+    else
+      wget -q -O "$2" "$1" && return 0
+    fi
+    [ "$attempt" -ge 3 ] && return 1
+    attempt=$((attempt + 1))
+    warn "download failed, retrying ($attempt/3): $1"
+    sleep 1
+  done
 }
 
 # first_release_tag reads GitHub release JSON (one release object or a list,
