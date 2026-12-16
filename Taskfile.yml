@@ -411,7 +411,11 @@ tasks:
             return 0
           fi
           echo "==> Publishing ${pkg}@${ver} from ${pkg_dir} (tag: ${NPM_TAG})"
-          (cd "${pkg_dir}" && pnpm publish --access public --no-git-checks --tag "${NPM_TAG}")
+          if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+            (cd "${pkg_dir}" && npm publish --access public --provenance --tag "${NPM_TAG}")
+          else
+            (cd "${pkg_dir}" && npm publish --access public --tag "${NPM_TAG}")
+          fi
         }
 
         echo "==> Publishing npm packages for v${VER} (tag: ${NPM_TAG})"

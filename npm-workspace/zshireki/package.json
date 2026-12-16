@@ -3,7 +3,10 @@
   "version": "0.0.0-dev",
   "description": "Lightweight inline Zsh history search widget replacing Ctrl+R",
   "license": "MIT",
-  "repository": "github:zthxxx/zshireki",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zthxxx/zshireki.git"
+  },
   "homepage": "https://zshireki.zthxxx.me",
   "keywords": [
     "zsh",
