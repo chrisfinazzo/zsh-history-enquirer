@@ -428,9 +428,31 @@ tasks:
           fi
         }
 
+        # npm install resolves optionalDependencies from the abbreviated packument, which the
+        # registry CDN refreshes minutes after publish; an optional dependency it cannot resolve
+        # is skipped silently, leaving the launcher without a binary. Publishing the main package
+        # (which moves the dist-tag) only after every platform version is resolvable closes that window.
+        wait_until_installable() {
+          local pkg="$1"
+          local ver="$2"
+          local url="https://registry.npmjs.org/${pkg/\//%2f}"
+          for _ in $(seq 1 60); do
+            if curl -fsSL -H 'Accept: application/vnd.npm.install-v1+json' "${url}" | grep -q "\"${ver}\""; then
+              echo "==> ${pkg}@${ver} is resolvable by npm install"
+              return 0
+            fi
+            sleep 10
+          done
+          echo "error: ${pkg}@${ver} is still not resolvable after 10 minutes; not publishing zshireki@${ver}" >&2
+          return 1
+        }
+
         echo "==> Publishing npm packages for v${VER} (tag: ${NPM_TAG})"
         for plat in "${PLATFORMS[@]}"; do
           publish_if_absent "npm-workspace/platforms/${plat}" "@zshireki/${plat}" "${VER}"
+        done
+        for plat in "${PLATFORMS[@]}"; do
+          wait_until_installable "@zshireki/${plat}" "${VER}"
         done
         publish_if_absent "npm-workspace/zshireki" "zshireki" "${VER}"
 
