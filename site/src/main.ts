@@ -44,7 +44,6 @@ const bootUnsupported = byId<HTMLElement>('boot-unsupported')
 const bootRetry = byId<HTMLButtonElement>('boot-retry')
 const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-preset-demo]')]
 const toolRadios = [...document.querySelectorAll<HTMLButtonElement>('[data-history-tool]')]
-const toolBindingReadout = byId<HTMLElement>('tool-binding-readout')
 
 const BOOT_STAGE_KEYS: ReadonlyArray<keyof LinuxBootSnapshot> = ['kernel', 'disk', 'boot', 'shell']
 const DEFAULT_BOOT_HEADING = 'Loading offline Linux image…'
@@ -337,7 +336,6 @@ function setActivePresetUi(id: string | undefined): void {
 }
 
 function syncToolRadioUi(tool: HistoryTool, ready: boolean): void {
-  const spec = getHistoryToolSpec(tool)
   for (const radio of toolRadios) {
     const checked = radio.dataset.historyTool === tool
     radio.classList.toggle('is-checked', checked)
@@ -345,7 +343,6 @@ function syncToolRadioUi(tool: HistoryTool, ready: boolean): void {
     radio.tabIndex = checked ? 0 : -1
     radio.disabled = !ready
   }
-  toolBindingReadout.textContent = spec.binding
 }
 
 function cancelActiveDemo(): void {

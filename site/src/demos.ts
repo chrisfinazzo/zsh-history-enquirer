@@ -7,7 +7,6 @@ export interface HistoryToolSpec {
   id: HistoryTool
   label: string
   widget: string
-  binding: string
   switchSeq: string
 }
 
@@ -16,21 +15,18 @@ export const HISTORY_TOOLS: readonly HistoryToolSpec[] = [
     id: 'zshireki',
     label: 'zshireki',
     widget: '_zshireki_widget',
-    binding: "bindkey '^R' _zshireki_widget",
     switchSeq: '\x1B[9001~',
   },
   {
     id: 'fzf',
     label: 'fzf',
     widget: 'fzf-history-widget',
-    binding: "bindkey '^R' fzf-history-widget",
     switchSeq: '\x1B[9002~',
   },
   {
     id: 'builtin',
     label: 'zsh built-in',
     widget: 'history-incremental-search-backward',
-    binding: "bindkey '^R' history-incremental-search-backward",
     switchSeq: '\x1B[9003~',
   },
 ]

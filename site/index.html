@@ -173,51 +173,47 @@
             </div>
 
             <div class="tool-switcher-bar">
-              <div class="tool-switcher-left">
-                <span class="tool-switcher-label"><kbd>Ctrl+R</kbd></span>
-                <div id="tool-switcher" class="tool-radio-group" role="radiogroup" aria-label="Ctrl+R history search tool">
-                  <button
-                    class="tool-radio is-checked"
-                    type="button"
-                    role="radio"
-                    aria-checked="true"
-                    data-history-tool="zshireki"
-                    tabindex="0"
-                    disabled
-                    title="Send Ctrl+C, bind Ctrl+R to zshireki, and open Ctrl+R search"
-                  >
-                    <span class="tool-radio-dot" aria-hidden="true"></span>
-                    <span class="tool-radio-label">zshireki</span>
-                  </button>
-                  <button
-                    class="tool-radio"
-                    type="button"
-                    role="radio"
-                    aria-checked="false"
-                    data-history-tool="fzf"
-                    tabindex="-1"
-                    disabled
-                    title="Send Ctrl+C, bind Ctrl+R to stock fzf, and open Ctrl+R search"
-                  >
-                    <span class="tool-radio-dot" aria-hidden="true"></span>
-                    <span class="tool-radio-label">fzf</span>
-                  </button>
-                  <button
-                    class="tool-radio"
-                    type="button"
-                    role="radio"
-                    aria-checked="false"
-                    data-history-tool="builtin"
-                    tabindex="-1"
-                    disabled
-                    title="Send Ctrl+C, bind Ctrl+R to zsh built-in search, and open Ctrl+R search"
-                  >
-                    <span class="tool-radio-dot" aria-hidden="true"></span>
-                    <span class="tool-radio-label">zsh built-in</span>
-                  </button>
-                </div>
+              <div id="tool-switcher" class="tool-radio-group" role="radiogroup" aria-label="History search tool">
+                <button
+                  class="tool-radio is-checked"
+                  type="button"
+                  role="radio"
+                  aria-checked="true"
+                  data-history-tool="zshireki"
+                  tabindex="0"
+                  disabled
+                  title="Send Ctrl+C, bind Ctrl+R to zshireki, and open Ctrl+R search"
+                >
+                  <span class="tool-radio-dot" aria-hidden="true"></span>
+                  <span class="tool-radio-label">zshireki</span>
+                </button>
+                <button
+                  class="tool-radio"
+                  type="button"
+                  role="radio"
+                  aria-checked="false"
+                  data-history-tool="fzf"
+                  tabindex="-1"
+                  disabled
+                  title="Send Ctrl+C, bind Ctrl+R to stock fzf, and open Ctrl+R search"
+                >
+                  <span class="tool-radio-dot" aria-hidden="true"></span>
+                  <span class="tool-radio-label">fzf</span>
+                </button>
+                <button
+                  class="tool-radio"
+                  type="button"
+                  role="radio"
+                  aria-checked="false"
+                  data-history-tool="builtin"
+                  tabindex="-1"
+                  disabled
+                  title="Send Ctrl+C, bind Ctrl+R to zsh built-in search, and open Ctrl+R search"
+                >
+                  <span class="tool-radio-dot" aria-hidden="true"></span>
+                  <span class="tool-radio-label">zsh built-in</span>
+                </button>
               </div>
-              <code id="tool-binding-readout" class="tool-binding-readout" aria-live="polite">bindkey '^R' _zshireki_widget</code>
             </div>
 
             <div class="terminal-stage">
