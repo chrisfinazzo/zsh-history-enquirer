@@ -27,9 +27,7 @@ bindkey -v
 bindkey -e
 {{end}}
 
-{{if eq .InitMode "eval"}}
-eval "$({{.InitBinaryCmd}} init zsh)"
-{{else if eq .InitMode "plugin"}}
+{{if eq .InitMode "plugin"}}
 source {{printf "%q" .PluginPath}}
 {{end}}
 

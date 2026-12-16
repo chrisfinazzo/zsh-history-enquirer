@@ -82,7 +82,6 @@ type zshrcTemplateData struct {
 	HistFile            string
 	SkipDefaultHistFile bool
 	BinaryPath          string
-	InitBinaryCmd       string
 	PluginPath          string
 	PromptExpr          string
 	StateFile           string
@@ -107,7 +106,7 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 		opts.Prompt = DefaultPrompt
 	}
 	if opts.InitMode == "" {
-		opts.InitMode = InitEval
+		opts.InitMode = InitPlugin
 	}
 
 	envCfg := LoadEnvConfig()
@@ -136,22 +135,12 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 		}
 	}
 
-	initBinaryCmd := opts.InitBinaryCmd
-	if initBinaryCmd == "" {
-		if pathContainsDir(pathEnv, binDir) && filepath.Base(envCfg.BinaryPath) == "zshireki" {
-			initBinaryCmd = "zshireki"
-		} else {
-			initBinaryCmd = fmt.Sprintf("%q", envCfg.BinaryPath)
-		}
-	}
-
 	if !opts.PreserveZshrc {
 		if err := renderZshrc(envCfg, zshrcTemplateData{
 			HomeDir:             homeDir,
 			HistFile:            histFile,
 			SkipDefaultHistFile: opts.SkipDefaultHistFile,
 			BinaryPath:          envCfg.BinaryPath,
-			InitBinaryCmd:       initBinaryCmd,
 			PluginPath:          envCfg.PluginPath,
 			PromptExpr:          zshQuote(opts.Prompt),
 			StateFile:           stateFile,

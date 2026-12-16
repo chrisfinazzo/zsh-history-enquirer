@@ -77,7 +77,7 @@ func TestS05_ViModeInsertAndCommandKeymaps(t *testing.T) {
 	}
 }
 
-func TestS05_InitZshPluginAndMissingBinaryFallback(t *testing.T) {
+func TestS05_PluginSourceAndMissingBinaryFallback(t *testing.T) {
 	t.Run("PluginSource", func(t *testing.T) {
 		s := harness.StartSession(t, harness.SessionOptions{
 			Rows:           24,
@@ -139,13 +139,12 @@ func TestS05_InitZshPluginAndMissingBinaryFallback(t *testing.T) {
 	})
 
 	t.Run("MissingBinaryFallbackToBckISearch", func(t *testing.T) {
-		// Initialize via `eval "$(zshireki init zsh)"` normally, then remove /usr/local/bin
-		// from PATH and rehash so $+commands[zshireki] becomes 0 at ^R invocation time.
+		// Source the widget normally, then remove the binary's directory from PATH
+		// and rehash so $+commands[zshireki] becomes 0 at ^R invocation time.
 		s := harness.StartSession(t, harness.SessionOptions{
 			Rows:           24,
 			Cols:           80,
 			HistoryFixture: "seed.zsh_history",
-			InitMode:       harness.InitEval,
 		})
 
 		runShellCommand(t, s, `export PATH="/usr/bin:/bin"; rehash; echo "PATH_STRIPPED_OK"`, "PATH_STRIPPED_OK")

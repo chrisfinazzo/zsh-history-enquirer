@@ -13,9 +13,8 @@ const DefaultPrompt = "ZPROMPT> "
 type InitMode string
 
 const (
-	// InitEval activates zshireki via `eval "$(zshireki init zsh)"`.
-	InitEval InitMode = "eval"
-	// InitPlugin activates zshireki by sourcing E2E_PLUGIN.
+	// InitPlugin (default) activates zshireki by sourcing E2E_PLUGIN, the only
+	// supported .zshrc activation: a plain source with no startup subprocess.
 	InitPlugin InitMode = "plugin"
 	// InitNone skips automatic activation so tests can drive initialization manually.
 	InitNone InitMode = "none"
@@ -88,10 +87,6 @@ type SessionOptions struct {
 	ViMode            bool
 	ExtraZshrc        string
 	PathOverride      string
-	// InitBinaryCmd overrides the command invoked inside `eval "$(... init zsh)"`.
-	// When empty, "zshireki" is used if the binary directory is on PATH,
-	// otherwise BinaryPath is used.
-	InitBinaryCmd string
 	// SkipDefaultHistFile omits default HISTFILE export from process env and
 	// .zshrc, and skips creating an empty ~/.zsh_history when no history fixture
 	// or bytes are provided.

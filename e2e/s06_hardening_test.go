@@ -412,8 +412,8 @@ WRAP
 chmod +x "$HOME/stderrwrap/zshireki"
 export PATH="$HOME/stderrwrap:$PATH"
 rehash
-eval "$(zshireki init zsh)"
-`, cfg.BinaryPath)
+source %q
+`, cfg.BinaryPath, cfg.PluginPath)
 
 	s := harness.StartSession(t, harness.SessionOptions{
 		Rows:           24,
