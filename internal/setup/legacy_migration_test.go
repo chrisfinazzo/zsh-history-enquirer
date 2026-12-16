@@ -165,6 +165,29 @@ zinit light zsh-users/zsh-autosuggestions
 			wantKind: LegacyKindCommentedOut,
 		},
 		{
+			name: "zinit ice naming the legacy plugin file pairs with its light",
+			before: `source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
+
+zinit ice wait lucid pick"zsh-history-enquirer.plugin.zsh"
+zinit light zthxxx/zsh-history-enquirer
+`,
+			after: `source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
+
+` + legacyDisabledPrefix + `zinit ice wait lucid pick"zsh-history-enquirer.plugin.zsh"
+` + legacyDisabledPrefix + `zinit light zthxxx/zsh-history-enquirer
+`,
+			wantKind: LegacyKindCommentedOut,
+		},
+		{
+			name: "zinit ice naming the legacy plugin before another plugin stays",
+			before: `zinit ice pick"zsh-history-enquirer.plugin.zsh"
+zinit light someone/fork-of-it
+`,
+			after: `zinit ice pick"zsh-history-enquirer.plugin.zsh"
+zinit light someone/fork-of-it
+`,
+		},
+		{
 			name: "antigen bundles heredoc line is removed",
 			before: `source ~/antigen.zsh
 antigen bundles <<EOBUNDLES
@@ -220,7 +243,10 @@ history_enquire
 			if got != want {
 				t.Fatalf(".zshrc mismatch\n--- want\n%s\n--- got\n%s", want, got)
 			}
-			if len(res.LegacyChanges) == 0 || res.LegacyChanges[0].Kind != tc.wantKind {
+			if tc.wantKind == "" && len(res.LegacyChanges) != 0 {
+				t.Fatalf("LegacyChanges = %+v, want none", res.LegacyChanges)
+			}
+			if tc.wantKind != "" && (len(res.LegacyChanges) == 0 || res.LegacyChanges[0].Kind != tc.wantKind) {
 				t.Fatalf("LegacyChanges = %+v, want first kind %q", res.LegacyChanges, tc.wantKind)
 			}
 
