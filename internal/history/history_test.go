@@ -150,7 +150,7 @@ func TestParseFormatsAndEdgeCases(t *testing.T) {
 		}
 	})
 
-	t.Run("odd and even backslash multiline continuations", func(t *testing.T) {
+	t.Run("trailing backslash always continues, as zsh reads it", func(t *testing.T) {
 		t.Parallel()
 
 		input := strings.Join([]string{
@@ -158,7 +158,7 @@ func TestParseFormatsAndEdgeCases(t *testing.T) {
 			"  echo \"$f\"\\",
 			"done",
 			"echo two-slashes\\\\",
-			"next-command",
+			"next-line",
 			"echo three-slashes\\\\\\",
 			"continued-line",
 			"echo blank-middle\\",
@@ -173,11 +173,34 @@ func TestParseFormatsAndEdgeCases(t *testing.T) {
 			{Command: "echo crlf\nline2"},
 			{Command: "echo blank-middle\n\nafter-blank"},
 			{Command: "echo three-slashes\\\\\ncontinued-line"},
-			{Command: "next-command"},
-			{Command: "echo two-slashes\\\\"},
+			{Command: "echo two-slashes\\\nnext-line"},
 			{Command: "for f in *.log; do\n  echo \"$f\"\ndone", Timestamp: 1712345700, Duration: 0},
 		}
 
+		if !slices.Equal(got, want) {
+			t.Fatalf("Parse() =\n%+v\nwant:\n%+v", got, want)
+		}
+	})
+
+	t.Run("zsh-written shell line continuations and trailing backslash", func(t *testing.T) {
+		t.Parallel()
+
+		// Bytes zsh 5.9 `fc -W` writes for these two entries (EXTENDED_HISTORY):
+		//   echo pnpm i -g \<LF>  skills \<LF>  @larksuite/cli \<LF>  agent-browser
+		//   echo ends with backslash \
+		// Each newline becomes `\` + newline after the literal `\`, and an entry
+		// ending in a backslash gets one padding space.
+		input := ": 1765900000:0;echo pnpm i -g \\\\\n" +
+			"  skills \\\\\n" +
+			"  @larksuite/cli \\\\\n" +
+			"  agent-browser\n" +
+			": 1765900060:0;echo ends with backslash \\ \n"
+
+		got := Parse([]byte(input))
+		want := []Entry{
+			{Command: "echo ends with backslash \\", Timestamp: 1765900060},
+			{Command: "echo pnpm i -g \\\n  skills \\\n  @larksuite/cli \\\n  agent-browser", Timestamp: 1765900000},
+		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("Parse() =\n%+v\nwant:\n%+v", got, want)
 		}

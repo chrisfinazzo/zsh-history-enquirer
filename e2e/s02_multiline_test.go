@@ -341,3 +341,56 @@ func TestS02_LongSingleLineWrapFullVisibility(t *testing.T) {
 		t.Fatalf("long line BUFFER mismatch:\n  want: %q\n  got:  %q", want, zle.Buffer)
 	}
 }
+
+// A command typed with `\` line continuations is one history entry: zsh writes
+// it as `echo pnpm i -g \\` + newline (literal backslash, then the newline
+// escape) for every line, so the picker must neither split it nor show `\\`.
+func TestS02_ShellLineContinuationsStayOneEntry(t *testing.T) {
+	s := harness.StartSession(t, harness.SessionOptions{
+		Rows:           30,
+		Cols:           100,
+		HistoryFixture: "seed.zsh_history",
+	})
+
+	lines := []string{
+		`echo pnpm i -g \`,
+		`  skills \`,
+		`  @lark-project/meegle \`,
+		`  @larksuite/cli \`,
+		`  @playwright/cli \`,
+		`  agent-browser`,
+	}
+	for _, line := range lines {
+		s.Type(line)
+		s.SendKey(harness.KeyEnter)
+	}
+	s.WaitFor("continued command output", defaultTimeout, func(sc harness.Screen) bool {
+		for r := range sc.Rows() {
+			if sc.Row(r) == "pnpm i -g skills @lark-project/meegle @larksuite/cli @playwright/cli agent-browser" {
+				return true
+			}
+		}
+		return false
+	})
+	// Let zsh itself serialize the entry (HIST_IGNORE_SPACE keeps this line out).
+	runShellCommand(t, s, ` fc -W; echo FC_WRITTEN`, "FC_WRITTEN")
+	pRow := promptRowIndex(t, s.Screen(), defaultPromptNeedle)
+
+	openPicker(t, s)
+	s.Type("agent-browser")
+	scr := s.WaitFor("one 6-row focused entry", defaultTimeout, func(sc harness.Screen) bool {
+		return len(sc.FocusedRows()) == len(lines) &&
+			strings.Contains(sc.FocusedText(), `echo pnpm i -g \`) &&
+			strings.Contains(sc.FocusedText(), "agent-browser")
+	})
+	if strings.Contains(scr.FocusedText(), `\\`) {
+		t.Fatalf("continuation backslashes rendered doubled:\n%s", scr.Dump())
+	}
+
+	s.SendKey(harness.KeyEnter)
+	waitMultilinePickerClosed(t, s, pRow)
+	want := strings.Join(lines, "\n")
+	if zle := s.DumpZLE(defaultTimeout); zle.Buffer != want {
+		t.Fatalf("expected the continued command in BUFFER:\n%q\ngot:\n%q", want, zle.Buffer)
+	}
+}

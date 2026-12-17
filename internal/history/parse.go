@@ -69,8 +69,8 @@ func stripTrailingCR(line []byte) []byte {
 }
 
 func assembleContinuation(decoded []byte, pos int, firstPart []byte, firstHasNL bool) (cmdBytes []byte, nextPos int) {
-	if !firstHasNL || !hasOddTrailingBackslashes(firstPart) {
-		return firstPart, pos
+	if !firstHasNL || !endsWithBackslash(firstPart) {
+		return dropEndBackslashPad(firstPart), pos
 	}
 
 	var buf bytes.Buffer
@@ -81,23 +81,38 @@ func assembleContinuation(decoded []byte, pos int, firstPart []byte, firstHasNL 
 		pos = nextPos
 		buf.WriteByte('\n')
 
-		if nextHasNL && hasOddTrailingBackslashes(nextLine) {
+		if nextHasNL && endsWithBackslash(nextLine) {
 			buf.Write(nextLine[:len(nextLine)-1])
 			continue
 		}
-		buf.Write(nextLine)
+		buf.Write(dropEndBackslashPad(nextLine))
 		break
 	}
 
 	return buf.Bytes(), pos
 }
 
-func hasOddTrailingBackslashes(line []byte) bool {
-	count := 0
-	for i := len(line) - 1; i >= 0 && line[i] == '\\'; i-- {
-		count++
+// endsWithBackslash reports a continuation line. Zsh writes each newline inside
+// a command as `\` + newline and never escapes other backslashes, so a trailing
+// `\` always continues the entry, even after literal backslashes: `echo a \\`
+// is `echo a \` followed by a line break (zsh Src/hist.c, readhistline and
+// savehistfile at 6fbaba5).
+func endsWithBackslash(line []byte) bool {
+	return len(line) > 0 && line[len(line)-1] == '\\'
+}
+
+// dropEndBackslashPad removes the space zsh appends to an entry that ends in
+// backslashes (so the reader does not take them for a continuation): when the
+// last non-space byte is `\`, one trailing space is dropped, as zsh's reader does.
+func dropEndBackslashPad(line []byte) []byte {
+	end := len(line)
+	for end > 0 && line[end-1] == ' ' {
+		end--
 	}
-	return count%2 == 1
+	if end < len(line) && end > 0 && line[end-1] == '\\' {
+		return line[:len(line)-1]
+	}
+	return line
 }
 
 // parseExtendedHeader parses Zsh EXTENDED_HISTORY prefixes of the form

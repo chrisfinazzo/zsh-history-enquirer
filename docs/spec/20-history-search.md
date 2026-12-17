@@ -66,12 +66,21 @@ with a backslash immediately before the newline (`\\\n`):
 done
 ```
 
-Parsing rules:
+Zsh writes every newline inside a command as `\` + newline and never escapes
+other backslashes, so a command typed with shell line continuations keeps its
+own `\` right before the escape: `echo pnpm i -g \` + newline is stored as
+`echo pnpm i -g \\` + newline. An entry that itself ends in backslashes gets
+one padding space so it does not read as a continuation (zsh `Src/hist.c`,
+`savehistfile` and `readhistline`).
 
-- When a physical line ends with an unescaped trailing `\` before `\n`, strip
-  that continuation `\` and join the next physical line with a literal `\n`.
+Parsing rules (the same as zsh's reader):
+
+- When a physical line ends with `\` before `\n`, whatever precedes it, strip
+  exactly that one `\` and join the next physical line with a literal `\n`.
 - Repeat across consecutive continuation lines until a physical line ends
-  without a continuation backslash (or EOF is reached).
+  without a trailing backslash (or EOF is reached).
+- When the entry's last line ends with spaces preceded by `\`, drop one
+  trailing space (zsh's padding).
 - Preserve all indentation and internal whitespace on continued lines.
 
 ### 4. Zsh Metafication Decoding
