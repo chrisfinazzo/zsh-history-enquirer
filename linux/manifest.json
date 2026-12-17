@@ -1,0 +1,356 @@
+{
+  "format": "zshireki/disk@1",
+  "label": "kwdata",
+  "unkernel": "0.3.0-261211-8c60aa6",
+  "inputHash": "f8f707b62bb39de768a02197c6a253e9bf7d3e3928565dfe85ecc3bcb84fab29",
+  "size": 4294967296,
+  "chunkSize": 1048576,
+  "encoding": "gzip",
+  "chunks": {
+    "0": "chunks/bbe63f0ae00a139b.gz",
+    "1": "chunks/89e5c5afd9ab44c5.gz",
+    "2": "chunks/e9319ca64113a1c9.gz",
+    "34": "chunks/7536a7cf1c2f3309.gz",
+    "128": "chunks/5f932e5a7d636779.gz",
+    "384": "chunks/65812c88a51c8abe.gz",
+    "640": "chunks/0d9ef934c31c450e.gz",
+    "896": "chunks/a22212631ff4c2f6.gz",
+    "1152": "chunks/5ddd44db5e42a44e.gz",
+    "1920": "chunks/2423ea81f9eebff6.gz",
+    "1921": "chunks/72af00b9b4a8aaff.gz",
+    "1922": "chunks/6c8b5461bb2e90b8.gz",
+    "1923": "chunks/6db9c17343918216.gz",
+    "2048": "chunks/634559d45e383896.gz",
+    "2049": "chunks/450d19e79b5bc4d2.gz",
+    "2080": "chunks/422bee571ea1cc3d.gz",
+    "2176": "chunks/6d51e08ece23ab4f.gz",
+    "2177": "chunks/12b15a2df3b27498.gz",
+    "2180": "chunks/b4b0c4b05d0f3945.gz",
+    "2181": "chunks/833e7cde47889765.gz",
+    "2182": "chunks/f5640471c17a2502.gz",
+    "2183": "chunks/891f287d55405ec5.gz",
+    "2184": "chunks/e37ec1293a39bc5a.gz",
+    "2185": "chunks/c7488ee1928a7c4b.gz",
+    "2186": "chunks/c33c8bbcf6477d8f.gz",
+    "2187": "chunks/d7a6b93c8f432c62.gz",
+    "2188": "chunks/7398b67e37dfbd7f.gz",
+    "2189": "chunks/7606f8ba6aa4f10f.gz",
+    "2190": "chunks/e7cf278daaa198f5.gz",
+    "2191": "chunks/1f38466d6af987fb.gz",
+    "2192": "chunks/3ed448b76f0a5174.gz",
+    "2193": "chunks/dc131ba8ac212474.gz",
+    "2194": "chunks/d4c30be5c65afb8a.gz",
+    "2195": "chunks/ecd468bdb4ff0201.gz",
+    "2196": "chunks/7bd2db0a02a9d5f1.gz",
+    "2197": "chunks/327c607848db36ce.gz",
+    "2198": "chunks/c3c6c5e1dd1dc4e6.gz",
+    "2199": "chunks/257ccd22d3d240a1.gz",
+    "2200": "chunks/fa3218764032f39a.gz",
+    "2201": "chunks/0c1a664fc3fa5e14.gz",
+    "2202": "chunks/7f308e2243658922.gz",
+    "2203": "chunks/a8844fbbe4fb373a.gz",
+    "2204": "chunks/2589d4f58398bc90.gz",
+    "2205": "chunks/acf73621d352132a.gz",
+    "2206": "chunks/2fcfc3d804bf6495.gz",
+    "2207": "chunks/da245aece8bac666.gz",
+    "2208": "chunks/5808187c1cc13fe7.gz",
+    "2209": "chunks/9a1064d75c6b1299.gz",
+    "2210": "chunks/5901861230b9f6e0.gz",
+    "2211": "chunks/dae956f964111b8d.gz",
+    "2212": "chunks/bd6ba270228e008d.gz",
+    "2213": "chunks/060c77634dd92740.gz",
+    "2214": "chunks/0de1d153ce867925.gz",
+    "2215": "chunks/0d33bfb6a584b724.gz",
+    "2216": "chunks/a55c650072c9adfe.gz",
+    "2217": "chunks/39e54548b151d0ac.gz",
+    "2218": "chunks/142d05b06563e168.gz",
+    "2219": "chunks/660b26a1cd74ed58.gz",
+    "2220": "chunks/93c13d4707ae3879.gz",
+    "2221": "chunks/36226e4d2ac44e6e.gz",
+    "2222": "chunks/996cf8c6e50f1abd.gz",
+    "2223": "chunks/231d10375097168d.gz",
+    "2224": "chunks/a7acf7e815d396f6.gz",
+    "2225": "chunks/2f1d77655b02cf4a.gz",
+    "3200": "chunks/a81654f8b9572423.gz",
+    "3456": "chunks/7b0e82ad71d83b89.gz"
+  },
+  "stats": {
+    "nonZeroChunks": 66,
+    "uniqueChunks": 66,
+    "rawBytes": 69206016,
+    "compressedBytes": 15020682
+  },
+  "distro": {
+    "name": "alpine",
+    "image": "alpine-3.24.4-7709c4a26075de90",
+    "sha256": "562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc",
+    "size": 4046848,
+    "chunkSize": 1048576,
+    "encoding": "gzip",
+    "chunks": {
+      "0": "distro/chunks/e97b4b152c922fa1.gz",
+      "1": "distro/chunks/ee98345d8e8e358d.gz",
+      "2": "distro/chunks/a413c1974db112d9.gz",
+      "3": "distro/chunks/326660b7c30b1f40.gz"
+    },
+    "stats": {
+      "nonZeroChunks": 4,
+      "uniqueChunks": 4,
+      "rawBytes": 4046848,
+      "compressedBytes": 3972795
+    },
+    "boot": [
+      0,
+      3
+    ],
+    "bootBundle": {
+      "file": "distro/boot/2c32ecaa384a60f1.gz",
+      "blockSize": 16384,
+      "runs": [
+        [
+          0,
+          58
+        ],
+        [
+          235,
+          12
+        ]
+      ]
+    }
+  },
+  "boot": [
+    0,
+    2,
+    1920,
+    34,
+    2048,
+    2080,
+    2176,
+    2049,
+    2201,
+    2216,
+    2208,
+    2211,
+    2199,
+    2207,
+    2209,
+    2217,
+    2210,
+    2225,
+    2215,
+    2192,
+    2195,
+    2191,
+    2193,
+    2194,
+    2218,
+    2224,
+    2221,
+    2222,
+    2223,
+    2219,
+    2220
+  ],
+  "bootBundle": {
+    "file": "boot/e23f8ca8124d0cc7.gz",
+    "blockSize": 16384,
+    "runs": [
+      [
+        0,
+        1
+      ],
+      [
+        136,
+        1
+      ],
+      [
+        2184,
+        4
+      ],
+      [
+        122880,
+        1
+      ],
+      [
+        131072,
+        1
+      ],
+      [
+        131075,
+        2
+      ],
+      [
+        131080,
+        9
+      ],
+      [
+        131128,
+        21
+      ],
+      [
+        133128,
+        5
+      ],
+      [
+        133134,
+        2
+      ],
+      [
+        133138,
+        1
+      ],
+      [
+        133165,
+        11
+      ],
+      [
+        139264,
+        1
+      ],
+      [
+        139293,
+        1
+      ],
+      [
+        140240,
+        10
+      ],
+      [
+        140284,
+        5
+      ],
+      [
+        140293,
+        26
+      ],
+      [
+        140321,
+        9
+      ],
+      [
+        140333,
+        135
+      ],
+      [
+        140481,
+        9
+      ],
+      [
+        140750,
+        25
+      ],
+      [
+        140891,
+        5
+      ],
+      [
+        140916,
+        5
+      ],
+      [
+        140925,
+        3
+      ],
+      [
+        141296,
+        2
+      ],
+      [
+        141312,
+        42
+      ],
+      [
+        141362,
+        9
+      ],
+      [
+        141396,
+        5
+      ],
+      [
+        141409,
+        5
+      ],
+      [
+        141417,
+        9
+      ],
+      [
+        141438,
+        14
+      ],
+      [
+        141455,
+        23
+      ],
+      [
+        141482,
+        13
+      ],
+      [
+        141532,
+        5
+      ],
+      [
+        141540,
+        1
+      ],
+      [
+        141549,
+        8
+      ],
+      [
+        141800,
+        1
+      ],
+      [
+        141802,
+        1
+      ],
+      [
+        141846,
+        1
+      ],
+      [
+        141848,
+        1
+      ],
+      [
+        141851,
+        3
+      ],
+      [
+        141858,
+        1
+      ],
+      [
+        141887,
+        1
+      ],
+      [
+        141891,
+        1
+      ],
+      [
+        141894,
+        3
+      ],
+      [
+        141899,
+        7
+      ],
+      [
+        141952,
+        68
+      ],
+      [
+        142024,
+        381
+      ],
+      [
+        142426,
+        16
+      ]
+    ]
+  }
+}

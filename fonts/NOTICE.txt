@@ -1,0 +1,11 @@
+Self-hosted fonts for zshireki interactive site
+
+1. Hack Nerd Font Mono 3.5.1
+   Source: https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/Hack.tar.xz
+   Archive SHA-256: cdd389472e10e2261520140ff1b382b4f8a226af5fd0b2735b975d31151d9c3c
+   License: ./LICENSE.md
+
+2. Plus Jakarta Sans Variable 5.2.5
+   Source: https://cdn.jsdelivr.net/npm/@fontsource-variable/plus-jakarta-sans@5.2.5/files/plus-jakarta-sans-latin-wght-normal.woff2
+   SHA-256: 1262bff0591c36094d058ab102b84ce34eb1e547e8ff00557bf8d55449e58e40
+   License: ./PLUS-JAKARTA-SANS-LICENSE.txt
