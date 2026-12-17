@@ -29,7 +29,7 @@ The name combines **`zsh`** with Japanese ***rekishi*** (`歴史`, history) — 
 - Instant startup, single native binary, and automatic `~/.zshrc` setup
 
 <p align="center">
-  <img src="https://zshireki.zthxxx.me/images/demo.webp?v=2" alt="zshireki terminal demo" width="100%" />
+  <img src="https://zshireki.zthxxx.me/images/demo.webp?v=3" alt="zshireki terminal demo" width="100%" />
 </p>
 
 ## Features
