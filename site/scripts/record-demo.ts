@@ -328,29 +328,29 @@ try {
   await snap(320)
   log('step 4 passed: 2-line buffer + Esc lossless preservation')
 
-  // 5. Unicode / CJK search (`rg 超时`) + lossless Esc cancel
-  await typeSnapped('rg 超时', 100)
+  // 5. Keyword search (`rg timeout`) + lossless Esc cancel
+  await typeSnapped('rg timeout', 100)
   await Bun.sleep(100)
   await snap(420)
   await sendRaw(page, '\x12')
   await waitForScreen(
     page,
-    'CJK match rendering',
-    text => text.includes('数据库连接超时') && text.includes('支付回调超时') && text.includes('▎'),
+    'keyword match rendering',
+    text => text.includes('database connection timeout') && text.includes('payment callback timeout') && text.includes('▎'),
   )
   await Bun.sleep(80)
-  await snap(1250, '04-cjk.png')
-  log('step 5a passed: CJK double-width alignment and highlight')
+  await snap(1250, '04-keyword.png')
+  log('step 5a passed: keyword match and highlight')
 
   await sendRaw(page, '\x1B')
   await waitForScreen(
     page,
-    'Esc lossless cancel preserving CJK query',
-    text => !text.includes('^R/↓ next') && !text.includes('数据库连接超时') && text.includes('╭─') && text.includes('rg 超时'),
+    'Esc lossless cancel preserving the query',
+    text => !text.includes('^R/↓ next') && !text.includes('database connection timeout') && text.includes('╭─') && text.includes('rg timeout'),
   )
   await Bun.sleep(80)
   await snap(1300, '05-esc-preserved.png')
-  log('step 5b passed: Esc zero-residue cancel with Jovial prompt + CJK query preserved')
+  log('step 5b passed: Esc zero-residue cancel with Jovial prompt + query preserved')
 
   await context.close()
 }

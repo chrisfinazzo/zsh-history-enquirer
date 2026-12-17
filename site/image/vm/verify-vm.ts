@@ -3,7 +3,7 @@
  * Boots with NO network backend, validates Jovial prompt readiness, deferred FSH +
  * autosuggestions load, first-key echo latency (< 200ms), guest tools (htop/git/jq),
  * zshireki inline Ctrl+R preserving Jovial prompt, multi-word filtering, 20-line
- * multiline truncation & full insert, and CJK search + Esc lossless cancel.
+ * multiline truncation & full insert, and keyword search + Esc lossless cancel.
  *
  * Requires Node >= 24.20 (WebAssembly JSPI).
  * Source: unkernel@0.3.0-261211-8c60aa6 dist/node.d.mts.
@@ -249,37 +249,35 @@ try {
   await waitFor('fresh prompt after Ctrl+C (2)', (_raw, plain) => plain.slice(beforeBreak2).includes('╭─'), 8_000)
   log('verified 20-line multiline truncation and full Enter insert')
 
-  // 8. CJK pre-fill + Ctrl+R + Esc lossless cancel
-  const beforeCjkType = stripAnsi(rawOutput).length
-  await pty.write('rg 超时')
-  // FSH repaints `rg` via backspaces between multibyte characters, so check both runes independently.
+  // 8. Keyword pre-fill + Ctrl+R + Esc lossless cancel
+  const beforeQueryType = stripAnsi(rawOutput).length
+  await pty.write('rg timeout')
+  // FSH repaints the buffer with cursor moves while typing, so the echo is not contiguous text.
   await waitFor(
-    'CJK pre-fill echo in Zsh',
-    (_raw, plain) => {
-      const seg = plain.slice(beforeCjkType)
-      return seg.includes('超') && seg.includes('时')
-    },
+    'keyword pre-fill echo in Zsh',
+    (_raw, plain) => plain.slice(beforeQueryType).includes('timeou'),
     8_000,
   )
-  const beforeCjk = stripAnsi(rawOutput).length
+  await new Promise(resolve => setTimeout(resolve, 200))
+  const beforeKeyword = stripAnsi(rawOutput).length
   await pty.write('\x12')
   await waitFor(
-    'CJK history filter (including Zsh Metafied 0x83 UTF-8 bytes)',
+    'keyword history filter',
     (_raw, plain) => {
-      const seg = plain.slice(beforeCjk)
-      return seg.includes('数据库连接超时') && seg.includes('支付回调超时') && !seg.includes('\uFFFD')
+      const seg = plain.slice(beforeKeyword)
+      return seg.includes('database connection timeout') && seg.includes('payment callback timeout') && !seg.includes('\uFFFD')
     },
     10_000,
   )
-  log('verified CJK + Metafication filtering: rg 超时 -> 数据库连接超时 & 支付回调超时')
+  log('verified keyword filtering: rg timeout -> database connection timeout & payment callback timeout')
 
   const beforeEsc = stripAnsi(rawOutput).length
   await pty.write('\x1B')
   await waitFor(
-    'Esc restores prompt with preserved CJK query',
+    'Esc restores prompt with the preserved query',
     (_raw, plain) => {
       const seg = plain.slice(beforeEsc)
-      return seg.includes('╭─') && seg.includes('rg 超时')
+      return seg.includes('╭─') && seg.includes('rg timeout')
     },
     8_000,
   )

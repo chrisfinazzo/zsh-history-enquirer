@@ -1,4 +1,4 @@
 2026-12-14T03:10:15Z level=info route=/v2/payments/reconcile status=200 latency_ms=42
-2026-12-14T03:11:48Z level=error route=/v2/payments/callback msg="支付回调超时" upstream=psp-sg-01 elapsed_ms=5012
+2026-12-14T03:11:48Z level=error route=/v2/payments/callback msg="payment callback timeout" upstream=psp-sg-01 elapsed_ms=5012
 2026-12-14T03:12:04Z level=info route=/v2/payments/callback status=200 latency_ms=88
-2026-12-14T03:13:55Z level=error route=/v2/payments/callback msg="支付回调超时" upstream=psp-sg-02 elapsed_ms=5034
+2026-12-14T03:13:55Z level=error route=/v2/payments/callback msg="payment callback timeout" upstream=psp-sg-02 elapsed_ms=5034
