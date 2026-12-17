@@ -118,6 +118,7 @@ task site:image           # Build linux/arm64 binary + offline unkernel image
 task site:build           # Build Vite site bundle -> site/dist
 task site:verify          # Run offline headless verification on guest image
 task record:demo          # Record docs/assets/demo.mp4
+task record:compare       # Capture site/public/images/compare/*.png
 ```
 
 ## Tooling & Conventions

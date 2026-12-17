@@ -509,6 +509,11 @@ tasks:
     cmds:
       - pnpm --dir site run record:demo
 
+  record:compare:
+    desc: Capture the built-in vs fzf vs zshireki comparison screenshots (site/public/images/compare/)
+    cmds:
+      - pnpm --dir site run record:compare
+
   # ---------------------------------------------------------------------------
   # Workspace Maintenance
   # ---------------------------------------------------------------------------

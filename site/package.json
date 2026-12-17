@@ -12,7 +12,8 @@
     "prepare:fonts": "bun scripts/prepare-fonts.ts",
     "build:image": "bun image/build.ts",
     "verify:image": "bun image/verify.ts",
-    "record:demo": "bun scripts/record-demo.ts"
+    "record:demo": "bun scripts/record-demo.ts",
+    "record:compare": "bun scripts/record-compare.ts"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
