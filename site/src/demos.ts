@@ -342,13 +342,22 @@ export const PRESET_DEMOS: readonly PresetDemo[] = [
       if (signal.aborted)
         return
 
-      // Step down onto the 28-line `cat <<'YAML' > compose.prod.yml` block to trigger auto-expand.
-      term.send('\x1B[B')
-      const expanded = await waitForScreen(
-        term,
-        s => isZshirekiOpen(s) && s.includes("cat <<'YAML'") && s.includes('services:'),
-        signal,
-      )
+      // Step down through the newer matches onto the 28-line `cat <<'YAML' > compose.prod.yml`
+      // block, which auto-expands once focused.
+      // The focus bar `▎` marks the focused row; unfocused multi-line rows render too.
+      const isExpanded = (s: string) => isZshirekiOpen(s) && /▎ *cat <<'YAML'/.test(s) && s.includes('services:')
+      let expanded = false
+      for (let step = 0; step < 6 && !expanded; step++) {
+        const beforeStep = term.screenText()
+        term.send('\x1B[B')
+        if (!await waitForScreen(term, s => s !== beforeStep && isZshirekiOpen(s), signal))
+          return
+        expanded = isExpanded(term.screenText())
+        if (!expanded)
+          await sleep(260, signal)
+        if (signal.aborted)
+          return
+      }
       if (!expanded)
         return
       await sleep(680, signal)

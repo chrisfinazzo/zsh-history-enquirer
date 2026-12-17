@@ -51,7 +51,7 @@ const DEFAULT_BOOT_STAGE_DETAIL = 'aarch64 VM'
 
 function readyStatusText(tool: HistoryTool): string {
   const spec = getHistoryToolSpec(tool)
-  return `Ready · Ctrl+R → ${spec.label} · Press Ctrl+R to search 57 preloaded commands, or pick a preset above`
+  return `Ready · Ctrl+R → ${spec.label} · Press Ctrl+R to search 58 preloaded commands, or pick a preset above`
 }
 
 interface TabEntry {
