@@ -41,7 +41,7 @@ Zsh's built-in `Ctrl+R` shows only one match at a time, turning history lookup i
 Your real single-line or multi-line Zsh prompt and everything printed above it remain visible on screen—no full-screen takeover, no wiping away logs or command output you still need to reference.
 
 <p>
-  <img src="https://zshireki.zthxxx.me/images/compare/prompt-zshireki-dark.png" alt="zshireki inline beneath real Zsh prompt with scrollback intact" width="67%" />
+  <img src="https://zshireki.zthxxx.me/images/compare/prompt-zshireki-dark.png?v=2" alt="zshireki inline beneath real Zsh prompt with scrollback intact" width="67%" />
 </p>
 
 ### Clean multi-line & long-command browsing
@@ -49,7 +49,7 @@ Your real single-line or multi-line Zsh prompt and everything printed above it r
 Long single-line commands wrap cleanly instead of being cut off at the screen edge, and multi-line blocks are visually grouped so you can tell at a glance where one command ends and the next begins. When you focus a tall multi-line script, the list expands automatically and lets you scroll through every line with `↑` / `↓` or `PageUp` / `PageDown`.
 
 <p>
-  <img src="https://zshireki.zthxxx.me/images/compare/multiline-zshireki-dark.png" alt="zshireki multi-line grouping, clean wrapping, and focus indicator" width="67%" />
+  <img src="https://zshireki.zthxxx.me/images/compare/multiline-zshireki-dark.png?v=2" alt="zshireki multi-line grouping, clean wrapping, and focus indicator" width="67%" />
 </p>
 
 ### Unordered multi-word search & syntax highlighting
@@ -57,7 +57,7 @@ Long single-line commands wrap cleanly instead of being cut off at the screen ed
 Type space-separated words in any order—`prod docker` matches `docker compose -f compose.prod.yml` immediately. Matched terms are underlined while shell syntax highlighting keeps commands, flags, strings, and variables easy to scan.
 
 <p>
-  <img src="https://zshireki.zthxxx.me/images/compare/multiword-zshireki-dark.png" alt="zshireki unordered multi-word search with syntax highlighting" width="67%" />
+  <img src="https://zshireki.zthxxx.me/images/compare/multiword-zshireki-dark.png?v=2" alt="zshireki unordered multi-word search with syntax highlighting" width="67%" />
 </p>
 
 ### Edit before running & lossless cancel
@@ -65,7 +65,7 @@ Type space-separated words in any order—`prod docker` matches `docker compose 
 Press `Enter` or `Tab` to insert the selected command onto your prompt without executing it, so you can tweak flags or arguments first. Press `Esc` or `Ctrl+C` at any time to close the list cleanly while keeping your prompt and anything you already typed (including multi-line drafts and CJK text) intact. You can also select and copy text with your mouse natively without trailing spaces.
 
 <p>
-  <img src="https://zshireki.zthxxx.me/images/compare/cancel-zshireki-dark.png" alt="zshireki preserving multi-line draft on cancel" width="67%" />
+  <img src="https://zshireki.zthxxx.me/images/compare/cancel-zshireki-dark.png?v=2" alt="zshireki preserving multi-line draft on cancel" width="67%" />
 </p>
 
 ### Built-in Ctrl+R vs fzf vs zshireki
@@ -84,60 +84,60 @@ Press `Enter` or `Tab` to insert the selected command onto your prompt without e
       <td><strong>Prompt &amp; scrollback</strong></td>
       <td>
         Replaces prompt with <code>bck-i-search:</code> and shows only one match.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/prompt-builtin-dark.png" alt="Built-in Ctrl+R prompt context" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/prompt-builtin-dark.png?v=2" alt="Built-in Ctrl+R prompt context" width="100%" />
       </td>
       <td>
         Takes over the screen and hides your prompt and previous output.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/prompt-fzf-dark.png" alt="fzf full-screen takeover" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/prompt-fzf-dark.png?v=2" alt="fzf full-screen takeover" width="100%" />
       </td>
       <td>
         Opens right beneath your real prompt with all output above untouched.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/prompt-zshireki-dark.png" alt="zshireki inline beneath real prompt" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/prompt-zshireki-dark.png?v=2" alt="zshireki inline beneath real prompt" width="100%" />
       </td>
     </tr>
     <tr>
       <td><strong>Multi-line &amp; long commands</strong></td>
       <td>
         Hard-wraps a single unhighlighted command with no neighbors visible.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/multiline-builtin-dark.png" alt="Built-in Ctrl+R long command wrap" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiline-builtin-dark.png?v=2" alt="Built-in Ctrl+R long command wrap" width="100%" />
       </td>
       <td>
         Flattens newlines into <code>\n</code> and clips long lines with <code>..</code> at the right edge.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/multiline-fzf-dark.png" alt="Out-of-the-box fzf flattening multiline commands and clipping long lines" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiline-fzf-dark.png?v=2" alt="Out-of-the-box fzf flattening multiline commands and clipping long lines" width="100%" />
       </td>
       <td>
         Groups multi-line blocks visually, wraps long lines cleanly, and expands to scroll.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/multiline-zshireki-dark.png" alt="zshireki multiline grouping and clean wrapping" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiline-zshireki-dark.png?v=2" alt="zshireki multiline grouping and clean wrapping" width="100%" />
       </td>
     </tr>
     <tr>
       <td><strong>Multi-word search &amp; colors</strong></td>
       <td>
         Exact substring only—<code>prod docker</code> fails to match.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/multiword-builtin-dark.png" alt="Built-in Ctrl+R failing multi-word search" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiword-builtin-dark.png?v=2" alt="Built-in Ctrl+R failing multi-word search" width="100%" />
       </td>
       <td>
         Matches words in any order, but displays plain monochrome text.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/multiword-fzf-dark.png" alt="fzf monochrome multi-word match" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiword-fzf-dark.png?v=2" alt="fzf monochrome multi-word match" width="100%" />
       </td>
       <td>
         Unordered multi-word match with underlined hits and shell syntax colors.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/multiword-zshireki-dark.png" alt="zshireki multi-word syntax-highlighted results" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/multiword-zshireki-dark.png?v=2" alt="zshireki multi-word syntax-highlighted results" width="100%" />
       </td>
     </tr>
     <tr>
       <td><strong>Multi-line draft &amp; cancel</strong></td>
       <td>
         Pre-fills nothing from your draft and leaves a failing search prompt.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/cancel-builtin-dark.png" alt="Built-in Ctrl+R with multi-line draft" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/cancel-builtin-dark.png?v=2" alt="Built-in Ctrl+R with multi-line draft" width="100%" />
       </td>
       <td>
         Flattens your draft into a single-line query box and covers your prompt.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/cancel-fzf-dark.png" alt="fzf hiding multi-line draft" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/cancel-fzf-dark.png?v=2" alt="fzf hiding multi-line draft" width="100%" />
       </td>
       <td>
         Keeps your multi-line draft live in your prompt and restores it cleanly on <code>Esc</code>.<br /><br />
-        <img src="https://zshireki.zthxxx.me/images/compare/cancel-zshireki-dark.png" alt="zshireki keeping multi-line draft intact" width="100%" />
+        <img src="https://zshireki.zthxxx.me/images/compare/cancel-zshireki-dark.png?v=2" alt="zshireki keeping multi-line draft intact" width="100%" />
       </td>
     </tr>
   </tbody>
