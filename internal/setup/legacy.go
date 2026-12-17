@@ -165,6 +165,7 @@ func planLegacyMigration(content string) legacyPlan {
 				unsafe(i, i, last, true)
 			}
 		case simpleIce:
+		case isSearchPathAssignment(st):
 		case statementHasLegacyRef(st, stmtCode):
 			plan.migrateStatement(lines, st, i, last, depth, iceLines, edits, commentOut, unsafe)
 		}
@@ -272,6 +273,41 @@ func (plan *legacyPlan) migrateStatement(
 		}
 	}
 	commentOut(first, LegacyKindCommentedOut)
+}
+
+// searchPathVars hold lookup paths that never load zsh code. A legacy
+// directory left in one is inert once the legacy package is gone, while
+// deleting the line would drop the rest of the value, often a full
+// `export PATH="…"` snapshot.
+var searchPathVars = map[string]bool{
+	"PATH": true, "path": true, "FPATH": true, "fpath": true,
+	"MANPATH": true, "manpath": true, "INFOPATH": true, "infopath": true, "NODE_PATH": true,
+}
+
+// isSearchPathAssignment reports whether st only assigns searchPathVars, as
+// `NAME=value` words optionally after export / typeset / declare and flags.
+func isSearchPathAssignment(st lexedStatement) bool {
+	if !st.ok || st.listOp || len(st.heredocs) > 0 || len(st.words) == 0 {
+		return false
+	}
+	words := st.words
+	switch words[0].text {
+	case "export", "typeset", "declare", "local", "readonly":
+		words = words[1:]
+		for len(words) > 0 && strings.HasPrefix(words[0].text, "-") {
+			words = words[1:]
+		}
+	}
+	if len(words) == 0 {
+		return false
+	}
+	for _, w := range words {
+		name, _, ok := strings.Cut(w.text, "=")
+		if !ok || !searchPathVars[strings.TrimSuffix(name, "+")] {
+			return false
+		}
+	}
+	return true
 }
 
 func statementHasLegacyRef(st lexedStatement, stmtCode string) bool {

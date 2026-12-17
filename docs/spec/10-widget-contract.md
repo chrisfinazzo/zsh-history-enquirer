@@ -128,7 +128,11 @@ writability preflight, so an aborted run changes nothing.
   setup stops instead when a legacy reference sits inside an `if`, loop or
   function body, is part of a `;` / `&&` / `||` / `|` list, lives in a
   `zinit … for` statement whose rewrite does not re-lex cleanly, or appears in
-  another command's heredoc.
+  another command's heredoc. A statement that only assigns search paths
+  (`PATH`, `path`, `FPATH`, `fpath`, `MANPATH`, `manpath`, `INFOPATH`,
+  `infopath`, `NODE_PATH`, optionally after `export` / `typeset` / `declare`)
+  is left untouched even when it names a legacy directory: it loads no zsh
+  code, and removing it would drop the rest of the value.
 - **Legacy leftovers outside `.zshrc`**: `$ZSH_CUSTOM/plugins/zsh-history-enquirer/`
   is deleted when it holds nothing but the symlink to
   `zsh-history-enquirer.plugin.zsh` the old npm postinstall created, and kept

@@ -245,6 +245,20 @@ source $ZSH/oh-my-zsh.sh
 			wantKind: LegacyKindPluginEntry,
 		},
 		{
+			name: "search path assignments naming the legacy package stay untouched",
+			before: `export PATH="/usr/local/lib/node_modules/zsh-history-enquirer/node_modules/.bin:/usr/local/bin:/usr/bin"
+path+=/root/.antigen/bundles/zthxxx/zsh-history-enquirer
+autoload -U history_enquire
+history_enquire
+`,
+			after: `export PATH="/usr/local/lib/node_modules/zsh-history-enquirer/node_modules/.bin:/usr/local/bin:/usr/bin"
+path+=/root/.antigen/bundles/zthxxx/zsh-history-enquirer
+` + legacyDisabledPrefix + `autoload -U history_enquire
+` + legacyDisabledPrefix + `history_enquire
+`,
+			wantKind: LegacyKindCommentedOut,
+		},
+		{
 			name: "homebrew caveat lines",
 			before: `autoload -U history_enquire
 history_enquire
@@ -305,6 +319,9 @@ func TestLegacyMigrationUnsafeKeepsFileBytes(t *testing.T) {
 		"for block shared ice line": "zinit wait for \\\n    atload\"a; \\\n      b\" zthxxx/zsh-history-enquirer zsh-users/x\n",
 		"other heredoc":             "cat > ~/x <<EOF\nzthxxx/zsh-history-enquirer\nEOF\n",
 		"continued source":          "source \\\n  ~/x/zsh-history-enquirer.plugin.zsh\n",
+		"plugins array append":      "plugins+=(zsh-history-enquirer)\n",
+		"path export then source":   "export PATH=/x/zsh-history-enquirer:$PATH; source /x/zsh-history-enquirer.plugin.zsh\n",
+		"assignment as command env": "PATH=/x/zsh-history-enquirer source /x/zsh-history-enquirer.plugin.zsh\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

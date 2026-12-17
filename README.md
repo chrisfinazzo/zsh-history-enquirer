@@ -471,6 +471,8 @@ setup stops without writing anything, prints each `file:line` with the edit to m
 
 Make those edits, then run `zshireki setup` again.
 
+Search path assignments such as `export PATH="/usr/local/lib/node_modules/zsh-history-enquirer/node_modules/.bin:…"` load no Zsh code, so setup leaves them as they are; the directory they name goes away with the legacy package.
+
 #### npm (including the `installer.zsh` one-liner)
 
 The old package's uninstall hook runs `perl -i` over `~/.zshrc`. It deletes every line that contains `zsh-history-enquirer` and replaces a symlinked `~/.zshrc` with a regular file ([#49](https://github.com/zthxxx/zshireki/issues/49)). Skip the hook, and let `zshireki setup` edit `~/.zshrc` instead:
