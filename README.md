@@ -247,7 +247,7 @@ zshireki setup
 | Framework | What `zshireki setup` writes |
 | --- | --- |
 | Oh My Zsh | Adds `zshireki` to `plugins=(...)` and links `$ZSH_CUSTOM/plugins/zshireki/zshireki.plugin.zsh` to the installed widget |
-| Zinit | A managed `zinit light "<widget dir>"` block after the lines that set up Zinit |
+| Zinit | A managed `zinit light-mode for "<widget dir>"` block after the lines that set up Zinit |
 | Antigen | A managed `antigen bundle "<widget dir>"` block right before `antigen apply` |
 | None | A managed block that sources the widget |
 
@@ -284,7 +284,7 @@ If you prefer managing `~/.zshrc` yourself, load the installed widget with your 
 plugins=(git zshireki)
 
 # Zinit (after Zinit is set up)
-zinit light "$HOME/.local/share/zshireki"
+zinit light-mode for "$HOME/.local/share/zshireki"
 
 # Antigen (before antigen apply)
 antigen bundle "$HOME/.local/share/zshireki"

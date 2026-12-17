@@ -428,7 +428,7 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 	}
 	how := map[setup.Manager]string{
 		setup.ManagerOhMyZsh: "Oh My Zsh plugin: plugins entry + custom plugin link",
-		setup.ManagerZinit:   "zinit light",
+		setup.ManagerZinit:   "zinit light-mode",
 		setup.ManagerAntigen: "antigen bundle",
 		setup.ManagerDirect:  "source",
 	}[res.Manager]

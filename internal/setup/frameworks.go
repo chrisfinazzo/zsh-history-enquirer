@@ -58,8 +58,13 @@ func (in integration) activationLine(widget, homeDir string) string {
 		return ""
 	case ManagerZinit:
 		// zinit treats an absolute path as a local plugin and loads it in place
-		// (zinit.zsh: `[[ $1 = /* ]] && reply=( % $1 )`).
-		return "zinit light " + quoteZshPath(filepath.Dir(widget), homeDir)
+		// (zinit.zsh: `[[ $1 = /* ]] && reply=( % $1 )`). The for-syntax
+		// light-mode ice keeps zinit in light mode on every version. Before
+		// zdharma-continuum/zinit b980cad ("restore light mode for `zinit
+		// light`", #868) classic `zinit light` loaded in `load` mode, whose
+		// bindkey tracker (:zinit-tmp-subst-bindkey) forks a
+		// `$(builtin bindkey …)` for every bindkey the widget makes.
+		return "zinit light-mode for " + quoteZshPath(filepath.Dir(widget), homeDir)
 	case ManagerAntigen:
 		// antigen skips its local clone for an absolute path without its own
 		// .git (antigen.zsh v2.3.0, "Ignore local clone if url given is not a

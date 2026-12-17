@@ -14,7 +14,7 @@ const (
 	goldenBlock = "# >>> zshireki >>>\n" +
 		`[[ -r "$HOME/.zshireki/plugin/zshireki.plugin.zsh" ]] && source "$HOME/.zshireki/plugin/zshireki.plugin.zsh"` +
 		"\n# <<< zshireki <<<\n"
-	goldenZinitBlock   = "# >>> zshireki >>>\nzinit light \"$HOME/.zshireki/plugin\"\n# <<< zshireki <<<\n"
+	goldenZinitBlock   = "# >>> zshireki >>>\nzinit light-mode for \"$HOME/.zshireki/plugin\"\n# <<< zshireki <<<\n"
 	goldenAntigenBlock = "# >>> zshireki >>>\nantigen bundle \"$HOME/.zshireki/plugin\"\n# <<< zshireki <<<\n"
 )
 

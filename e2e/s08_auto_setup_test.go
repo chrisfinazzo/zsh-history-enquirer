@@ -607,7 +607,7 @@ source "$ZSH/oh-my-zsh.sh"
 
 // assertZshirekiIntegration checks .zshrc loads zshireki with the framework's
 // own syntax: a plugins=(...) entry for Oh My Zsh (no managed block), a managed
-// `zinit light "<dir>"` after anchor for zinit, `antigen bundle "<dir>"` before
+// `zinit light-mode for "<dir>"` after anchor for zinit, `antigen bundle "<dir>"` before
 // `antigen apply` for antigen, and a plain source after anchor otherwise.
 // No variant may fork, copy or clone.
 func assertZshirekiIntegration(t *testing.T, zshrc, framework, anchor string) {
@@ -624,7 +624,7 @@ func assertZshirekiIntegration(t *testing.T, zshrc, framework, anchor string) {
 	}
 	block := zshrc[blockIdx:]
 	block = block[:strings.Index(block, "# <<< zshireki <<<")]
-	want := map[string]string{"zinit": `zinit light "`, "antigen": `antigen bundle "`}[framework]
+	want := map[string]string{"zinit": `zinit light-mode for "`, "antigen": `antigen bundle "`}[framework]
 	if want == "" {
 		want = "]] && source "
 	}

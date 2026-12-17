@@ -20,7 +20,7 @@ prompt theme) on every shell start. The widget file binds the key to
 plugins=(git zshireki)
 
 # Zinit, after Zinit is set up (an absolute path is a local plugin)
-zinit light "$HOME/.local/share/zshireki"
+zinit light-mode for "$HOME/.local/share/zshireki"
 
 # Antigen, before antigen apply (a local directory without .git is not cloned)
 antigen bundle "$HOME/.local/share/zshireki"
@@ -57,7 +57,7 @@ writability preflight, so an aborted run changes nothing.
   | Framework | Written by setup | Placement |
   | --- | --- | --- |
   | Oh My Zsh | `zshireki` appended to `plugins=(...)` (a legacy `zsh-history-enquirer` entry is replaced in place) and `$ZSH_CUSTOM/plugins/zshireki/zshireki.plugin.zsh` as a symlink to the widget; no managed block | n/a |
-  | zinit | managed block `zinit light "<widget dir>"` | after the last zinit / framework load statement (default: end of file) |
+  | zinit | managed block `zinit light-mode for "<widget dir>"` | after the last zinit / framework load statement (default: end of file) |
   | antigen | managed block `antigen bundle "<widget dir>"` | right before the first `antigen apply` |
   | none | managed block `[[ -r "<widget>" ]] && source "<widget>"` | after the last framework load statement (default: end of file) |
 

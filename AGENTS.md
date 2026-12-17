@@ -32,9 +32,10 @@ perceptible lag at shell startup or during interactive recall:
   `<prefix>/share/zshireki/` or `${XDG_DATA_HOME:-~/.local/share}/zshireki/`,
   Homebrew `pkgshare`, npm `plugin/`, or the file `zshireki setup` writes),
   through the framework's own plugin syntax: an Oh My Zsh `plugins=(...)`
-  entry plus a custom plugin symlink, `zinit light "<dir>"`, or
+  entry plus a custom plugin symlink, `zinit light-mode for "<dir>"`, or
   `antigen bundle "<dir>"` before `antigen apply`; a plain `source` when no
-  framework is used. Never `zinit snippet`, copied plugin files, clones,
+  framework is used. Never `zinit snippet`, classic `zinit light` (zinit
+  before b980cad loads it in `load` mode, which forks once per `bindkey`), copied plugin files, clones,
   `eval "$(...)"`, or command substitutions such as `$(brew --prefix)` in
   `~/.zshrc`. Docs and guidance only say "load the installed widget file" or
   "run `zshireki setup`"; `zshireki init zsh` is for packagers and image

@@ -148,7 +148,7 @@ shell startup, and forks the user's own `.zshrc` already has are left as they ar
   (byte-for-byte identical to `internal/shell/zshireki.zsh`). The `.plugin.zsh`
   name lets Oh My Zsh, Zinit, and Antigen load its directory with their own
   syntax (`plugins=(... zshireki)` with a custom plugin link,
-  `zinit light "<dir>"`, `antigen bundle "<dir>"`), in place and without
+  `zinit light-mode for "<dir>"`, `antigen bundle "<dir>"`), in place and without
   `zinit snippet`, copies, or clones.
 - Registers `_zshireki_widget` directly in pure Zsh with zero `eval` or
   subprocess calls; gracefully falls back to Zsh's native

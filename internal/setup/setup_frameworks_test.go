@@ -31,7 +31,7 @@ func frameworkOpts(home, execPath string) *Options {
 const (
 	widgetDirQ   = `"$HOME/.local/share/zshireki"`
 	widgetFileQ  = `"$HOME/.local/share/zshireki/zshireki.plugin.zsh"`
-	zinitBlock   = markerStart + "\nzinit light " + widgetDirQ + "\n" + markerEnd
+	zinitBlock   = markerStart + "\nzinit light-mode for " + widgetDirQ + "\n" + markerEnd
 	antigenBlock = markerStart + "\nantigen bundle " + widgetDirQ + "\n" + markerEnd
 	sourceBlock  = markerStart + "\n[[ -r " + widgetFileQ + " ]] && source " + widgetFileQ + "\n" + markerEnd
 )
@@ -189,7 +189,18 @@ func TestFrameworkMigrationGolden(t *testing.T) {
 		requireOMZLink(t, home, widget)
 	})
 
-	t.Run("2.0.0 zinit snippet block becomes zinit light", func(t *testing.T) {
+	t.Run("2.1 zinit light block becomes zinit light-mode for", func(t *testing.T) {
+		t.Parallel()
+		home, execPath, _ := frameworkHome(t, false)
+		zshrc := filepath.Join(home, ".zshrc")
+		mustWriteFile(t, zshrc, "zinit light zsh-users/zsh-autosuggestions\n\n"+
+			formatManagedBlock("zinit light "+widgetDirQ)+"\n", 0o644)
+
+		mustRun(t, frameworkOpts(home, execPath))
+		assertFileContent(t, zshrc, "zinit light zsh-users/zsh-autosuggestions\n\n"+zinitBlock+"\n")
+	})
+
+	t.Run("2.0.0 zinit snippet block becomes zinit light-mode for", func(t *testing.T) {
 		t.Parallel()
 		home, execPath, _ := frameworkHome(t, false)
 		zshrc := filepath.Join(home, ".zshrc")
