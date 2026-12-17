@@ -435,7 +435,11 @@ func reportSetup(opts *config.SetupOptions, res *setup.Result, streams tty.IOStr
 	if how == "" {
 		how = "source"
 	}
-	fmt.Fprintf(streams.Stdout, "%s%s in %s (%s)\n", prefix, res.Action, targetDesc, how)
+	action := res.Action
+	if action == setup.ActionAlreadyConfigured {
+		action = "already configured"
+	}
+	fmt.Fprintf(streams.Stdout, "%s%s in %s (%s)\n", prefix, action, targetDesc, how)
 	if res.Note != "" && res.Action != setup.ActionAlreadyConfigured {
 		fmt.Fprintf(streams.Stdout, "%snote: %s\n", prefix, res.Note)
 	}

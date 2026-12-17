@@ -3,6 +3,7 @@ package setup
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // DefaultHomebrewPrefixes lists Homebrew prefixes probed for an old
@@ -47,8 +48,11 @@ func legacyResidueHints(opts *Options, homeDir string) []string {
 	if antigenDir == "" {
 		antigenDir = filepath.Join(homeDir, ".antigen")
 	}
-	if exists(filepath.Join(antigenDir, "bundles", "zthxxx", legacyName)) {
-		hints = append(hints, "antigen purge "+legacyRepo)
+	// `antigen purge` refuses a bundle missing from its record, and the record
+	// loses it as soon as setup disables the `antigen bundle` line; antigen
+	// rebuilds its cache when .zshrc changes.
+	if bundle := filepath.Join(antigenDir, "bundles", "zthxxx", legacyName); exists(bundle) {
+		hints = append(hints, "rm -rf "+quoteZshPath(bundle, homeDir))
 	}
 
 	dataHome := resolveXDGDataHome(opts, homeDir)
@@ -59,14 +63,8 @@ func legacyResidueHints(opts *Options, homeDir string) []string {
 		}
 	}
 
-	if bin := lookPathIn(legacyName, opts.PathEnv); bin != "" {
-		resolved := bin
-		if r, err := filepath.EvalSymlinks(bin); err == nil {
-			resolved = r
-		}
-		if isUnderNodeModules(resolved) {
-			hints = append(hints, "npm uninstall -g --ignore-scripts "+legacyName)
-		}
+	if cmd := npmUninstallHint(lookPathIn(legacyName, opts.PathEnv), homeDir); cmd != "" {
+		hints = append(hints, cmd)
 	}
 
 	// After the homebrew-core rename, `brew upgrade` moves the old keg into
@@ -87,4 +85,30 @@ func legacyResidueHints(opts *Options, homeDir string) []string {
 func isRealDir(p string) bool {
 	fi, err := os.Lstat(p)
 	return err == nil && fi.IsDir()
+}
+
+// npmUninstallHint returns the npm command removing the legacy package that
+// bin (a PATH lookup result) belongs to, or "" when bin is not npm-installed.
+// npm only uninstalls under its current global prefix, so the command names
+// the prefix the package lives in (e.g. /usr from an older npm config).
+func npmUninstallHint(bin, homeDir string) string {
+	if bin == "" {
+		return ""
+	}
+	resolved := bin
+	if r, err := filepath.EvalSymlinks(bin); err == nil {
+		resolved = r
+	}
+	if !isUnderNodeModules(resolved) {
+		return ""
+	}
+	i := strings.Index(resolved, "/lib/node_modules/"+legacyName+"/")
+	if i <= 0 {
+		return "npm uninstall -g --ignore-scripts " + legacyName
+	}
+	home := homeDir // resolved has symlinks evaluated (/var -> /private/var)
+	if r, err := filepath.EvalSymlinks(homeDir); err == nil && strings.HasPrefix(resolved, r+"/") {
+		home = r
+	}
+	return "npm uninstall -g --prefix " + quoteZshPath(resolved[:i], home) + " --ignore-scripts " + legacyName
 }

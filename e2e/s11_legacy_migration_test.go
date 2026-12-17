@@ -260,7 +260,7 @@ func TestS11_LegacyConfigurationMigratesToZshireki(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read .zshrc: %v", err)
 			}
-			if code2 != 0 || !strings.Contains(stdout2, "already-configured") || string(again) != string(migrated) {
+			if code2 != 0 || !strings.Contains(stdout2, "already configured") || string(again) != string(migrated) {
 				t.Fatalf("re-run not idempotent: exit=%d\nstdout:\n%s\nstderr:\n%s\nrc:\n%s", code2, stdout2, stderr2, again)
 			}
 

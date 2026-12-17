@@ -485,7 +485,7 @@ func TestS08_LegacyInstallerPathLineKeptWhileNeeded(t *testing.T) {
 		t.Fatalf("write .zshrc: %v", err)
 	}
 	stdout, stderr, code := runSetupBinary(t, binPath, homeDir, s08MinimalPath)
-	if code != 0 || !strings.Contains(stdout, "already-configured") {
+	if code != 0 || !strings.Contains(stdout, "already configured") {
 		t.Fatalf("setup exit=%d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	after, err := os.ReadFile(zshrcPath)

@@ -137,9 +137,14 @@ writability preflight, so an aborted run changes nothing.
   is deleted when it holds nothing but the symlink to
   `zsh-history-enquirer.plugin.zsh` the old npm postinstall created, and kept
   and reported otherwise. An antigen cache, a zinit clone, the old npm package,
-  and an old Homebrew keg are never deleted; setup prints `antigen purge`,
-  `zinit delete`, `npm uninstall -g --ignore-scripts` or `brew uninstall` only
-  for the leftovers it actually finds.
+  and an old Homebrew keg are never deleted; setup prints a cleanup command
+  only for the leftovers it actually finds: `rm -rf` of the antigen bundle
+  directory (`antigen purge` refuses a bundle once setup has disabled its
+  `antigen bundle` line), `zinit delete`,
+  `npm uninstall -g --prefix <prefix> --ignore-scripts` with the prefix the
+  package is installed under (npm only uninstalls under its current global
+  prefix), and `brew uninstall` for a real old keg (not the
+  `Cellar/zsh-history-enquirer -> zshireki` link Homebrew's rename leaves).
 - **Subprocess loader migration**: a top-level line that is exactly
   `eval "$(zshireki init zsh)"`, its backtick form, or
   `source <(zshireki init zsh)` (optionally with a path to the binary) is

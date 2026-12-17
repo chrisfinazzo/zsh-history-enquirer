@@ -408,12 +408,28 @@ func TestLegacyResidue(t *testing.T) {
 
 		res = mustRun(t, opts())
 		want := []string{
-			"antigen purge zthxxx/zsh-history-enquirer",
+			`rm -rf "$HOME/.antigen/bundles/zthxxx/zsh-history-enquirer"`,
 			"zinit delete zthxxx/zsh-history-enquirer",
-			"npm uninstall -g --ignore-scripts zsh-history-enquirer",
+			`npm uninstall -g --prefix "$HOME/npm" --ignore-scripts zsh-history-enquirer`,
 			"brew uninstall zsh-history-enquirer",
 		}
 		if strings.Join(res.LegacyHints, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("LegacyHints = %q, want %q", res.LegacyHints, want)
+		}
+	})
+
+	t.Run("antigen bundle leftover is removed by path while .zshrc loads antigen", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		execPath, _ := installerLayout(t, filepath.Join(home, ".zshireki"))
+		mustWriteFile(t, filepath.Join(home, ".zshrc"),
+			"source ~/antigen.zsh\nantigen bundle zthxxx/zsh-history-enquirer\nantigen apply\n", 0o644)
+		if err := os.MkdirAll(filepath.Join(home, ".antigen", "bundles", "zthxxx", legacyName), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		res := mustRun(t, &Options{HomeDir: home, ExecutablePath: execPath, PathEnv: filepath.Dir(execPath)})
+		if want := []string{`rm -rf "$HOME/.antigen/bundles/zthxxx/zsh-history-enquirer"`}; strings.Join(res.LegacyHints, "\n") != strings.Join(want, "\n") {
 			t.Fatalf("LegacyHints = %q, want %q", res.LegacyHints, want)
 		}
 	})

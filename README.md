@@ -502,7 +502,7 @@ The old Homebrew formula asked you to add `autoload -U history_enquire` and `his
 These setups load the plugin script, while the `zsh-history-enquirer` command comes from the npm package. Uninstall that as shown in [npm](#npm-including-the-installerzsh-one-liner), install `zshireki`, and let `zshireki setup` migrate the configuration. Then remove the cached plugin copy (setup prints the command for each copy it finds):
 
 ```bash
-antigen purge zthxxx/zsh-history-enquirer    # Antigen
+rm -rf "${ADOTDIR:-$HOME/.antigen}/bundles/zthxxx/zsh-history-enquirer"    # Antigen (`antigen purge` refuses it once the bundle line is gone)
 zinit delete zthxxx/zsh-history-enquirer     # Zinit
 zplug clean                                  # zplug
 ```
