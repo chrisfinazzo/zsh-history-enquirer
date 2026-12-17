@@ -163,9 +163,24 @@ text cursor (`Ctrl+A` / `Ctrl+E` handle start/end of input).
 
 ## Syntax Highlighting & `NO_COLOR`
 
-- Candidates are highlighted as shell commands (Bash/Zsh grammar) using a
-  restrained 4-tier ANSI-16 palette that remains legible on both dark and
-  light terminal themes.
+- Candidates are highlighted as shell commands (Bash/Zsh grammar) with a
+  palette chosen for the terminal background (`internal/theme`):
+  - **dark**: the terminal's own ANSI-16 colors (command green, string
+    yellow, keyword blue, operator magenta, faint comments; focused match
+    bold underlined yellow, unfocused match bold cyan, cyan focus gutter);
+  - **light**: fixed colors from GitHub Primer light, each with at least WCAG
+    AA contrast (4.5:1) on white, because ANSI yellow, cyan and magenta are
+    pale in many light schemes. lipgloss downsamples them on 256/16-color
+    terminals.
+- **Palette selection** (`--theme` > `ZSHIREKI_THEME` > `auto`): `dark` and
+  `light` force a palette. `auto` writes one query at startup, OSC 11
+  (`\x1b]11;?\x07`) followed by DA1 (`\x1b[c`), and holds the first frame
+  until one of them answers: an OSC 11 reply picks light or dark from the
+  reported color's lightness; DA1 arriving first (terminals reply in order)
+  means OSC 11 is unsupported, as does no reply within 100 ms. The fallback
+  is `COLORFGBG` (background index 7 or 15 is light), then dark. This is the
+  detection [terminal-colorsaurus](https://github.com/bash/terminal-colorsaurus)
+  uses for bat. With `NO_COLOR` / `--no-color` no query is written.
 - **Zero full-line background fill**: focused and unfocused rows MUST NOT
   paint background-color bars across lines; focus is indicated by the `"▎ "`
   gutter (and subtle styling) so mouse selection highlight remains clear.

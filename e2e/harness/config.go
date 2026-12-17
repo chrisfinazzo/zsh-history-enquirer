@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
 )
@@ -96,6 +97,9 @@ type SessionOptions struct {
 	// PreserveZshrc skips rendering zshrc.template so pre-existing .zshrc files
 	// (including symlinked or `zshireki setup`-managed configs) are booted as-is.
 	PreserveZshrc bool
+	// Background is the color the emulator reports for an OSC 11 query
+	// (cvt's default is black).
+	Background color.Color
 }
 
 func envOrDefault(key, fallback string) string {

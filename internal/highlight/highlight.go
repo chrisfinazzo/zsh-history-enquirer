@@ -13,6 +13,7 @@ import (
 
 	"github.com/zthxxx/zshireki/internal/config"
 	"github.com/zthxxx/zshireki/internal/search"
+	"github.com/zthxxx/zshireki/internal/theme"
 )
 
 // bash.xml is sourced from github.com/alecthomas/chroma/v2 v2.27.0
@@ -40,6 +41,8 @@ var (
 type Highlighter interface {
 	Render(displayText string, matchSpans []search.Span, focused bool) string
 	Enabled() bool
+	// SetPalette switches the colors used by subsequent Render calls.
+	SetPalette(p *theme.Palette)
 }
 
 type palette struct {
@@ -52,16 +55,25 @@ type palette struct {
 	comment        lipgloss.Style
 }
 
-func defaultPalette() palette {
+func newDarkPalette() palette {
+	dark := theme.ForBackground(false)
+	return newPalette(&dark)
+}
+
+func newPalette(p *theme.Palette) palette {
 	base := lipgloss.NewStyle().Inline(true).TabWidth(lipgloss.NoTabConversion)
+	comment := base.Faint(true)
+	if p.Comment != nil {
+		comment = base.Foreground(p.Comment)
+	}
 	return palette{
-		matchFocused:   base.Bold(true).Underline(true).Foreground(lipgloss.Yellow),
-		matchUnfocused: base.Bold(true).Foreground(lipgloss.Cyan),
-		command:        base.Foreground(lipgloss.Green),
-		str:            base.Foreground(lipgloss.Yellow),
-		keyword:        base.Foreground(lipgloss.Blue),
-		operator:       base.Foreground(lipgloss.Magenta),
-		comment:        base.Faint(true),
+		matchFocused:   base.Bold(true).Underline(true).Foreground(p.MatchFocused),
+		matchUnfocused: base.Bold(true).Foreground(p.MatchUnfocused),
+		command:        base.Foreground(p.Command),
+		str:            base.Foreground(p.String),
+		keyword:        base.Foreground(p.Keyword),
+		operator:       base.Foreground(p.Operator),
+		comment:        comment,
 	}
 }
 
@@ -81,12 +93,16 @@ func newHighlighter(cfg config.Options, getenv func(string) string) Highlighter 
 	return &shellHighlighter{
 		enabled: enabled,
 		cache:   newTokenCache(defaultCacheCapacity),
-		styles:  defaultPalette(),
+		styles:  newDarkPalette(),
 	}
 }
 
 func (h *shellHighlighter) Enabled() bool {
 	return h.enabled
+}
+
+func (h *shellHighlighter) SetPalette(p *theme.Palette) {
+	h.styles = newPalette(p)
 }
 
 func (h *shellHighlighter) Render(displayText string, matchSpans []search.Span, focused bool) string {

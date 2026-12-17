@@ -1,5 +1,7 @@
 package config
 
+import "github.com/zthxxx/zshireki/internal/theme"
+
 const (
 	// DefaultLimit is the default maximum number of visible candidate rows.
 	DefaultLimit = 15
@@ -56,6 +58,8 @@ type Options struct {
 	HistoryFileExplicit bool
 	NoColor             bool
 	AltScreen           bool
-	Debug               bool
-	PromptSet           bool
+	// Theme selects the color palette; the zero value is theme.Auto.
+	Theme     theme.Mode
+	Debug     bool
+	PromptSet bool
 }

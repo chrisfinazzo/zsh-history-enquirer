@@ -12,6 +12,7 @@ import (
 	"github.com/zthxxx/zshireki/internal/highlight"
 	"github.com/zthxxx/zshireki/internal/history"
 	"github.com/zthxxx/zshireki/internal/search"
+	"github.com/zthxxx/zshireki/internal/theme"
 )
 
 func sampleEntries() []history.Entry {
@@ -24,7 +25,16 @@ func sampleEntries() []history.Entry {
 	}
 }
 
+// newTestModel pins the dark palette in place of auto, so rendering tests do
+// not wait on the background color query; theme tests use newThemedModel.
 func newTestModel(entries []history.Entry, opts config.Options) Model {
+	if opts.Theme == theme.Auto {
+		opts.Theme = theme.Dark
+	}
+	return newThemedModel(entries, opts)
+}
+
+func newThemedModel(entries []history.Entry, opts config.Options) Model {
 	matcher := search.NewMatcher()
 	hl := highlight.NewHighlighter(opts)
 	return NewModel(entries, opts, matcher, hl)

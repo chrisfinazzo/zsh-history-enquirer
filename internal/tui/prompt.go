@@ -8,6 +8,7 @@ import (
 
 	"github.com/zthxxx/zshireki/internal/config"
 	"github.com/zthxxx/zshireki/internal/highlight"
+	"github.com/zthxxx/zshireki/internal/theme"
 )
 
 const (
@@ -16,11 +17,11 @@ const (
 	promptTabStr = "    "
 )
 
-func resolvePromptPrefix(opts config.Options, colorEnabled bool) string {
+func resolvePromptPrefix(opts config.Options, colorEnabled bool, pal *theme.Palette) string {
 	if opts.PromptSet {
 		return sanitizePromptPrefix(opts.PromptPrefix, colorEnabled)
 	}
-	return promptStyle(colorEnabled).Render(promptGlyph)
+	return promptStyle(colorEnabled, pal).Render(promptGlyph)
 }
 
 // sanitizePromptPrefix isolates the final line of a Zsh-expanded prompt,
@@ -267,7 +268,7 @@ func initialCursorUpRows(opts config.Options, termWidth, termHeight int) int {
 		return 0
 	}
 
-	promptW := ansi.StringWidth(resolvePromptPrefix(opts, false))
+	promptW := ansi.StringWidth(resolvePromptPrefix(opts, false, &theme.Palette{}))
 	upRows := 0
 	for i, line := range prefixLines {
 		lineW := ansi.StringWidth(sanitizeSingleDisplayLine(line))

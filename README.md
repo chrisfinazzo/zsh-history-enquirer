@@ -331,6 +331,19 @@ bindkey '^X^R' _zshireki_widget
 
 With the default `Ctrl+R`, the widget also takes over the stock widget names `history-incremental-search-backward` and `history-incremental-pattern-search-backward`. Plugins that load after `~/.zshrc` (Zinit turbo mode loading Oh My Zsh's `lib/key-bindings.zsh`, for example) often run `bindkey '^r' history-incremental-search-backward`; that keeps opening zshireki instead of silently switching back to the built-in search. Binding `Ctrl+R` to any other widget (such as fzf's) still wins, and with a custom `ZSHIREKI_KEYBIND` or `none` the stock names stay untouched. When the `zshireki` binary is missing, `Ctrl+R` falls back to the built-in search, and pressing `Ctrl+R` again still steps to older matches.
 
+### Light & Dark Terminals
+
+zshireki asks the terminal for its background color when it opens (an OSC 11 query, followed by a device-attributes query every terminal answers, so terminals without OSC 11 cost no wait) and picks a matching palette:
+
+- **Dark background**: your terminal's own ANSI colors, so the highlighting follows your color scheme.
+- **Light background**: fixed dark colors with at least WCAG AA contrast on white, since ANSI yellow and cyan are pale in many light schemes.
+
+Terminals that do not report their background fall back to `COLORFGBG` when it is set, then to the dark palette. To skip the query or override the result, set the palette yourself:
+
+```zsh
+export ZSHIREKI_THEME=light   # auto (default), dark, or light
+```
+
 ### Keybindings
 
 | Keys | Action |
@@ -366,6 +379,7 @@ zshireki [flags] [-- <query>]
 | `-n, --limit <int>` | `15` (or `ZSHIREKI_LIMIT`) | Default visible candidate rows (auto-expands for tall matches) |
 | `--alt-screen` | `false` | Render in terminal alternate screen buffer instead of inline mode (also `ZSHIREKI_ALT_SCREEN=1`) |
 | `--no-color` | `false` | Disable all ANSI color/style output (also obeys `NO_COLOR`) |
+| `--theme <mode>` | `auto` (or `ZSHIREKI_THEME`) | Color palette: `auto` asks the terminal for its background, `dark` or `light` forces one |
 | `--debug` | `false` | Write diagnostic timing and exit info to `stderr` (also `ZSHIREKI_DEBUG=1`) |
 | `-v, --version` | — | Print version information and exit |
 | `-h, --help` | — | Print usage help and exit |
@@ -379,6 +393,7 @@ zshireki [flags] [-- <query>]
 | `HISTFILE` | Default history file path when `-f` / `--history-file` is omitted |
 | `ZSHIREKI_LIMIT` | Base visible candidate rows when `-n` / `--limit` is omitted |
 | `ZSHIREKI_ALT_SCREEN` | When set to `1`, renders in terminal alternate screen buffer |
+| `ZSHIREKI_THEME` | Color palette when `--theme` is omitted: `auto` (default), `dark` or `light` |
 | `NO_COLOR` | When set and non-empty, disables all ANSI color output |
 | `ZSHIREKI_DEBUG` | When set to `1`, enables diagnostic logging to `stderr` |
 

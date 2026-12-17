@@ -10,6 +10,7 @@ import (
 
 	"github.com/zthxxx/zshireki/internal/app"
 	"github.com/zthxxx/zshireki/internal/config"
+	"github.com/zthxxx/zshireki/internal/theme"
 	"github.com/zthxxx/zshireki/internal/tty"
 )
 
@@ -641,5 +642,38 @@ func TestFxGraphValid(t *testing.T) {
 
 	if err := app.ValidateGraph(opts, streams); err != nil {
 		t.Fatalf("app.ValidateGraph failed: %v", err)
+	}
+}
+
+func TestParseArgsTheme(t *testing.T) {
+	t.Setenv("ZSHIREKI_THEME", "")
+	for _, tc := range []struct {
+		name    string
+		env     string
+		args    []string
+		want    theme.Mode
+		wantErr bool
+	}{
+		{name: "default is auto", want: theme.Auto},
+		{name: "env selects light", env: "light", want: theme.Light},
+		{name: "flag selects dark", args: []string{"--theme", "dark"}, want: theme.Dark},
+		{name: "flag overrides env", env: "light", args: []string{"--theme=auto"}, want: theme.Auto},
+		{name: "flag overrides a bad env", env: "neon", args: []string{"--theme", "light"}, want: theme.Light},
+		{name: "bad flag", args: []string{"--theme", "neon"}, wantErr: true},
+		{name: "bad env", env: "neon", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ZSHIREKI_THEME", tc.env)
+			opts, err := ParseArgs(tc.args, io.Discard)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("ParseArgs(%v) with ZSHIREKI_THEME=%q succeeded, want error", tc.args, tc.env)
+				}
+				return
+			}
+			if err != nil || opts.Theme != tc.want {
+				t.Fatalf("ParseArgs(%v) with ZSHIREKI_THEME=%q = %v, %v; want %v", tc.args, tc.env, opts.Theme, err, tc.want)
+			}
+		})
 	}
 }

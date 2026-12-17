@@ -4,19 +4,23 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/zthxxx/zshireki/internal/config"
 	"github.com/zthxxx/zshireki/internal/highlight"
 	"github.com/zthxxx/zshireki/internal/history"
 	"github.com/zthxxx/zshireki/internal/search"
+	"github.com/zthxxx/zshireki/internal/theme"
 )
 
 const (
@@ -62,7 +66,11 @@ type modelDeps struct {
 	rawInitialQuery       string
 	sanitizedInitialQuery string
 	keys                  keyMap
-	styles                uiStyles
+	// styles, promptPrefix and the highlighter palette are re-resolved once,
+	// when the terminal reports its background color (see applyTheme).
+	styles        uiStyles
+	opts          config.Options
+	fallbackLight bool
 }
 
 type modelState struct {
@@ -74,6 +82,9 @@ type modelState struct {
 	height      int
 	result      Result
 	quitting    bool
+	// themePending holds the first frame until the background color query
+	// resolves, so a light terminal never flashes the dark palette.
+	themePending bool
 }
 
 type wrappedRow struct {
@@ -108,7 +119,12 @@ func NewModel(
 		colorEnabled = false
 	}
 
-	promptPrefix := resolvePromptPrefix(opts, colorEnabled)
+	pal := theme.ForBackground(opts.Theme == theme.Light)
+	if colorEnabled && hl != nil {
+		hl.SetPalette(&pal)
+	}
+	fallbackLight, _ := theme.LightFromCOLORFGBG(os.Getenv("COLORFGBG"))
+	promptPrefix := resolvePromptPrefix(opts, colorEnabled, &pal)
 	prefixLines, activeLine := splitQueryLines(opts.Query)
 
 	tiPrompt := ""
@@ -117,12 +133,7 @@ func NewModel(
 	}
 	ti := newTextInput(activeLine, tiPrompt, inputWidthFor(defaultTermWidth, ansi.StringWidth(tiPrompt)))
 
-	var styles uiStyles
-	if colorEnabled {
-		styles.gutterFocus = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan).Inline(true)
-		styles.dim = lipgloss.NewStyle().Faint(true).Inline(true)
-		styles.footer = lipgloss.NewStyle().Faint(true).Inline(true)
-	}
+	styles := newUIStyles(colorEnabled, &pal)
 
 	m := Model{
 		deps: &modelDeps{
@@ -137,13 +148,16 @@ func NewModel(
 			sanitizedInitialQuery: joinQueryLines(prefixLines, ti.Value()),
 			keys:                  defaultKeyMap(),
 			styles:                styles,
+			opts:                  opts,
+			fallbackLight:         fallbackLight,
 		},
 		state: &modelState{
-			prefixLines: prefixLines,
-			input:       ti,
-			vp:          Viewport{},
-			width:       defaultTermWidth,
-			height:      defaultTermHeight,
+			prefixLines:  prefixLines,
+			input:        ti,
+			vp:           Viewport{},
+			width:        defaultTermWidth,
+			height:       defaultTermHeight,
+			themePending: colorEnabled && opts.Theme == theme.Auto,
 		},
 	}
 
@@ -160,10 +174,48 @@ func (m Model) Result() Result {
 	return m.state.result
 }
 
-// Init performs no startup commands, timers, or terminal probes so the widget
-// emits zero idle frames or unsolicited terminal queries.
+// Init asks the terminal for its background color when the theme is auto:
+// OSC 11 followed by DA1, which every terminal answers. Replies arrive in
+// order, so DA1 without an OSC 11 reply first means OSC 11 is unsupported and
+// no timeout has to elapse (the approach of github.com/bash/terminal-colorsaurus,
+// which bat uses). Otherwise it starts no commands, timers or probes.
 func (m Model) Init() tea.Cmd {
-	return nil
+	if m.state == nil || !m.state.themePending {
+		return nil
+	}
+	return tea.Batch(
+		tea.Raw(ansi.RequestBackgroundColor+ansi.RequestPrimaryDeviceAttributes),
+		tea.Tick(themeQueryTimeout, func(time.Time) tea.Msg { return themeTimeoutMsg{} }),
+	)
+}
+
+// themeQueryTimeout bounds the wait for terminals answering neither query.
+const themeQueryTimeout = 100 * time.Millisecond
+
+type themeTimeoutMsg struct{}
+
+// applyTheme switches every styled element to the palette for the
+// background and releases the held first frame.
+func (m *Model) applyTheme(light bool) {
+	m.state.themePending = false
+	pal := theme.ForBackground(light)
+	m.deps.styles = newUIStyles(m.deps.colorEnabled, &pal)
+	if m.deps.hl != nil {
+		m.deps.hl.SetPalette(&pal)
+	}
+	m.deps.promptPrefix = resolvePromptPrefix(m.deps.opts, m.deps.colorEnabled, &pal)
+	m.syncInputLayout()
+}
+
+func newUIStyles(colorEnabled bool, pal *theme.Palette) uiStyles {
+	if !colorEnabled {
+		return uiStyles{}
+	}
+	return uiStyles{
+		gutterFocus: lipgloss.NewStyle().Bold(true).Foreground(pal.Gutter).Inline(true),
+		dim:         lipgloss.NewStyle().Faint(true).Inline(true),
+		footer:      lipgloss.NewStyle().Faint(true).Inline(true),
+	}
 }
 
 // Update processes terminal resize, bracketed paste, and keyboard messages.
@@ -176,6 +228,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.state = &next
 
 	switch msg := msg.(type) {
+	case tea.BackgroundColorMsg:
+		if m.state.themePending {
+			m.applyTheme(!msg.IsDark())
+		}
+		return m, nil
+
+	case uv.PrimaryDeviceAttributesEvent:
+		// DA1 before any OSC 11 reply: the terminal does not report its background.
+		if m.state.themePending {
+			m.applyTheme(m.deps.fallbackLight)
+		}
+		return m, nil
+
+	case themeTimeoutMsg:
+		if m.state.themePending {
+			m.applyTheme(m.deps.fallbackLight)
+		}
+		return m, nil
+
 	case tea.WindowSizeMsg:
 		newW := defaultTermWidth
 		if msg.Width > 0 {
@@ -234,6 +305,14 @@ func (m Model) View() tea.View {
 		// A single space keeps height == 1 so teardown erases strictly from row R.
 		v := tea.NewView(" ")
 		v.AltScreen = false
+		v.MouseMode = tea.MouseModeNone
+		v.Cursor = nil
+		return v
+	}
+
+	if m.state.themePending {
+		v := tea.NewView("")
+		v.AltScreen = m.deps.altScreen
 		v.MouseMode = tea.MouseModeNone
 		v.Cursor = nil
 		return v

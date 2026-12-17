@@ -171,6 +171,9 @@ func StartSession(t testing.TB, opts SessionOptions) *Session {
 	cmd.Env = buildIsolatedEnv(homeDir, envHistFile, pathEnv, opts.Env)
 
 	emu := cvt.NewSafeEmulator(int(opts.Cols), int(opts.Rows))
+	if opts.Background != nil {
+		emu.SetBackgroundColor(opts.Background)
+	}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{
 		Rows: opts.Rows,
 		Cols: opts.Cols,

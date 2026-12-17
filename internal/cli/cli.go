@@ -16,6 +16,7 @@ import (
 	"github.com/zthxxx/zshireki/internal/config"
 	"github.com/zthxxx/zshireki/internal/setup"
 	"github.com/zthxxx/zshireki/internal/shell"
+	"github.com/zthxxx/zshireki/internal/theme"
 	"github.com/zthxxx/zshireki/internal/tty"
 	"github.com/zthxxx/zshireki/internal/version"
 )
@@ -38,6 +39,7 @@ Flags:
   -n, --limit <int>           Maximum visible candidate rows (default 15, env ZSHIREKI_LIMIT)
       --alt-screen            Render in terminal alternate screen buffer (env ZSHIREKI_ALT_SCREEN=1)
       --no-color              Disable all ANSI SGR styling
+      --theme <mode>          Color palette: auto, dark or light (default auto, env ZSHIREKI_THEME)
       --debug                 Enable diagnostic logging to stderr
   -v, --version               Print version information and exit
   -h, --help                  Print this help message and exit
@@ -78,6 +80,8 @@ Environment:
   HISTFILE             Default history file path when --history-file is omitted
   ZSHIREKI_LIMIT       Default maximum visible candidate rows when --limit is omitted
   ZSHIREKI_ALT_SCREEN  When set to 1, renders in terminal alternate screen buffer
+  ZSHIREKI_THEME       Color palette when --theme is omitted: auto (ask the terminal
+                       for its background color), dark or light
   NO_COLOR             When set and non-empty, disables all ANSI SGR output
   ZSHIREKI_DEBUG       When set to 1, enables diagnostic logging to stderr
 `
@@ -114,6 +118,7 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 	showVersion := fs.BoolP("version", "v", false, "print version information and exit")
 	showHelp := fs.BoolP("help", "h", false, "print help message and exit")
 	noColor := fs.Bool("no-color", false, "disable ANSI SGR styling")
+	themeFlag := fs.String("theme", "", "color palette: auto, dark or light")
 	altScreen := fs.Bool("alt-screen", false, "render in terminal alternate screen buffer")
 	debug := fs.Bool("debug", false, "enable diagnostic logging to stderr")
 
@@ -157,6 +162,11 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 		query = strings.Join(pos, " ")
 	}
 
+	themeMode, err := resolveTheme(*themeFlag, fs.Changed("theme"))
+	if err != nil {
+		return config.Options{}, err
+	}
+
 	promptSetVal, hasPromptSet := os.LookupEnv("ZSHIREKI_PROMPT_SET")
 	promptSet := hasPromptSet && promptSetVal != "" && promptSetVal != "0"
 
@@ -167,11 +177,28 @@ func ParseArgs(args []string, stderr io.Writer) (config.Options, error) {
 		HistoryFileExplicit: historyFileExplicit,
 		Limit:               resolvedLimit,
 		NoColor:             *noColor || os.Getenv("NO_COLOR") != "",
+		Theme:               themeMode,
 		AltScreen:           *altScreen || os.Getenv("ZSHIREKI_ALT_SCREEN") == "1",
 		Debug:               *debug || os.Getenv("ZSHIREKI_DEBUG") == "1",
 		PromptPrefix:        os.Getenv("ZSHIREKI_PROMPT"),
 		PromptSet:           promptSet,
 	}, nil
+}
+
+// resolveTheme prefers --theme over ZSHIREKI_THEME; both default to auto.
+func resolveTheme(flagValue string, flagChanged bool) (theme.Mode, error) {
+	if flagChanged {
+		mode, err := theme.ParseMode(flagValue)
+		if err != nil {
+			return theme.Auto, fmt.Errorf("--theme: %w", err)
+		}
+		return mode, nil
+	}
+	mode, err := theme.ParseMode(os.Getenv("ZSHIREKI_THEME"))
+	if err != nil {
+		return theme.Auto, fmt.Errorf("ZSHIREKI_THEME: %w", err)
+	}
+	return mode, nil
 }
 
 func resolveLimit(flagLimit int, flagChanged bool) (int, error) {

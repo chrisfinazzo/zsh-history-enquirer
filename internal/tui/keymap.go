@@ -5,6 +5,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/zthxxx/zshireki/internal/theme"
 )
 
 const promptGlyph = "❯ "
@@ -33,9 +35,9 @@ func defaultKeyMap() keyMap {
 	}
 }
 
-func promptStyle(colorEnabled bool) lipgloss.Style {
-	if colorEnabled {
-		return lipgloss.NewStyle().Foreground(lipgloss.BrightCyan)
+func promptStyle(colorEnabled bool, pal *theme.Palette) lipgloss.Style {
+	if colorEnabled && pal.Prompt != nil {
+		return lipgloss.NewStyle().Foreground(pal.Prompt)
 	}
 	return lipgloss.NewStyle()
 }

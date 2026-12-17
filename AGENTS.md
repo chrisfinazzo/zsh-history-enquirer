@@ -57,7 +57,9 @@ perceptible lag at shell startup or during interactive recall:
    `task build:verify-static`.
 4. **Inline terminal safety**: Never emit alt-screen (`?1049h`) or mouse
    tracking (`?1000h`..`?1015h`), never right-pad rows with trailing spaces,
-   emit zero idle frames, keep `NO_COLOR` / `--no-color` at 0 SGR bytes, and
+   emit zero idle frames, write no terminal query except the one-shot
+   background color probe (OSC 11 + DA1) for `--theme auto`, keep
+   `NO_COLOR` / `--no-color` at 0 SGR bytes, and
    use the single-space quit view (`tea.NewView(" ")`) so exit never erases
    row `R-1`.
 5. **Dotfiles change only through `zshireki setup` and `zshireki uninstall-self`**:
@@ -77,14 +79,14 @@ perceptible lag at shell startup or during interactive recall:
 
 Dependencies flow strictly downward. Only `internal/app` imports
 `go.uber.org/fx`; all leaf packages remain Fx-free. Domain packages (`history`,
-`search`, `highlight`, `shell`) must have zero dependency on Bubble Tea or
+`search`, `highlight`, `shell`, `theme`) must have zero dependency on Bubble Tea or
 `/dev/tty`.
 
 ```text
 cmd/zshireki
      │
      ▼
-internal/cli ──► internal/{config,version,shell,tty}
+internal/cli ──► internal/{config,version,shell,theme,tty}
      │
      ▼ (interactive path only; fast paths skip Fx)
 internal/app (go.uber.org/fx)
@@ -92,8 +94,8 @@ internal/app (go.uber.org/fx)
   ├──► internal/tty
   ├──► internal/history
   ├──► internal/search
-  ├──► internal/highlight
-  └──► internal/tui ──► internal/{config,history,search,highlight,tty}
+  ├──► internal/highlight ──► internal/theme
+  └──► internal/tui ──► internal/{config,history,search,highlight,theme,tty}
 ```
 
 ## Canonical Commands (`Taskfile.yml`)
