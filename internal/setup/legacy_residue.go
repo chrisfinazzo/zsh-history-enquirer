@@ -69,11 +69,22 @@ func legacyResidueHints(opts *Options, homeDir string) []string {
 		}
 	}
 
+	// After the homebrew-core rename, `brew upgrade` moves the old keg into
+	// Cellar/zshireki and leaves Cellar/zsh-history-enquirer as a symlink to it
+	// (Homebrew/brew Library/Homebrew/migrator.rb, link_oldname_cellar); there
+	// `brew uninstall zsh-history-enquirer` resolves to zshireki and removes it,
+	// so only a real directory is an old keg.
 	for _, prefix := range opts.HomebrewPrefixes {
-		if prefix != "" && exists(filepath.Join(prefix, "Cellar", legacyName)) {
+		if prefix != "" && isRealDir(filepath.Join(prefix, "Cellar", legacyName)) {
 			hints = append(hints, "brew uninstall "+legacyName)
 			break
 		}
 	}
 	return hints
+}
+
+// isRealDir reports whether p is a directory and not a symlink to one.
+func isRealDir(p string) bool {
+	fi, err := os.Lstat(p)
+	return err == nil && fi.IsDir()
 }

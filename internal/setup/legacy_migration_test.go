@@ -400,4 +400,27 @@ func TestLegacyResidue(t *testing.T) {
 			t.Fatalf("LegacyHints = %q, want %q", res.LegacyHints, want)
 		}
 	})
+
+	t.Run("homebrew rename link is not an old keg", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		execPath, _ := installerLayout(t, filepath.Join(home, ".zshireki"))
+		mustWriteFile(t, filepath.Join(home, ".zshrc"), "autoload -U history_enquire\nhistory_enquire\n", 0o644)
+		cellar := filepath.Join(home, "brew", "Cellar")
+		if err := os.MkdirAll(filepath.Join(cellar, "zshireki", "2.1.0"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// What `brew upgrade` leaves after migrating zsh-history-enquirer to zshireki.
+		mustSymlink(t, "zshireki", filepath.Join(cellar, legacyName))
+
+		res := mustRun(t, &Options{
+			HomeDir:          home,
+			ExecutablePath:   execPath,
+			PathEnv:          filepath.Dir(execPath),
+			HomebrewPrefixes: []string{filepath.Join(home, "brew")},
+		})
+		if len(res.LegacyHints) != 0 {
+			t.Fatalf("LegacyHints = %q, want none: brew uninstall %s would remove zshireki", res.LegacyHints, legacyName)
+		}
+	})
 }
